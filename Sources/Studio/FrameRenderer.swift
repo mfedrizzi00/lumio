@@ -10,6 +10,8 @@ enum FrameRenderer {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
+        // 8 bit: a piena risoluzione l'intervallo esteso raddoppierebbe la memoria
+        format.preferredRange = .standard
         let size = CGSize(width: layout.width, height: layout.height)
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             paper(style.color).setFill()
