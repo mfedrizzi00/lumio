@@ -185,3 +185,56 @@ final class MultiShotTests: XCTestCase {
         XCTAssertEqual(ShotInfo.text([:]), "")
     }
 }
+
+final class FrameTests: XCTestCase {
+    private let properties: [String: Any] = [
+        "{TIFF}": ["Model": "iPhone 18 Pro"],
+        "{Exif}": ["LensModel": "iPhone 18 Pro back camera 6.7mm f/1.8", "FocalLenIn35mmFilm": 24,
+                   "FNumber": 1.8, "ExposureTime": 0.005, "ISOSpeedRatings": [100],
+                   "DateTimeOriginal": "2026:12:21 19:30:00"] as [String: Any]
+    ]
+
+    func testFrameIsOffByDefault() {
+        XCTAssertFalse(FrameStyle().enabled)
+    }
+
+    func testMetadataComesFromTheFile() {
+        let data = PhotoMetadata(properties: properties)
+        XCTAssertEqual(data.model, "iPhone 18 Pro")
+        XCTAssertEqual(data.lens, "back camera 6.7mm f/1.8")
+        XCTAssertEqual(data.iso, "ISO 100")
+        XCTAssertEqual(data.date, "21/12/2026")
+        XCTAssertEqual(data.focal, "24 mm")
+    }
+
+    func testMissingDataIsNotInvented() {
+        let data = PhotoMetadata(properties: [:])
+        var style = FrameStyle()
+        style.fields = Set(FrameField.allCases)
+        XCTAssertEqual(data.lines(for: style), [])
+        style.caption = "  Collina  "
+        XCTAssertEqual(data.lines(for: style), ["Collina"])
+    }
+
+    func testPresetKeepsCaption() {
+        var style = FrameStyle()
+        style.caption = "Vigna"
+        let art = style.applying(.fineArt)
+        XCTAssertEqual(art.caption, "Vigna")
+        XCTAssertTrue(art.enabled)
+        XCTAssertEqual(art.color, .cream)
+    }
+
+    func testLayoutAlwaysFitsTheText() {
+        var style = FrameStyle()
+        style.side = 0
+        style.bottom = 0
+        let layout = FrameLayout(photoWidth: 3000, photoHeight: 4000, style: style, lines: 3)
+        XCTAssertEqual(layout.width, 3000)
+        XCTAssertGreaterThan(layout.height, 4000 + layout.textHeight)
+        XCTAssertGreaterThanOrEqual(layout.textY, 4000)
+        XCTAssertLessThanOrEqual(layout.textY + layout.textHeight, layout.height)
+        let plain = FrameLayout(photoWidth: 3000, photoHeight: 4000, style: style, lines: 0)
+        XCTAssertEqual(plain.height, 4000)
+    }
+}

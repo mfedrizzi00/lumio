@@ -76,6 +76,9 @@ struct EditorView: View {
     @State private var adjust = Adjust()
     @State private var message = ""
     @State private var saving = false
+    @State private var frame = FrameStyle()
+    @State private var properties: [String: Any] = [:]
+    @State private var metadata = PhotoMetadata()
 
     var body: some View {
         VStack(spacing: 10) {
@@ -121,7 +124,10 @@ struct EditorView: View {
                     adjust.crop = all[(all.firstIndex(of: adjust.crop)! + 1) % all.count]
                 }
                 Spacer()
-                IconButton(symbol: "arrow.counterclockwise", label: "Azzera") { adjust = Adjust() }
+                IconButton(symbol: "arrow.counterclockwise", label: "Azzera") {
+                    adjust = Adjust()
+                    frame = FrameStyle()
+                }
             }
             .padding(.horizontal, 10)
 
@@ -130,7 +136,7 @@ struct EditorView: View {
                     .padding(.horizontal, 18)
                     .padding(.top, 4)
             }
-            .frame(height: 180)
+            .frame(height: tab == .frame ? 250 : 180)
             tabBar
         }
         .foregroundStyle(.white)
@@ -142,17 +148,24 @@ struct EditorView: View {
             // apre subito l'ultima foto scattata
             if full == nil, let initial { await open(initial) }
         }
-        .task(id: adjust) { await render() }
+        .task(id: Look(adjust: adjust, frame: frame)) { await render() }
+    }
+
+    // tutto ciò che, cambiando, richiede di ridisegnare l'anteprima
+    private struct Look: Equatable {
+        let adjust: Adjust
+        let frame: FrameStyle
     }
 
     enum Tab: String, CaseIterable {
-        case light = "Luce", color = "Colore", detail = "Dettagli", presets = "Preset"
+        case light = "Luce", color = "Colore", detail = "Dettagli", presets = "Preset", frame = "Cornice"
         var icon: String {
             switch self {
             case .light: return "sun.max"
             case .color: return "drop"
             case .detail: return "triangle"
             case .presets: return "square.stack.3d.up"
+            case .frame: return "photo.artframe"
             }
         }
     }
@@ -180,6 +193,8 @@ struct EditorView: View {
 
     @ViewBuilder private var controls: some View {
         switch tab {
+        case .frame:
+            FramePanel(style: $frame, metadata: metadata)
         case .light:
             row("Esposizione", $adjust.exposure, -2...2)
             row("Contrasto", $adjust.contrast, -1...1)
@@ -257,6 +272,9 @@ struct EditorView: View {
             small = reduced
             before = renderer.createCGImage(reduced, from: reduced.extent)
             adjust = Adjust()
+            frame = FrameStyle()
+            properties = FrameRenderer.properties(of: data)
+            metadata = PhotoMetadata(properties: properties)
             message = ""
             await render()
     }
@@ -264,9 +282,12 @@ struct EditorView: View {
     private func render() async {
         guard let small else { return }
         let settings = adjust
+        let style = frame
+        let info = metadata
         let result = await Task.detached { () -> CGImage? in
             let output = settings.apply(to: small)
-            return renderer.createCGImage(output, from: output.extent)
+            guard let photo = renderer.createCGImage(output, from: output.extent) else { return nil }
+            return style.enabled ? FrameRenderer.render(photo, style: style, metadata: info) : photo
         }.value
         if !Task.isCancelled { shown = result }
     }
@@ -277,9 +298,18 @@ struct EditorView: View {
         saving = true
         message = "Salvo..."
         let settings = adjust
+        let style = frame
+        let info = metadata
+        let original = properties
         Task {
             let data = await Task.detached { () -> Data? in
                 let output = settings.apply(to: full)
+                if style.enabled {
+                    // con la cornice: JPEG ad alta qualità a piena risoluzione
+                    guard let photo = renderer.createCGImage(output, from: output.extent),
+                          let framed = FrameRenderer.render(photo, style: style, metadata: info) else { return nil }
+                    return FrameRenderer.jpeg(framed, properties: original)
+                }
                 return renderer.heifRepresentation(of: output, format: .RGBA8,
                     colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, options: [:])
             }.value
