@@ -27,9 +27,18 @@ struct Profile: Codable, Equatable {
     var kelvin: Float?
     var focus: Float?
     var aperture: Float?
+    var flash: Bool?
+    var timer: Int?
+    var stabilized: Bool?
+    var grid: Bool?
+    var coach: Bool?
+    var zebra: Int?
+    var peaking: Int?
+    var histogram: Bool?
+    var macro: Bool?
 
     static let defaults = [
-        Profile(name: "Paesaggio", zoom: 1, format: "RAW", ev: -0.3, shutter: nil, closed: true,
+        Profile(name: "Paesaggio", zoom: 1, format: "ProRAW", ev: -0.3, shutter: nil, closed: true,
                 video: false, uhd: true, fps: 30),
         Profile(name: "Azione", zoom: 1, format: "HEIF", ev: 0, shutter: 0.001, closed: nil,
                 video: false, uhd: true, fps: 30),

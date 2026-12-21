@@ -49,12 +49,19 @@ final class ProfileTests: XCTestCase {
         profiles[1].shutter = 0.001
         profiles[1].kelvin = 5200
         profiles[1].focus = 0.7
+        profiles[1].flash = true
+        profiles[1].zebra = ZebraLevel.skin.rawValue
+        profiles[1].macro = true
         Profile.save(profiles, to: store)
         let loaded = Profile.load(from: store)[1].manual
         XCTAssertEqual(loaded.iso, 400)
         XCTAssertEqual(loaded.shutter, 0.001)
         XCTAssertEqual(loaded.kelvin, 5200)
         XCTAssertEqual(loaded.focus, 0.7)
+        let saved = Profile.load(from: store)[1]
+        XCTAssertEqual(saved.flash, true)
+        XCTAssertEqual(saved.zebra, ZebraLevel.skin.rawValue)
+        XCTAssertEqual(saved.macro, true)
     }
 
     func testOldProfilesStillLoad() {
@@ -113,5 +120,68 @@ final class AdviceTests: XCTestCase {
         XCTAssertEqual(advice(brightness: 0.95)?.action, .ev(-1))
         XCTAssertEqual(advice(roll: 5)?.title, "Raddrizza il telefono")
         XCTAssertNil(advice(roll: 90.5))
+    }
+}
+
+final class CapabilityTests: XCTestCase {
+    func testOnlyRealLensesAreOffered() {
+        XCTAssertEqual(Lens.zoomSteps(hasUltra: true, tele: 4), [0.5, 1, 2, 4, 8])
+        XCTAssertEqual(Lens.zoomSteps(hasUltra: true, tele: nil), [0.5, 1, 2])
+        XCTAssertEqual(Lens.zoomSteps(hasUltra: false, tele: 2), [1, 2, 4])
+    }
+
+    func testFormatFallback() {
+        XCTAssertEqual(PhotoFormat.proraw.resolved(in: [.heif, .jpeg, .raw]), .raw)
+        XCTAssertEqual(PhotoFormat.raw.resolved(in: [.heif, .jpeg]), .heif)
+        XCTAssertEqual(PhotoFormat.heif.resolved(in: [.jpeg]), .jpeg)
+    }
+}
+
+final class MonitoringTests: XCTestCase {
+    func testZebraAndPeakingLevels() {
+        XCTAssertTrue(ZebraLevel.clipped.marks(255))
+        XCTAssertFalse(ZebraLevel.clipped.marks(245))
+        XCTAssertTrue(ZebraLevel.high.marks(245))
+        XCTAssertTrue(ZebraLevel.skin.marks(178))
+        XCTAssertFalse(ZebraLevel.off.marks(255))
+        XCTAssertEqual(ZebraLevel.skin.next, .off)
+        XCTAssertEqual(PeakingLevel.off.next, .low)
+    }
+
+    func testColourConversionAndHistogram() {
+        XCTAssertEqual(Histogram.rgb(y: 128, cb: 128, cr: 128).r, 128)
+        let red = Histogram.rgb(y: 54, cb: 99, cr: 255)
+        XCTAssertGreaterThan(red.r, 240)
+        XCTAssertLessThan(red.g, 20)
+        var histogram = Histogram()
+        histogram.add(r: 255, g: 10, b: 10)
+        histogram.add(r: 0, g: 0, b: 0)
+        XCTAssertEqual(histogram.total, 2)
+        XCTAssertEqual(histogram.overShare, 0.5)
+        XCTAssertEqual(histogram.underShare, 0.5)
+    }
+}
+
+final class MultiShotTests: XCTestCase {
+    func testBracket() {
+        XCTAssertEqual(Bracket.biases(count: 3, step: 2), [-2, 0, 2])
+        XCTAssertEqual(Bracket.biases(count: 5, step: 1), [-2, -1, 0, 1, 2])
+    }
+
+    func testAverage() {
+        var average = FrameAverage(length: 2)
+        average.add([10, 250])
+        average.add([20, 255])
+        average.add([1])   // lunghezza sbagliata: ignorato
+        XCTAssertEqual(average.count, 2)
+        XCTAssertEqual(average.result(), [15, 253])
+    }
+
+    func testShotInfo() {
+        let metadata: [String: Any] = ["{Exif}": ["ISOSpeedRatings": [NSNumber(value: 100)],
+                                                  "ExposureTime": NSNumber(value: 0.005),
+                                                  "FNumber": NSNumber(value: 1.8)]]
+        XCTAssertEqual(ShotInfo.text(metadata), "ISO 100 · 1/200 s · ƒ/1.8")
+        XCTAssertEqual(ShotInfo.text([:]), "")
     }
 }
