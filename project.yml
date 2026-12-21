@@ -1,0 +1,29 @@
+name: Lumio
+options:
+  bundleIdPrefix: com.personale
+targets:
+  Lumio:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: .
+        includes: ["*.swift"]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: LUMIO
+        NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
+        NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personale.lumio
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Lumio:
+    build:
+      targets:
+        Lumio: all
