@@ -1,0 +1,214 @@
+import SwiftUI
+import Vision
+import ImageIO
+
+struct Shot: Codable, Identifiable, Equatable {
+    var id: String
+    var date: Date
+    var info: String
+    var score: Int?
+}
+
+// Copie ridotte degli scatti con i dati tecnici. Gli originali restano in Foto.
+enum ShotStore {
+    private static let queue = DispatchQueue(label: "lumio.shots")
+
+    private static var folder: URL {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("shots")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private static var index: URL { folder.appendingPathComponent("index.json") }
+
+    static func load() -> [Shot] {
+        guard let data = try? Data(contentsOf: index),
+              let shots = try? JSONDecoder().decode([Shot].self, from: data) else { return [] }
+        return shots
+    }
+
+    private static func write(_ shots: [Shot]) {
+        try? JSONEncoder().encode(shots).write(to: index, options: .atomic)
+    }
+
+    static func file(_ shot: Shot) -> URL { folder.appendingPathComponent(shot.id + ".jpg") }
+
+    static func image(_ shot: Shot) -> UIImage? { UIImage(contentsOfFile: file(shot).path) }
+
+    static func add(data: Data, metadata: [String: Any]) {
+        let exif = metadata["{Exif}"] as? [String: Any] ?? [:]
+        var parts: [String] = []
+        if let iso = (exif["ISOSpeedRatings"] as? [NSNumber])?.first { parts.append("ISO \(iso.intValue)") }
+        if let time = (exif["ExposureTime"] as? NSNumber)?.doubleValue, time > 0 {
+            parts.append(time < 0.5 ? "1/\(Int((1 / time).rounded())) s" : String(format: "%.1f s", time))
+        }
+        if let f = (exif["FNumber"] as? NSNumber)?.doubleValue { parts.append(String(format: "ƒ/%.1f", f)) }
+        if let mm = (exif["FocalLenIn35mmFilm"] as? NSNumber)?.intValue { parts.append("\(mm) mm") }
+        let info = parts.joined(separator: " · ")
+
+        queue.async {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1600
+                  ] as CFDictionary),
+                  let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.85) else { return }
+            let shot = Shot(id: UUID().uuidString, date: Date(), info: info, score: nil)
+            try? jpeg.write(to: file(shot))
+            write([shot] + load())
+            Task {
+                guard let result = try? await CalculateImageAestheticsScoresRequest().perform(on: small) else { return }
+                let score = Int(((Double(result.overallScore) + 1) / 2 * 9 + 1).rounded())
+                queue.async {
+                    var shots = load()
+                    if let i = shots.firstIndex(where: { $0.id == shot.id }) {
+                        shots[i].score = score
+                        write(shots)
+                    }
+                }
+            }
+        }
+    }
+
+    static func delete(_ shot: Shot) {
+        queue.sync {
+            try? FileManager.default.removeItem(at: file(shot))
+            write(load().filter { $0.id != shot.id })
+        }
+    }
+}
+
+struct GalleryView: View {
+    let onClose: () -> Void
+    @State private var shots: [Shot] = []
+    @State private var comparing = false
+    @State private var picked: [Shot] = []
+    @State private var open: Shot?
+    @State private var showPair = false
+
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        VStack {
+            HStack {
+                Button { onClose() } label: { Image(systemName: "arrow.left") }
+                Spacer()
+                Text("Galleria").font(.headline)
+                Spacer()
+                Button(comparing ? "Annulla" : "Confronta") {
+                    comparing.toggle()
+                    picked = []
+                }
+            }
+            .padding()
+            if comparing { Text("Scegli due foto").font(.caption).foregroundStyle(.gray) }
+            if shots.isEmpty {
+                Spacer()
+                Text("Qui compaiono le foto scattate con LUMIO").foregroundStyle(.gray)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                        ForEach(shots) { shot in
+                            cell(shot).onTapGesture { tap(shot) }
+                        }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .tint(Color.gold)
+        .background(Color.black.ignoresSafeArea())
+        .onAppear { shots = ShotStore.load() }
+        .sheet(item: $open) { shot in detail(shot) }
+        .sheet(isPresented: $showPair, onDismiss: { picked = [] }) { PairView(shots: picked) }
+    }
+
+    private func cell(_ shot: Shot) -> some View {
+        Color.card
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image = ShotStore.image(shot) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .overlay {
+                if picked.contains(shot) { Rectangle().stroke(Color.gold, lineWidth: 4) }
+            }
+    }
+
+    private func tap(_ shot: Shot) {
+        guard comparing else {
+            open = shot
+            return
+        }
+        if picked.contains(shot) {
+            picked.removeAll { $0 == shot }
+        } else if picked.count < 2 {
+            picked.append(shot)
+        }
+        if picked.count == 2 { showPair = true }
+    }
+
+    private func detail(_ shot: Shot) -> some View {
+        VStack(spacing: 12) {
+            if let image = ShotStore.image(shot) {
+                Image(uiImage: image).resizable().scaledToFit()
+            }
+            Text(shot.info.isEmpty ? "Nessun dato di scatto" : shot.info).font(.footnote)
+            Text(shot.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.gray)
+            if let score = shot.score { Text("Voto \(score)/10").foregroundStyle(Color.gold) }
+            Button("Togli dalla galleria", role: .destructive) {
+                ShotStore.delete(shot)
+                shots = ShotStore.load()
+                open = nil
+            }
+            Text("La foto originale resta nell'app Foto").font(.caption2).foregroundStyle(.gray)
+        }
+        .padding()
+        .preferredColorScheme(.dark)
+    }
+}
+
+// Due foto a confronto con lo stesso ingrandimento
+struct PairView: View {
+    let shots: [Shot]
+    @State private var scale: CGFloat = 1
+    @State private var offset = CGSize.zero
+    @State private var startScale: CGFloat = 1
+    @State private var startOffset = CGSize.zero
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(shots) { shot in
+                Color.black
+                    .overlay {
+                        if let image = ShotStore.image(shot) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .scaleEffect(scale)
+                                .offset(offset)
+                        }
+                    }
+                    .clipped()
+                Text(shot.info).font(.caption2)
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(MagnifyGesture()
+            .onChanged { scale = max(1, min(8, startScale * $0.magnification)) }
+            .onEnded { _ in startScale = scale })
+        .simultaneousGesture(DragGesture()
+            .onChanged {
+                offset = CGSize(width: startOffset.width + $0.translation.width,
+                                height: startOffset.height + $0.translation.height)
+            }
+            .onEnded { _ in startOffset = offset })
+        .preferredColorScheme(.dark)
+    }
+}

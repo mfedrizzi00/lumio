@@ -1,8 +1,9 @@
 import SwiftUI
 import AVFoundation
+import AVKit
 
 enum Screen: Equatable {
-    case home, camera, coach, editor
+    case home, camera, coach, editor, gallery
 }
 
 struct ContentView: View {
@@ -18,17 +19,31 @@ struct ContentView: View {
             CameraScreen(startGuided: true) { screen = .home }
         case .editor:
             EditorView { screen = .home }
+        case .gallery:
+            GalleryView { screen = .home }
         }
     }
 }
 
 struct HomeView: View {
     let open: (Screen) -> Void
+    @State private var photo: UIImage?
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [.black, Color(red: 0.32, green: 0.18, blue: 0.11), .black],
                            startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+            // lo sfondo è il tuo ultimo scatto
+            Color.clear
+                .overlay {
+                    if let photo {
+                        Image(uiImage: photo).resizable().scaledToFill()
+                            .overlay(LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.85)],
+                                                    startPoint: .top, endPoint: .bottom))
+                    }
+                }
+                .clipped()
                 .ignoresSafeArea()
             VStack(spacing: 12) {
                 Spacer()
@@ -37,10 +52,12 @@ struct HomeView: View {
                 card("camera", "Fotocamera", "Scatto professionale", .camera)
                 card("sparkles", "AI Coach", "Consigli e impostazioni", .coach)
                 card("slider.horizontal.3", "Editor", "Sviluppa le tue foto", .editor)
+                card("photo.on.rectangle", "Galleria", "I tuoi scatti", .gallery)
             }
             .padding()
         }
         .foregroundStyle(.white)
+        .onAppear { photo = ShotStore.load().first.flatMap { ShotStore.image($0) } }
     }
 
     private func card(_ icon: String, _ title: String, _ text: String, _ target: Screen) -> some View {
@@ -67,8 +84,10 @@ struct CameraScreen: View {
     @StateObject private var camera = CameraModel()
     @StateObject private var guide = GuideModel()
     @State private var guideOn = false
-    @State private var showGrid = true
-    @State private var showCoach = true
+    @AppStorage("grid") private var showGrid = true
+    @AppStorage("coach") private var showCoach = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var profiles = Profile.load()
     @State private var showPanel = false
     @State private var showWhy = false
     @State private var lastReview: ShotReview?
@@ -117,6 +136,18 @@ struct CameraScreen: View {
         .onDisappear {
             guide.stop()
             camera.pause()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                guide.stop()
+                camera.pause()
+            } else if phase == .active && !showEditor {
+                camera.start()
+            }
+        }
+        // tasti volume e Camera Control
+        .onCameraCaptureEvent { event in
+            if event.phase == .ended { camera.capture() }
         }
         .fullScreenCover(isPresented: $showEditor, onDismiss: { camera.start() }) {
             EditorView { showEditor = false }
@@ -291,6 +322,10 @@ struct CameraScreen: View {
                     .font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(.red)
             }
+            if !camera.fusionStatus.isEmpty {
+                Label(camera.fusionStatus, systemImage: "square.3.layers.3d")
+                    .font(.subheadline).padding(12).glass()
+            }
             if let item = lastReview { reviewCard(item) }
             if showCoach, !guideOn, lastReview == nil, let advice = camera.advice { adviceCard(advice) }
             if !camera.message.isEmpty {
@@ -460,7 +495,12 @@ struct CameraScreen: View {
                     .foregroundStyle(showCoach ? Color.gold : Color.white)
             }
             .font(.footnote)
-            if camera.isVideo { videoRow }
+            profileRow
+            if camera.isVideo {
+                videoRow
+            } else {
+                fusionRow
+            }
             ForEach(Control.allCases) { control in
                 sliderRow(control)
             }
@@ -498,6 +538,42 @@ struct CameraScreen: View {
             ))
             .tint(Color.gold)
         }
+    }
+
+    private var profileRow: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                ForEach(Array(profiles.enumerated()), id: \.offset) { index, profile in
+                    Text("C\(index + 1) \(profile.name)")
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .glassButton(Capsule())
+                        .onTapGesture { camera.apply(profile) }
+                        .onLongPressGesture {
+                            profiles[index] = camera.currentProfile(name: profile.name)
+                            Profile.save(profiles)
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        }
+                }
+            }
+            Text("Tieni premuto per salvare le impostazioni attuali")
+                .font(.caption2).foregroundStyle(.gray)
+        }
+    }
+
+    private var fusionRow: some View {
+        HStack(spacing: 24) {
+            Button("HDR") { startFusion(.hdr) }
+            Button("Focus stacking") { startFusion(.focus) }
+        }
+        .font(.footnote.bold())
+        .foregroundStyle(Color.gold)
+    }
+
+    private func startFusion(_ kind: Fusion.Kind) {
+        withAnimation { showPanel = false }
+        camera.fuse(kind)
     }
 
     private var videoRow: some View {

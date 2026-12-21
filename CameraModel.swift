@@ -34,7 +34,13 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var scene = ""
     @Published var roll = 0.0
     @Published var heading = 0.0
-    @Published var flash = false
+    @Published var flash = false {
+        didSet { UserDefaults.standard.set(flash, forKey: "flash") }
+    }
+    @Published var fusionStatus = ""
+    private var oneShots: [OneShot] = []
+    private var pendingTitle = ""
+    private var wasGood = false
     @Published var readout: [Control: String] = [:]
     @Published var lastShot: UIImage?
     @Published var ambient: CGImage?
@@ -43,12 +49,17 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     private let zoomLock = NSLock()
     private var wantedZoom: CGFloat?
     private var meter: Timer?
+    private var meterTicks = 0
     @Published var levelVisible = false
     @Published var lens = Lens.wide
     @Published var values: [Control: Double] = [:]
     @Published var labels: [Control: String] = [:]
-    @Published var format = PhotoFormat.heif
-    @Published var timer = 0
+    @Published var format = PhotoFormat.heif {
+        didSet { UserDefaults.standard.set(format.rawValue, forKey: "format") }
+    }
+    @Published var timer = 0 {
+        didSet { UserDefaults.standard.set(timer, forKey: "timer") }
+    }
     @Published var countdown = 0
     @Published var zoom: CGFloat = 1
     @Published var zebra = false
@@ -86,6 +97,14 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var configured = false
 
+    override init() {
+        super.init()
+        let saved = UserDefaults.standard
+        format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
+        timer = saved.integer(forKey: "timer")
+        flash = saved.bool(forKey: "flash")
+    }
+
     func start() {
         startLevel()
         startMeter()
@@ -94,8 +113,12 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 guard let self else { return }
                 self.scene = result.scene
                 self.subject = result.subject
-                self.advice = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible,
-                                           apertures: self.apertures, aperture: self.aperture)
+                let next = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible,
+                                        apertures: self.apertures, aperture: self.aperture)
+                // un consiglio compare solo se resta valido per due letture di fila
+                if next == nil || next?.title == self.pendingTitle { self.advice = next }
+                self.pendingTitle = next?.title ?? ""
+                self.feedback(for: result.subject)
             }
         }
         coach.onOverlay = { [weak self] image, bins in
@@ -142,6 +165,10 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         output.maxPhotoQualityPrioritization = .quality
         session.commitConfiguration()
         configured = use(.wide)
+        let savedZoom = UserDefaults.standard.double(forKey: "zoom")
+        if configured && savedZoom > 0 {
+            DispatchQueue.main.async { self.setZoom(CGFloat(savedZoom)) }
+        }
     }
 
     @discardableResult
@@ -471,6 +498,17 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
     }
 
+    // Vibrazione leggera quando il soggetto arriva su un punto dei terzi
+    @MainActor private func feedback(for subject: CGPoint?) {
+        var good = false
+        if let p = subject, abs(roll) < 2 {
+            let thirds: [CGFloat] = [1.0 / 3, 2.0 / 3]
+            good = thirds.contains { abs($0 - p.x) < 0.05 } && thirds.contains { abs($0 - p.y) < 0.07 }
+        }
+        if good && !wasGood && !isVideo { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        wasGood = good
+    }
+
     // Applica un consiglio solo quando l'utente lo chiede
     func apply(_ action: Advice.Action) {
         switch action {
@@ -498,8 +536,12 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
 
     private func readValues() {
         // sfondo sfocato dietro i comandi in vetro
-        coach.requestFrame { [weak self] image in
-            DispatchQueue.main.async { self?.ambient = image }
+        meterTicks += 1
+        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        if meterTicks % 4 == 1 && !hot {
+            coach.requestFrame { [weak self] image in
+                DispatchQueue.main.async { self?.ambient = image }
+            }
         }
         queue.async {
             guard let d = self.device else { return }
@@ -522,6 +564,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     func pause() {
+        UserDefaults.standard.set(Double(zoom), forKey: "zoom")
         meter?.invalidate()
         motion.stopDeviceMotionUpdates()
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
@@ -543,6 +586,121 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             if d.isExposurePointOfInterestSupported && d.exposureMode != .custom {
                 d.exposurePointOfInterest = point
                 d.exposureMode = .continuousAutoExposure
+            }
+        }
+    }
+
+    // MARK: profili
+
+    func currentProfile(name: String) -> Profile {
+        Profile(name: name, zoom: Double(zoom), format: format.rawValue,
+                ev: values[.ev].map { $0 * 6 - 3 } ?? 0, shutter: nil, closed: nil,
+                video: isVideo, uhd: uhd, fps: fps)
+    }
+
+    func apply(_ profile: Profile) {
+        reset()
+        format = PhotoFormat(rawValue: profile.format) ?? .heif
+        uhd = profile.uhd
+        fps = profile.fps
+        updateVideo()
+        setVideoMode(profile.video)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            self.setZoom(CGFloat(profile.zoom))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if profile.ev != 0 { self.set(.ev, to: (profile.ev + 3) / 6) }
+                if let seconds = profile.shutter { self.setShutter(seconds) }
+                if profile.closed == true, let stop = self.apertures.max() { self.setAperture(stop) }
+                self.show("Profilo \(profile.name)")
+            }
+        }
+    }
+
+    // Tempo fisso con ISO ricalcolati per mantenere la stessa luminosità
+    private func setShutter(_ seconds: Double) {
+        queue.async {
+            guard let d = self.device, d.isExposureModeSupported(.custom),
+                  (try? d.lockForConfiguration()) != nil else { return }
+            let now = CMTimeGetSeconds(d.exposureDuration)
+            let iso = max(d.activeFormat.minISO,
+                          min(d.activeFormat.maxISO, d.iso * Float(now / seconds)))
+            var time = CMTimeMakeWithSeconds(seconds, preferredTimescale: 1_000_000_000)
+            time = CMTimeMaximum(time, d.activeFormat.minExposureDuration)
+            d.setExposureModeCustom(duration: time, iso: iso, completionHandler: nil)
+            d.unlockForConfiguration()
+        }
+    }
+
+    // MARK: HDR e focus stacking
+
+    func fuse(_ kind: Fusion.Kind) {
+        guard !isVideo, fusionStatus.isEmpty else { return }
+        fusionStatus = "Tieni fermo il telefono..."
+        Task { @MainActor in
+            var shots: [Data] = []
+            let steps: [Float] = kind == .hdr ? [-2, 0, 2] : [0.15, 0.32, 0.5, 0.68, 0.85]
+            for (index, value) in steps.enumerated() {
+                self.fusionStatus = "Scatto \(index + 1) di \(steps.count): tieni fermo"
+                guard await self.prepare(kind, value), let data = await self.grab() else { break }
+                shots.append(data)
+            }
+            self.reset()
+            guard shots.count == steps.count else {
+                self.fusionStatus = ""
+                self.show("Fusione non disponibile con questo obiettivo")
+                return
+            }
+            self.fusionStatus = "Unisco le foto..."
+            let frames = shots
+            let result = await Task.detached { Fusion.merge(frames, kind: kind) }.value
+            var saved = false
+            if let result { saved = await Fusion.save(result: result, originals: frames) }
+            if let result { ShotStore.add(data: result, metadata: [:]) }
+            self.fusionStatus = ""
+            self.show(saved ? "Risultato e originali salvati in Foto" : "Fusione non riuscita")
+        }
+    }
+
+    private func prepare(_ kind: Fusion.Kind, _ value: Float) async -> Bool {
+        let ready: Bool = await withCheckedContinuation { continuation in
+            queue.async {
+                guard let d = self.device, (try? d.lockForConfiguration()) != nil else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                var ok = true
+                if kind == .hdr {
+                    let bias = max(d.minExposureTargetBias, min(d.maxExposureTargetBias, value))
+                    d.setExposureTargetBias(bias, completionHandler: nil)
+                } else if d.isLockingFocusWithCustomLensPositionSupported {
+                    d.setFocusModeLocked(lensPosition: value, completionHandler: nil)
+                } else {
+                    ok = false
+                }
+                d.unlockForConfiguration()
+                continuation.resume(returning: ok)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        return ready
+    }
+
+    private func grab() async -> Data? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                guard self.session.isRunning else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let settings = AVCapturePhotoSettings()
+                let shot = OneShot { data in continuation.resume(returning: data) }
+                self.oneShots = [shot]
+                if let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
+                   let connection = self.output.connection(with: .video),
+                   connection.isVideoRotationAngleSupported(angle) {
+                    connection.videoRotationAngle = angle
+                }
+                self.output.capturePhoto(with: settings, delegate: shot)
             }
         }
     }
@@ -648,6 +806,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
         let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 768, height: 1024))
         DispatchQueue.main.async { self.lastShot = thumbnail }
+        ShotStore.add(data: data, metadata: photo.metadata)
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 self.show("Consenti l'accesso a Foto in Impostazioni")
@@ -682,5 +841,16 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 if self.message == text { self.message = "" }
             }
         }
+    }
+}
+
+final class OneShot: NSObject, AVCapturePhotoCaptureDelegate {
+    private let done: (Data?) -> Void
+    init(_ done: @escaping (Data?) -> Void) { self.done = done }
+
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     didFinishProcessingPhoto photo: AVCapturePhoto,
+                     error: Error?) {
+        done(error == nil ? photo.fileDataRepresentation() : nil)
     }
 }
