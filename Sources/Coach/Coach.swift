@@ -14,6 +14,16 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var previousGrid: FrameGrid?
     private var sceneConfidence = 0.0
     var onObservation: ((CoachSight) -> Void)?
+    var onDirector: ((DirectorSample) -> Void)?
+    private var directorOn = false
+    private var directorReset = false
+    // solo sulla coda dei fotogrammi
+    private var tracking: VNDetectedObjectObservation?
+    private var trackedSource = SubjectSource.salient
+    private var seededAt = Date.distantPast
+    private var lastTrack = Date.distantPast
+    private var directorScene = DirectorSample()
+    private let sequence = VNSequenceRequestHandler()
     private var reduced = false
     private var lastOverlay = Date.distantPast
     private var lastScene = Date.distantPast
@@ -31,6 +41,20 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func setDetail(_ on: Bool) {
         lock.lock()
         detail = on
+        lock.unlock()
+    }
+
+    // Smart Frame: segue il soggetto solo finché serve
+    func setDirector(_ on: Bool) {
+        lock.lock()
+        directorOn = on
+        directorReset = true
+        lock.unlock()
+    }
+
+    func resetTracking() {
+        lock.lock()
+        directorReset = true
         lock.unlock()
     }
 
@@ -87,7 +111,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         let (showZebra, showPeaking, showHistogram) = (zebra, peaking, histogram)
         let (runAnalysis, slow, measure) = (analysis, reduced, detail)
+        let follow = directorOn
+        if directorReset {
+            directorReset = false
+            tracking = nil
+        }
         lock.unlock()
+        if follow { track(pixels, slow: slow) } else if tracking != nil { tracking = nil }
         if (showZebra != .off || showPeaking != .off || showHistogram)
             && Date().timeIntervalSince(lastOverlay) > (slow ? 0.3 : 0.1) {
             lastOverlay = Date()
@@ -98,7 +128,15 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         let faces = VNDetectFaceRectanglesRequest()
         let saliency = VNGenerateAttentionBasedSaliencyImageRequest()
-        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([faces, saliency])
+        // corpi e animali servono solo a Smart Frame
+        let bodies = VNDetectHumanRectanglesRequest()
+        let animals = VNRecognizeAnimalsRequest()
+        var requests: [VNRequest] = [faces, saliency]
+        if follow {
+            requests.append(bodies)
+            if scene == "Animali" { requests.append(animals) }
+        }
+        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform(requests)
 
         let face = faces.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
         let salient = saliency.results?.first?.salientObjects?.first?.boundingBox
@@ -112,6 +150,12 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var name = face != nil ? "Ritratto" : scene
         if light < 0.15 { name = "Notte" }
         onResult?(CoachResult(subject: center, brightness: light, hasFace: face != nil, scene: name))
+        if follow {
+            let body = bodies.results?.max { $0.boundingBox.height < $1.boundingBox.height }?.boundingBox
+            let animal = animals.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
+            seed(face: face, body: body, animal: animal, salient: salient, scene: name,
+                 confidence: face != nil ? 0.9 : sceneConfidence, brightness: light)
+        }
 
         guard measure, let grid = FrameSampler.grid(pixels) else {
             previousGrid = nil
@@ -125,6 +169,51 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         onObservation?(CoachSight(stats: FrameStats.measure(grid, subject: subject), subject: subject,
                                    hasFace: face != nil, scene: name, confidence: confidence,
                                    movement: movement))
+    }
+
+    // Il soggetto più affidabile: viso, poi corpo, poi animale, poi ciò che attira lo sguardo
+    private func seed(face: CGRect?, body: CGRect?, animal: CGRect?, salient: CGRect?,
+                      scene: String, confidence: Double, brightness: Double) {
+        var found: (CGRect, SubjectSource)?
+        if let face { found = (face, .face) }
+        else if let body, body.width * body.height > 0.04 { found = (body, .body) }
+        else if let animal { found = (animal, .animal) }
+        else if let salient { found = (salient, .salient) }
+        directorScene = DirectorSample(subject: found.map { FrameSampler.topLeft($0.0) },
+                                       source: found?.1 ?? .salient, scene: scene,
+                                       sceneConfidence: confidence, brightness: brightness)
+        guard let (rect, source) = found else {
+            tracking = nil
+            onDirector?(directorScene)
+            return
+        }
+        // si riparte da una nuova rilevazione solo ogni tanto o se cambia il tipo di soggetto:
+        // tra una e l'altra il soggetto lo segue il tracciamento, più veloce e più stabile
+        let renew = tracking == nil || trackedSource != source || Date().timeIntervalSince(seededAt) > 2
+        if renew {
+            tracking = VNDetectedObjectObservation(boundingBox: rect)
+            trackedSource = source
+            seededAt = Date()
+            onDirector?(directorScene)
+        }
+    }
+
+    // Segue il soggetto fotogramma dopo fotogramma
+    private func track(_ pixels: CVPixelBuffer, slow: Bool) {
+        guard let seen = tracking, Date().timeIntervalSince(lastTrack) > (slow ? 0.35 : 0.12) else { return }
+        lastTrack = Date()
+        let request = VNTrackObjectRequest(detectedObjectObservation: seen)
+        request.trackingLevel = .fast
+        try? sequence.perform([request], on: pixels, orientation: .up)
+        guard let result = request.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 else {
+            tracking = nil
+            return
+        }
+        tracking = result
+        var sample = directorScene
+        sample.subject = FrameSampler.topLeft(result.boundingBox)
+        sample.source = trackedSource
+        onDirector?(sample)
     }
 
     // Zebra, ombre chiuse, focus peaking e istogramma RGB dai fotogrammi dell'anteprima
@@ -212,6 +301,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             ("Cibo", ["food", "fruit", "vegetable"]),
             ("Animali", ["animal", "dog", "cat", "bird"]),
             ("Piante", ["flower", "plant", "tree", "foliage"]),
+            ("Edifici", ["structure", "building", "architecture", "monument", "church", "tower", "bridge", "skyscraper"]),
             ("Paesaggio", ["mountain", "sky", "beach", "water_body", "land", "hill", "field"])
         ]
         guard let group = groups.first(where: { group in group.1.contains { found.contains($0) } }) else { return "" }

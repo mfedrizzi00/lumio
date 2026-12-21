@@ -34,8 +34,13 @@ extension CameraScreen {
                 }
             }
             .overlay {
-                if (showCoach || guideOn) && !camera.isVideo && !magnifying {
+                if (showCoach || guideOn) && !camera.isVideo && !magnifying && !camera.directorOn {
                     SubjectGuide(level: camera.level, subject: camera.subject)
+                }
+            }
+            .overlay {
+                if camera.directorOn && !camera.isVideo && !magnifying {
+                    SmartFrameOverlay(director: camera.director)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
@@ -206,6 +211,12 @@ extension CameraScreen {
                     CoachPanel(camera: camera, guide: guide, exercise: exercise,
                                openLessons: { showLessons = true },
                                endExercise: { exercise = nil })
+                }
+                if !camera.isVideo {
+                    DirectorBar(director: camera.director, on: camera.directorOn,
+                                lensTitle: camera.lens.title(tele: Double(camera.teleZoom))) {
+                        camera.directorOn.toggle()
+                    }
                 }
                 lensBar
             }

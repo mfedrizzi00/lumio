@@ -70,7 +70,19 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var overlay: CGImage?
     @Published var apertures: [Float] = []
     @Published var aperture: Float?
-    @Published var isVideo = false
+    @Published var isVideo = false {
+        didSet { if isVideo != oldValue { refreshDirector() } }
+    }
+    // Smart Frame – Auto Director: acceso di serie, si spegne in qualsiasi momento
+    @Published var directorOn = true {
+        didSet {
+            UserDefaults.standard.set(directorOn, forKey: "director")
+            refreshDirector()
+        }
+    }
+    @Published var lensOptions = LensOptions()
+    let director = DirectorModel()
+    var userZoomAt = Date.distantPast
     @Published var recording = false
     @Published var seconds = 0
     @Published var uhd = true
@@ -121,6 +133,7 @@ final class CameraModel: NSObject, ObservableObject {
         let saved = UserDefaults.standard
         format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
         timer = saved.integer(forKey: "timer")
+        directorOn = saved.object(forKey: "director") as? Bool ?? true
         flash = saved.bool(forKey: "flash")
         videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
         videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc
@@ -144,7 +157,8 @@ final class CameraModel: NSObject, ObservableObject {
                 if self.subject != result.subject { self.subject = result.subject }
                 let next = Advice.next(for: result, roll: self.level.roll,
                                        levelVisible: self.level.levelVisible,
-                                       apertures: self.apertures, aperture: self.aperture)
+                                       apertures: self.apertures, aperture: self.aperture,
+                                       composition: !self.directorOn)
                 // un consiglio compare solo se resta valido per due letture di fila
                 if (next == nil || next?.title == self.pendingTitle) && self.advice != next {
                     self.advice = next
@@ -153,6 +167,10 @@ final class CameraModel: NSObject, ObservableObject {
                 self.feedback(for: result.subject)
             }
         }
+        coach.onDirector = { [weak self] sample in
+            DispatchQueue.main.async { self?.directorSample(sample) }
+        }
+        refreshDirector()
         coach.onObservation = { [weak self] seen in
             DispatchQueue.main.async { self?.observe(seen) }
         }

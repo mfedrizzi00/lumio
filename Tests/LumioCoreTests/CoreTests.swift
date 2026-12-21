@@ -417,3 +417,234 @@ final class CoachApplyTests: XCTestCase {
         XCTAssertEqual(changes, [.exposure(seconds: 0.002, iso: 400)])
     }
 }
+
+final class SmartFrameTests: XCTestCase {
+    let both = LensOptions(hasUltra: true, hasTele: true, teleRatio: 4)
+
+    func face(_ x: Double, _ y: Double, size: Double = 0.15) -> DirectorSample {
+        DirectorSample(subject: Box(x: x - size / 2, y: y - size / 2, width: size, height: size),
+                       source: .face, scene: "Ritratto", sceneConfidence: 0.9, brightness: 0.5)
+    }
+
+    func testKindFromSample() {
+        XCTAssertEqual(SceneKind.from(face(0.5, 0.4)), .portrait)
+        var land = DirectorSample(subject: Box(x: 0.4, y: 0.4, width: 0.1, height: 0.1),
+                                  scene: "Paesaggio", sceneConfidence: 0.8)
+        XCTAssertEqual(SceneKind.from(land), .landscape)
+        // riconoscimento poco sicuro: si ignora il nome della scena
+        land.sceneConfidence = 0.3
+        XCTAssertEqual(SceneKind.from(land), .generic)
+        let big = DirectorSample(subject: Box(x: 0.2, y: 0.2, width: 0.7, height: 0.7))
+        XCTAssertEqual(SceneKind.from(big), .detail)
+        let dog = DirectorSample(subject: Box(x: 0.2, y: 0.2, width: 0.3, height: 0.3), source: .animal)
+        XCTAssertEqual(SceneKind.from(dog), .animal)
+    }
+
+    func testSmallFaceAsksToZoomIn() {
+        let s = face(0.5, 0.4, size: 0.15)
+        let w = SmartFrame.window(for: s.subject!, source: .face, kind: .portrait)
+        XCTAssertEqual(w.width, 0.5, accuracy: 1e-9)           // 0,15 / 0,30
+        XCTAssertEqual(w.midX, 0.5, accuracy: 0.001)          // centrato: resta al centro
+    }
+
+    func testLandscapeNeverAsksToBackAway() {
+        let w = SmartFrame.window(for: Box(x: 0.1, y: 0.1, width: 0.8, height: 0.8), source: .salient, kind: .landscape)
+        XCTAssertEqual(w.width, 1, accuracy: 1e-9)
+    }
+
+    func testSubjectOnOneSideGoesToThird() {
+        let subject = Box(x: 0.1, y: 0.45, width: 0.15, height: 0.15)
+        let w = SmartFrame.window(for: subject, source: .salient, kind: .landscape)
+        // il soggetto (centro 0,175) deve cadere sul terzo sinistro della finestra
+        XCTAssertEqual((subject.midX - w.x) / w.width, 1.0 / 3, accuracy: 1e-9)
+    }
+
+    func testMovesAreChosenAndHeld() {
+        var tracker = DirectorTracker()
+        // soggetto molto a destra: la finestra sta a destra del centro
+        let sample = face(0.85, 0.4, size: 0.3)
+        var frame = tracker.update(DirectorInput(sample: sample, tilt: 0, now: 0))
+        XCTAssertEqual(frame.phase, .guiding)
+        XCTAssertNil(frame.move)                       // la frase non compare subito
+        frame = tracker.update(DirectorInput(sample: sample, tilt: 0, now: 0.4))
+        XCTAssertNil(frame.move)
+        frame = tracker.update(DirectorInput(sample: sample, tilt: 0, now: 0.8))
+        XCTAssertEqual(frame.move, .right)
+        XCTAssertEqual(frame.message, "Spostati a destra")
+    }
+
+    func testChoosePriorities() {
+        XCTAssertEqual(DirectorTracker.choose(cx: 0.2, cy: 0, scale: 1, tilt: 0, person: false), .right)
+        XCTAssertEqual(DirectorTracker.choose(cx: -0.2, cy: 0, scale: 1, tilt: 0, person: false), .left)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: 0.2, scale: 1, tilt: 0, person: false), .tiltDown)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: -0.2, scale: 1, tilt: 0, person: false), .tiltUp)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: 0.2, scale: 1, tilt: 0, person: true), .lower)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: -0.2, scale: 1, tilt: 0, person: true), .raise)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: 0, scale: 0.5, tilt: 0, person: false), .closer)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0, cy: 0, scale: 1.5, tilt: 0, person: false), .farther)
+        // il telefono storto ha la precedenza; roll positivo = ruotato in senso orario
+        XCTAssertEqual(DirectorTracker.choose(cx: 0.3, cy: 0, scale: 1, tilt: 10, person: false), .rotateLeft)
+        XCTAssertEqual(DirectorTracker.choose(cx: 0.3, cy: 0, scale: 1, tilt: -10, person: false), .rotateRight)
+        XCTAssertNil(DirectorTracker.choose(cx: 0.01, cy: 0.01, scale: 1, tilt: 1, person: false))
+    }
+
+    func testPerfectNeedsTwoReadingsAndHasHysteresis() {
+        var tracker = DirectorTracker()
+        // volto già a misura giusta e ben posizionato: finestra ≈ tutto il mirino
+        let good = face(0.5 , 0.38 + 0.0, size: 0.30)
+        var t = 0.0
+        var frame = tracker.update(DirectorInput(sample: good, tilt: 0, now: t))
+        XCTAssertEqual(frame.phase, .guiding)           // prima lettura: non basta
+        t += 0.1
+        frame = tracker.update(DirectorInput(sample: good, tilt: 0, now: t))
+        XCTAssertEqual(frame.phase, .perfect)
+        XCTAssertEqual(frame.message, "Inquadratura perfetta")
+        XCTAssertFalse(frame.tip.isEmpty)
+        // una piccola deriva non toglie il verde (soglia più larga), una grande sì
+        t += 0.1
+        frame = tracker.update(DirectorInput(sample: face(0.5, 0.38, size: 0.30), tilt: 4, now: t))
+        XCTAssertEqual(frame.phase, .perfect)
+        t += 0.1
+        frame = tracker.update(DirectorInput(sample: good, tilt: 9, now: t))
+        XCTAssertEqual(frame.phase, .guiding)
+    }
+
+    func testTiltBlocksPerfect() {
+        var tracker = DirectorTracker()
+        let good = face(0.5, 0.38, size: 0.30)
+        for step in 0..<4 {
+            let frame = tracker.update(DirectorInput(sample: good, tilt: 8, now: Double(step) * 0.1))
+            XCTAssertNotEqual(frame.phase, .perfect)
+        }
+    }
+
+    func testLostSubjectFallsBack() {
+        var tracker = DirectorTracker()
+        tracker.update(DirectorInput(sample: face(0.7, 0.4), tilt: 0, now: 0))
+        // subito dopo: resta l'ultimo riquadro
+        var frame = tracker.update(DirectorInput(sample: DirectorSample(), tilt: 0, now: 0.5))
+        XCTAssertNotNil(frame.window)
+        // dopo 1,5 s si smette di indicare e non si inventa nulla
+        frame = tracker.update(DirectorInput(sample: DirectorSample(), tilt: 0, now: 2))
+        XCTAssertNil(frame.window)
+        XCTAssertEqual(frame.phase, .searching)
+        XCTAssertTrue(frame.message.contains("Cerco"))
+    }
+
+    func testUnsureSubjectIsLabelled() {
+        var tracker = DirectorTracker()
+        let vague = DirectorSample(subject: Box(x: 0.3, y: 0.3, width: 0.45, height: 0.2), source: .salient)
+        tracker.update(DirectorInput(sample: vague, tilt: 0, now: 0))
+        XCTAssertTrue(tracker.frame.uncertain)
+    }
+
+    func testFinalTipOnlyUsesRealActions() {
+        XCTAssertEqual(SmartFrame.finalTip(kind: .portrait, brightness: 0.5, shake: 0.5, finding: nil),
+                       "Tieni fermo il telefono prima di scattare")
+        XCTAssertTrue(SmartFrame.finalTip(kind: .portrait, brightness: 0.1, shake: 0, finding: nil).contains("luce"))
+        XCTAssertEqual(SmartFrame.finalTip(kind: .landscape, brightness: 0.5, shake: 0, finding: "Alza l'EV"), "Alza l'EV")
+        XCTAssertTrue(SmartFrame.finalTip(kind: .portrait, brightness: 0.5, shake: 0, finding: nil).contains("viso"))
+    }
+
+    // MARK: obiettivi
+
+    func evaluate(_ governor: inout LensGovernor, current: Lens, zoom: Double = 1, scale: Double,
+                  kind: SceneKind = .landscape, light: Double = 0.5, near: Bool = false,
+                  hold: Bool = false, at now: Double, options: LensOptions? = nil) -> LensAdvice? {
+        governor.evaluate(current: current, zoom: zoom, scale: scale, kind: kind, brightness: light, near: near,
+                          options: options ?? both, userHold: hold, now: now)
+    }
+
+    func testNoChangeWithoutReason() {
+        var g = LensGovernor()
+        for step in 0..<20 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 0.9, at: Double(step)))
+        }
+    }
+
+    func testSwitchesToTeleOnlyAfterItStaysTrue() {
+        var g = LensGovernor()
+        // soggetto lontano: serve circa 4× (finestra di 0,25)
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 0))
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 0.6))
+        let advice = evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 1.3)
+        XCTAssertEqual(advice?.lens, .tele)
+    }
+
+    func testFlickeringCandidateResets() {
+        var g = LensGovernor()
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 0))
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 1, at: 0.8))          // il motivo sparisce
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 1.0))
+        XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 1.6)) // riparte da capo
+    }
+
+    func testCooldownAfterChange() {
+        var g = LensGovernor()
+        _ = evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 0)
+        XCTAssertNotNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: 1.3))
+        // appena cambiato: anche con un nuovo motivo si aspetta
+        _ = evaluate(&g, current: .tele, zoom: 4, scale: 3, kind: .landscape, at: 2)
+        XCTAssertNil(evaluate(&g, current: .tele, zoom: 4, scale: 3, kind: .landscape, at: 3.5))
+        XCTAssertNil(evaluate(&g, current: .tele, zoom: 4, scale: 3, kind: .landscape, at: 4.0))
+    }
+
+    func testLowLightBlocksTeleAndUltra() {
+        var g = LensGovernor()
+        for step in 0..<10 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, light: 0.1, at: Double(step)))
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 1.8, kind: .building, light: 0.1, at: Double(step) + 0.5))
+        }
+    }
+
+    func testPortraitNeverUsesUltraWide() {
+        XCTAssertFalse(LensGovernor.allowed(.ultra, kind: .portrait, brightness: 0.6, near: false, options: both))
+        XCTAssertFalse(LensGovernor.allowed(.ultra, kind: .animal, brightness: 0.6, near: false, options: both))
+        XCTAssertTrue(LensGovernor.allowed(.ultra, kind: .building, brightness: 0.6, near: false, options: both))
+        var g = LensGovernor()
+        for step in 0..<8 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 1.5, kind: .portrait, at: Double(step)))
+        }
+    }
+
+    func testWideSceneGoesToUltra() {
+        var g = LensGovernor()
+        _ = evaluate(&g, current: .wide, scale: 1.5, kind: .building, at: 0)
+        XCTAssertEqual(evaluate(&g, current: .wide, scale: 1.5, kind: .building, at: 1.5)?.lens, .ultra)
+    }
+
+    func testNearSubjectBlocksTele() {
+        var g = LensGovernor()
+        for step in 0..<8 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .detail, near: true, at: Double(step)))
+        }
+    }
+
+    func testNoTeleWhenPhoneHasNone() {
+        var g = LensGovernor()
+        let none = LensOptions(hasUltra: true, hasTele: false, teleRatio: 4)
+        for step in 0..<8 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, at: Double(step), options: none))
+        }
+    }
+
+    func testUserChoiceIsRespected() {
+        var g = LensGovernor()
+        for step in 0..<8 {
+            XCTAssertNil(evaluate(&g, current: .wide, scale: 0.25, kind: .animal, hold: true, at: Double(step)))
+        }
+    }
+
+    func testTeleGoesBackWhenLightDrops() {
+        var g = LensGovernor()
+        _ = evaluate(&g, current: .tele, zoom: 4, scale: 1, kind: .landscape, light: 0.1, at: 0)
+        let advice = evaluate(&g, current: .tele, zoom: 4, scale: 1, kind: .landscape, light: 0.1, at: 1.5)
+        XCTAssertEqual(advice?.lens, .wide)
+        XCTAssertTrue(advice?.reason.contains("Poca luce") ?? false)
+    }
+
+    func testLensTitle() {
+        XCTAssertEqual(Lens.tele.title(tele: 4), "Tele 4×")
+        XCTAssertEqual(Lens.wide.title(tele: 4), "1× principale")
+    }
+}

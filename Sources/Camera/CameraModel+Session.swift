@@ -30,7 +30,7 @@ extension CameraModel {
         configured = use(.wide)
         let savedZoom = UserDefaults.standard.double(forKey: "zoom")
         if configured && savedZoom > 0 {
-            DispatchQueue.main.async { self.setZoom(CGFloat(savedZoom)) }
+            DispatchQueue.main.async { self.setZoom(CGFloat(savedZoom), byUser: false) }
         }
     }
 
@@ -189,8 +189,10 @@ extension CameraModel {
             macroReady = close.isFocusModeSupported(.continuousAutoFocus)
                 && close.isLockingFocusWithCustomLensPositionSupported
         }
+        let options = LensOptions(hasUltra: ultra, hasTele: hasTele, teleRatio: Double(tele))
         DispatchQueue.main.async {
             self.zoomSteps = steps
+            self.lensOptions = options
             self.macroAvailable = macroReady
         }
     }

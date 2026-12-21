@@ -225,8 +225,10 @@ extension CameraModel {
     }
 
     // z è lo zoom mostrato (0,5 - 1 - 2 - 4 - 8): sceglie da solo l'obiettivo
-    func setZoom(_ z: CGFloat) {
+    func setZoom(_ z: CGFloat, byUser: Bool = true) {
         guard fusionStatus.isEmpty else { return }
+        // una scelta dell'utente ferma per un po' la scelta automatica dell'obiettivo
+        if byUser { userZoomAt = Date() }
         zoomLock.lock()
         let busy = wantedZoom != nil
         wantedZoom = z

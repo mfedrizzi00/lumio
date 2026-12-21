@@ -23,7 +23,7 @@ struct Advice: Equatable {
 
     // Un solo consiglio alla volta, in ordine di importanza. Sono regole fisse, non AI
     static func next(for result: CoachResult, roll: Double, levelVisible: Bool,
-                     apertures: [Float], aperture: Float?) -> Advice? {
+                     apertures: [Float], aperture: Float?, composition: Bool = true) -> Advice? {
         if result.brightness < 0.15 {
             return Advice(title: "Poca luce", why: "La scena è scura: con più EV si vedono meglio i dettagli, con un po' di rumore in più. Tieni fermo il telefono.", action: .ev(1))
         }
@@ -35,7 +35,8 @@ struct Advice: Equatable {
             return Advice(title: "Raddrizza il telefono", why: "Un orizzonte storto si nota subito. Ruota finché la linea diventa dorata.", action: nil)
         }
         // I consigli di composizione valgono solo in verticale
-        if abs(roll) < 45, let p = result.subject {
+        // con Smart Frame acceso la composizione la guida lui
+        if composition, abs(roll) < 45, let p = result.subject {
             let targets: [CGFloat] = [1.0 / 3, 0.5, 2.0 / 3]
             let dx = targets.min { abs($0 - p.x) < abs($1 - p.x) }! - p.x
             let dy = targets.min { abs($0 - p.y) < abs($1 - p.y) }! - p.y

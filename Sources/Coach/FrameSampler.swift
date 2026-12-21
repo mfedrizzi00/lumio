@@ -87,6 +87,11 @@ enum FrameSampler {
         return Box(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)
     }
 
+    // Rettangolo di Vision (origine in basso a sinistra) → Box (in alto a sinistra)
+    static func topLeft(_ r: CGRect) -> Box {
+        Box(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)
+    }
+
     private static func empty(_ width: Int, _ height: Int) -> FrameGrid {
         let zero = [UInt8](repeating: 0, count: width * height)
         return FrameGrid(width: width, height: height, y: zero, cb: zero, cr: zero, edge: zero)
