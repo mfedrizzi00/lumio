@@ -1,5 +1,6 @@
 import SwiftUI
 import Vision
+import AVFoundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -42,10 +43,21 @@ final class GuideModel: ObservableObject {
     @Published var plan: ShotPlan?
     @Published var target = 0.0
     @Published var note = ""
+    @Published var voice = true
+    private let speaker = AVSpeechSynthesizer()
     private var task: Task<Void, Never>?
     private var finishScan = false
 
+    private func say(_ text: String) {
+        guard voice else { return }
+        speaker.stopSpeaking(at: .immediate)
+        let speech = AVSpeechUtterance(string: text)
+        speech.voice = AVSpeechSynthesisVoice(language: "it-IT")
+        speaker.speak(speech)
+    }
+
     func stop() {
+        speaker.stopSpeaking(at: .immediate)
         task?.cancel()
         phase = .idle
         plan = nil
@@ -80,6 +92,7 @@ final class GuideModel: ObservableObject {
             guard !Task.isCancelled, let best else { return }
             target = best.heading
             phase = .aiming
+            say(Self.difference(best.heading, camera.heading) > 0 ? "Gira a sinistra" : "Gira a destra")
             while !Task.isCancelled && abs(Self.difference(target, camera.heading)) > 9 {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
@@ -105,6 +118,7 @@ final class GuideModel: ObservableObject {
         target = camera.heading
         plan = result
         phase = .ready
+        if let result { say(result.position + ". " + result.framing) }
     }
 
     private func askAI(_ image: CGImage) async -> ShotPlan? {
@@ -193,6 +207,11 @@ struct GuidePanel: View {
                 HStack(spacing: 16) {
                     button("Guardati intorno") { guide.lookAround(camera) }
                     button("Analizza qui") { guide.analyze(camera) }
+                    Button {
+                        guide.voice.toggle()
+                    } label: {
+                        Image(systemName: guide.voice ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
                 }
             case .scanning:
                 Text("Gira lentamente su te stesso · \(guide.views) viste")

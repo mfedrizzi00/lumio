@@ -55,7 +55,7 @@ struct HomeView: View {
                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
             }
             .padding(18)
-            .background(Color.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 18))
+            .glassButton(RoundedRectangle(cornerRadius: 24))
         }
     }
 }
@@ -71,6 +71,7 @@ struct CameraScreen: View {
     @State private var showCoach = true
     @State private var showPanel = false
     @State private var showWhy = false
+    @State private var lastReview: ShotReview?
     @State private var showEditor = false
     @State private var selected = Control.iso
 
@@ -85,7 +86,7 @@ struct CameraScreen: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            ambientBackground
             VStack(spacing: 10) {
                 topBar
                 preview
@@ -122,6 +123,21 @@ struct CameraScreen: View {
         }
     }
 
+    private var ambientBackground: some View {
+        Color.black
+            .overlay {
+                if let image = camera.ambient {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 50)
+                        .opacity(0.6)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea()
+    }
+
     // MARK: barra in alto
 
     private var topBar: some View {
@@ -133,8 +149,8 @@ struct CameraScreen: View {
             Button(camera.isVideo ? (camera.uhd ? "4K" : "HD") : camera.format.rawValue) { nextFormat() }
                 .font(.caption.bold())
                 .foregroundStyle(Color.gold)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gold, lineWidth: 1))
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .glassButton(Capsule())
             Spacer()
             icon("timer", on: camera.timer > 0) { nextTimer() }
                 .overlay(alignment: .bottomTrailing) {
@@ -153,8 +169,9 @@ struct CameraScreen: View {
         Button(action: action) {
             Image(systemName: name)
                 .font(.title3)
-                .foregroundStyle(on ? Color.gold : Color.white)
-                .frame(width: 34, height: 34)
+                .foregroundStyle(on ? Color.black : Color.white)
+                .frame(width: 40, height: 40)
+                .glassButton(Circle(), on: on)
         }
     }
 
@@ -199,7 +216,56 @@ struct CameraScreen: View {
                     Text("\(camera.countdown)").font(.system(size: 90, weight: .thin))
                 }
             }
-            .clipped()
+            .overlay { subjectGuide }
+            .clipShape(RoundedRectangle(cornerRadius: 26))
+            .onChange(of: camera.lastShot) { _, shot in review(shot) }
+    }
+
+    // Mostra dov'è il soggetto e dove portarlo
+    @ViewBuilder private var subjectGuide: some View {
+        if showCoach && !camera.isVideo, let p = camera.subject, abs(camera.roll) < 45,
+           p.x < 0.25 || p.x > 0.75 || p.y < 0.25 || p.y > 0.75 {
+            GeometryReader { geo in
+                let from = CGPoint(x: p.x * geo.size.width, y: (1 - p.y) * geo.size.height)
+                let to = CGPoint(x: (p.x < 0.5 ? 1.0 / 3 : 2.0 / 3) * geo.size.width,
+                                 y: (p.y < 0.5 ? 2.0 / 3 : 1.0 / 3) * geo.size.height)
+                ZStack {
+                    Path { path in
+                        path.move(to: from)
+                        path.addLine(to: to)
+                    }
+                    .stroke(Color.gold, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                    Circle().stroke(Color.white, lineWidth: 2).frame(width: 34, height: 34).position(from)
+                    Circle().fill(Color.gold).frame(width: 14, height: 14).position(to)
+                }
+                .animation(.easeInOut(duration: 0.4), value: p.x)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func review(_ shot: UIImage?) {
+        guard showCoach, let image = shot?.cgImage else { return }
+        let orientation = shot?.imageOrientation ?? .up
+        Task {
+            let result = await ShotReview.make(image, orientation: orientation)
+            withAnimation { lastReview = result }
+        }
+    }
+
+    private func reviewCard(_ item: ShotReview) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Voto \(item.score)/10").font(.headline).foregroundStyle(Color.gold)
+                Spacer()
+                Button { withAnimation { lastReview = nil } } label: { Image(systemName: "xmark") }
+            }
+            if !item.good.isEmpty { Label(item.good, systemImage: "hand.thumbsup") }
+            if !item.improve.isEmpty { Label(item.improve, systemImage: "arrow.up.circle") }
+        }
+        .font(.caption)
+        .padding(12)
+        .glass(cornerRadius: 18)
     }
 
     @ViewBuilder private var levelLine: some View {
@@ -225,7 +291,8 @@ struct CameraScreen: View {
                     .font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(.red)
             }
-            if showCoach, !guideOn, let advice = camera.advice { adviceCard(advice) }
+            if let item = lastReview { reviewCard(item) }
+            if showCoach, !guideOn, lastReview == nil, let advice = camera.advice { adviceCard(advice) }
             if !camera.message.isEmpty {
                 Text(camera.message).font(.subheadline).padding(10).glass()
             }
@@ -253,9 +320,8 @@ struct CameraScreen: View {
                 Text(advice.why).font(.caption).multilineTextAlignment(.center)
             }
         }
-        .padding(10)
-        .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.gold.opacity(0.5), lineWidth: 1))
+        .padding(12)
+        .glass(cornerRadius: 18)
     }
 
     @ViewBuilder private var histogramView: some View {
@@ -273,24 +339,32 @@ struct CameraScreen: View {
         }
     }
 
+    private var zoomSteps: [CGFloat] {
+        [0.5, 1, 2, camera.teleZoom, camera.teleZoom * 2]
+    }
+
     private var lensBar: some View {
-        HStack(spacing: 6) {
-            ForEach(Lens.allCases) { lens in
+        let active = zoomSteps.last { camera.zoom >= $0 - 0.02 } ?? 0.5
+        return HStack(spacing: 6) {
+            ForEach(zoomSteps, id: \.self) { step in
                 Button {
-                    camera.select(lens)
+                    camera.setZoom(step)
                 } label: {
-                    Text(camera.lens == lens && camera.zoom > 1.05
-                         ? String(format: "%.1f×", Double(camera.zoom)) : lens.rawValue)
+                    Text(label(step == active ? camera.zoom : step) + (step == active ? "×" : ""))
                         .font(.caption.bold())
-                        .foregroundStyle(camera.lens == lens ? Color.black : Color.white)
-                        .frame(width: 42, height: 32)
-                        .background(camera.lens == lens ? Color.gold : Color.clear, in: Capsule())
+                        .foregroundStyle(step == active ? Color.black : Color.white)
+                        .frame(width: 46, height: 36)
+                        .glassButton(Capsule(), on: step == active)
                 }
+                .disabled(camera.recording)
             }
         }
-        .padding(4)
-        .background(.black.opacity(0.55), in: Capsule())
-        .disabled(camera.recording)
+    }
+
+    private func label(_ z: CGFloat) -> String {
+        let rounded = (Double(z) * 10).rounded() / 10
+        let text = rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
+        return text.replacingOccurrences(of: ".", with: ",")
     }
 
     // MARK: valori e pulsanti
@@ -312,7 +386,7 @@ struct CameraScreen: View {
             }
         }
         .padding(.vertical, 10)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+        .glass(cornerRadius: 22)
         .padding(.horizontal)
     }
 
@@ -338,9 +412,9 @@ struct CameraScreen: View {
                         Image(systemName: "photo")
                     }
                 }
-                .frame(width: 48, height: 48)
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .glassButton(RoundedRectangle(cornerRadius: 16))
             }
             .disabled(camera.recording)
             Spacer()
@@ -355,8 +429,8 @@ struct CameraScreen: View {
             Button { camera.setVideoMode(!camera.isVideo) ; guide.stop(); guideOn = false } label: {
                 Image(systemName: camera.isVideo ? "camera" : "video")
                     .font(.title3)
-                    .frame(width: 48, height: 48)
-                    .background(Color.card, in: Circle())
+                    .frame(width: 52, height: 52)
+                    .glassButton(Circle())
             }
             .disabled(camera.recording)
         }
@@ -394,8 +468,8 @@ struct CameraScreen: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
-        .background(Color.black.opacity(0.94), in: RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        .glass(cornerRadius: 30)
+        .padding(.horizontal, 6)
     }
 
     private func tool(_ title: String, _ on: Bool, action: @escaping () -> Void) -> some View {

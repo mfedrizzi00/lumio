@@ -37,6 +37,11 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var flash = false
     @Published var readout: [Control: String] = [:]
     @Published var lastShot: UIImage?
+    @Published var ambient: CGImage?
+    @Published var subject: CGPoint?
+    @Published var teleZoom: CGFloat = 4
+    private let zoomLock = NSLock()
+    private var wantedZoom: CGFloat?
     private var meter: Timer?
     @Published var levelVisible = false
     @Published var lens = Lens.wide
@@ -88,6 +93,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scene = result.scene
+                self.subject = result.subject
                 self.advice = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible,
                                            apertures: self.apertures, aperture: self.aperture)
             }
@@ -112,6 +118,14 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     private func configure() {
+        // il rapporto tra tele e grandangolo si legge dalla tripla fotocamera
+        if let triple = AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back) {
+            let steps = triple.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+            if steps.count == 2 && steps[0] > 0 {
+                let ratio = steps[1] / steps[0]
+                DispatchQueue.main.async { self.teleZoom = ratio }
+            }
+        }
         session.beginConfiguration()
         session.sessionPreset = .photo
         frames.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:
@@ -151,7 +165,11 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
 
         rotation = AVCaptureDevice.RotationCoordinator(device: newDevice, previewLayer: nil)
         applyFormat()
-        DispatchQueue.main.async { self.lens = newLens }
+        let start = baseZoom(of: newLens)
+        DispatchQueue.main.async {
+            self.lens = newLens
+            self.zoom = start
+        }
         return true
     }
 
@@ -207,7 +225,6 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         let stops = apertureStops(of: d)
         let rate = videoFPS
         DispatchQueue.main.async {
-            self.zoom = 1
             self.apertures = stops
             self.rates = available
             self.fps = rate
@@ -331,10 +348,11 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         d.setExposureTargetBias(0, completionHandler: nil)
         d.videoZoomFactor = 1
         d.unlockForConfiguration()
+        let base = baseZoom(of: currentLens)
         DispatchQueue.main.async {
             self.values = [:]
             self.labels = [:]
-            self.zoom = 1
+            self.zoom = base
             self.aperture = nil
         }
     }
@@ -428,7 +446,8 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                     if let d = self.device, (try? d.lockForConfiguration()) != nil {
                         d.videoZoomFactor = 1
                         d.unlockForConfiguration()
-                        DispatchQueue.main.async { self.zoom = 1 }
+                        let base = self.baseZoom(of: self.currentLens)
+                        DispatchQueue.main.async { self.zoom = base }
                     }
                     settings.photoQualityPrioritization = .speed
                 }
@@ -478,6 +497,10 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     private func readValues() {
+        // sfondo sfocato dietro i comandi in vetro
+        coach.requestFrame { [weak self] image in
+            DispatchQueue.main.async { self?.ambient = image }
+        }
         queue.async {
             guard let d = self.device else { return }
             let time = CMTimeGetSeconds(d.exposureDuration)
@@ -524,16 +547,53 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
     }
 
+    private var currentLens: Lens {
+        Lens.allCases.first { $0.type == device?.deviceType } ?? .wide
+    }
+
+    private func baseZoom(of lens: Lens) -> CGFloat {
+        switch lens {
+        case .ultra: return 0.5
+        case .wide: return 1
+        case .tele: return teleZoom
+        }
+    }
+
     func pinch(_ scale: CGFloat, began: Bool) {
         if began { pinchStart = zoom }
-        let wanted = pinchStart * scale
-        queue.async {
-            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
-            let factor = max(1, min(wanted, min(d.activeFormat.videoMaxZoomFactor, 10)))
-            d.videoZoomFactor = factor
-            d.unlockForConfiguration()
-            DispatchQueue.main.async { self.zoom = factor }
+        setZoom(pinchStart * scale)
+    }
+
+    // z è lo zoom mostrato (0,5 - 1 - 2 - 4 - 8): sceglie da solo l'obiettivo
+    func setZoom(_ z: CGFloat) {
+        zoomLock.lock()
+        let busy = wantedZoom != nil
+        wantedZoom = max(0.5, min(z, teleZoom * 4))
+        zoomLock.unlock()
+        if !busy { queue.async { self.applyZoom() } }
+    }
+
+    private func applyZoom() {
+        zoomLock.lock()
+        let wanted = wantedZoom
+        wantedZoom = nil
+        zoomLock.unlock()
+        guard let z = wanted else { return }
+        var lens = currentLens
+        // durante la registrazione non si può cambiare obiettivo
+        if !movie.isRecording {
+            let best: Lens = z < 0.98 ? .ultra : (z < teleZoom - 0.02 ? .wide : .tele)
+            if best != lens && AVCaptureDevice.default(best.type, for: .video, position: .back) != nil {
+                use(best)
+                lens = best
+            }
         }
+        guard let d = device, (try? d.lockForConfiguration()) != nil else { return }
+        let factor = max(1, min(z / baseZoom(of: lens), min(d.activeFormat.videoMaxZoomFactor, 16)))
+        d.videoZoomFactor = factor
+        d.unlockForConfiguration()
+        let shown = factor * baseZoom(of: lens)
+        DispatchQueue.main.async { self.zoom = shown }
     }
 
     func updateOverlays() {
@@ -586,7 +646,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             show("Scatto non riuscito")
             return
         }
-        let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
+        let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 768, height: 1024))
         DispatchQueue.main.async { self.lastShot = thumbnail }
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {

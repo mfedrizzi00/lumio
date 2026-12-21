@@ -27,3 +27,15 @@ struct Brand: View {
         }
     }
 }
+
+extension View {
+    // Vetro per i pulsanti: reagisce al tocco, dorato quando è attivo
+    @ViewBuilder func glassButton<S: Shape>(_ shape: S, on: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(on ? Glass.regular.tint(Color.gold.opacity(0.75)).interactive()
+                                : Glass.regular.interactive(), in: shape)
+        } else {
+            self.background(on ? AnyShapeStyle(Color.gold) : AnyShapeStyle(.ultraThinMaterial), in: shape)
+        }
+    }
+}
