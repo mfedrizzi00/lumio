@@ -9,6 +9,7 @@ extension CameraModel {
     // AUTO: azzera tutti i comandi manuali
     func reset() {
         guard fusionStatus.isEmpty else { return }
+        beforeCoach = nil
         queue.async { self.resetOnQueue() }
     }
 

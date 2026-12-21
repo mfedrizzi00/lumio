@@ -94,7 +94,7 @@ enum FrameSampler {
 }
 
 // Quello che il coach vede in un fotogramma
-struct Observation {
+struct CoachSight {
     var stats: FrameStats
     var subject: Box?
     var hasFace: Bool

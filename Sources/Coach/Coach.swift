@@ -13,7 +13,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var detail = false
     private var previousGrid: FrameGrid?
     private var sceneConfidence = 0.0
-    var onObservation: ((Observation) -> Void)?
+    var onObservation: ((CoachSight) -> Void)?
     private var reduced = false
     private var lastOverlay = Date.distantPast
     private var lastScene = Date.distantPast
@@ -122,7 +122,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         previousGrid = grid
         // viso e buio sono criteri diretti; il resto ha la fiducia del riconoscimento
         let confidence = name == "Ritratto" || name == "Notte" ? 0.9 : sceneConfidence
-        onObservation?(Observation(stats: FrameStats.measure(grid, subject: subject), subject: subject,
+        onObservation?(CoachSight(stats: FrameStats.measure(grid, subject: subject), subject: subject,
                                    hasFace: face != nil, scene: name, confidence: confidence,
                                    movement: movement))
     }

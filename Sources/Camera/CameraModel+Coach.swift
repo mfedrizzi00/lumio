@@ -13,7 +13,7 @@ extension CameraModel {
     }
 
     // Unisce ciò che si vede con i valori veri della fotocamera
-    func observe(_ seen: Observation) {
+    func observe(_ seen: CoachSight) {
         let shake = level.shake
         let tilt = level.levelVisible ? Advice.tilt(level.roll) : nil
         queue.async {
@@ -40,7 +40,9 @@ extension CameraModel {
             let (low, high) = self.shutterRange(of: d)
             c.shutterRange = low...max(low, high)
             c.aperture = self.manual.aperture
+            let device = c
             DispatchQueue.main.async {
+                var c = device
                 c.controls = Set(self.controls)
                 c.apertures = self.apertures
                 let all = CoachEngine.analyze(c)
