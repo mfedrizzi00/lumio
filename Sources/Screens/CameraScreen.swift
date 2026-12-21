@@ -44,6 +44,7 @@ struct CameraScreen: View {
                     .onTapGesture { withAnimation(.lumio) { showTools = false } }
                     .transition(.opacity)
                 toolsSheet
+                    .disabled(busy)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

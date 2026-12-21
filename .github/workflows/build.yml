@@ -10,28 +10,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - run: swift --version
       - run: swift test
 
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-latest]
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
-      - name: Scegli l'Xcode più recente
-        run: |
-          ls /Applications | grep Xcode
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)"
-          xcodebuild -version
+      - name: Test
+        run: swift test
       - name: Installa XcodeGen
         run: brew install xcodegen
       - name: Genera il progetto
         run: xcodegen generate
       - name: Compila senza firma
         run: |
-          set -o pipefail
           xcodebuild -project Lumio.xcodeproj -scheme Lumio -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
@@ -42,5 +35,5 @@ jobs:
           zip -r Lumio.ipa Payload
       - uses: actions/upload-artifact@v6
         with:
-          name: Lumio-${{ matrix.runner }}
+          name: Lumio
           path: Lumio.ipa
