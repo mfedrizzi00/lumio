@@ -190,9 +190,9 @@ Guida di inquadratura nel mirino, integrata nell'analisi del Coach esistente (ne
 
 **Cosa cambia per il resto dell'app (da sapere)**
 - Con Auto Director acceso, la freccia dorata verso i terzi (`SubjectGuide`) e i consigli di composizione "Inquadra più a sinistra…" non compaiono, perché li sostituisce la guida nuova. I consigli sulla luce restano. Spento, tornano come prima.
-- Il Coach vive solo nella scelta "AI Coach" della Home: nella fotocamera principale non ci sono pannello, consigli, voto dopo lo scatto né freccia verso i terzi. Resta solo Smart Frame (si spegne con il suo tasto).
+- Il Coach vive solo nella scelta "AI Coach" della Home: nella fotocamera principale non ci sono pannello, consigli, voto dopo lo scatto né freccia verso i terzi. Anche Smart Frame esiste solo dentro "AI Coach" (lì si spegne con il suo tasto); nella fotocamera principale non c'è.
 - Fusioni (HDR, focus stacking, notte): se l'unione riesce si salva in Foto **solo la foto unita**; gli originali si salvano solo se l'unione fallisce. L'AEB semplice (senza unione) salva ancora tutti gli scatti.
-- Solo in foto: in video Smart Frame è spento. Non toccati: Video Pro, Cornice, Fotocamera Pro, pannello Coach, Regia.
+- Smart Frame c'è solo entrando da AI Coach e solo in foto. Non toccati: Video Pro, Cornice, Fotocamera Pro, pannello Coach, Regia.
 
 **Limiti dichiarati**
 - La distanza dal soggetto non si misura: si stima dalla grandezza nel mirino e, per il tele, dalla posizione del fuoco (soglia 0,35 non calibrata).

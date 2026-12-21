@@ -39,7 +39,7 @@ extension CameraScreen {
                 }
             }
             .overlay {
-                if camera.directorOn && !camera.isVideo && !magnifying {
+                if guideOn && camera.directorOn && !camera.isVideo && !magnifying {
                     SmartFrameOverlay(director: camera.director)
                 }
             }
@@ -211,7 +211,7 @@ extension CameraScreen {
                                openLessons: { showLessons = true },
                                endExercise: { exercise = nil })
                 }
-                if !camera.isVideo {
+                if guideOn && !camera.isVideo {
                     DirectorBar(director: camera.director, on: camera.directorOn,
                                 lensTitle: camera.lens.title(tele: Double(camera.teleZoom)),
 ) {

@@ -80,6 +80,10 @@ final class CameraModel: NSObject, ObservableObject {
             refreshDirector()
         }
     }
+    // true solo quando si è entrati da "AI Coach": Smart Frame esiste solo lì
+    var coachMode = false {
+        didSet { if coachMode != oldValue { refreshDirector() } }
+    }
     @Published var lensOptions = LensOptions()
     let director = DirectorModel()
     var userZoomAt = Date.distantPast
@@ -158,7 +162,7 @@ final class CameraModel: NSObject, ObservableObject {
                 let next = Advice.next(for: result, roll: self.level.roll,
                                        levelVisible: self.level.levelVisible,
                                        apertures: self.apertures, aperture: self.aperture,
-                                       composition: !self.directorOn)
+                                       composition: !(self.directorOn && self.coachMode))
                 // un consiglio compare solo se resta valido per due letture di fila
                 if (next == nil || next?.title == self.pendingTitle) && self.advice != next {
                     self.advice = next

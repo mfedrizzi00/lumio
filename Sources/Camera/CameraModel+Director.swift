@@ -6,13 +6,13 @@ import UIKit
 extension CameraModel {
     // attivo solo in foto e se l'utente lo vuole
     func refreshDirector() {
-        let active = directorOn && !isVideo
+        let active = directorOn && coachMode && !isVideo
         coach.setDirector(active)
         if !active { director.reset() }
     }
 
     @MainActor func directorSample(_ sample: DirectorSample) {
-        guard directorOn, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0 else { return }
+        guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0 else { return }
         let now = Date().timeIntervalSinceReferenceDate
         let input = DirectorInput(sample: sample,
                                   tilt: level.levelVisible ? Advice.tilt(level.roll) : nil,
@@ -40,7 +40,7 @@ extension CameraModel {
         queue.async {
             let near = (self.device?.lensPosition ?? 1) < 0.35
             DispatchQueue.main.async {
-                guard self.directorOn, !self.isVideo, !self.recording, self.fusionStatus.isEmpty,
+                guard self.directorOn, self.coachMode, !self.isVideo, !self.recording, self.fusionStatus.isEmpty,
                       self.lens == current else { return }
                 guard let advice = self.director.governor.evaluate(
                     current: current, zoom: zoomNow, scale: window.width, kind: kind, brightness: brightness,
