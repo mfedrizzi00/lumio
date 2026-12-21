@@ -282,3 +282,98 @@ final class VideoTests: XCTestCase {
         XCTAssertNil(shots[0].video)
     }
 }
+
+final class CoachEngineTests: XCTestCase {
+    private func grid(_ value: UInt8, edge: UInt8 = 0, cb: UInt8 = 128, cr: UInt8 = 128,
+                      checker: Bool = false) -> FrameGrid {
+        let side = 30
+        let y = (0..<side * side).map { checker && ($0 / side + $0) % 2 == 0 ? UInt8(40) : value }
+        return FrameGrid(width: side, height: side, y: y,
+                         cb: Array(repeating: cb, count: side * side),
+                         cr: Array(repeating: cr, count: side * side),
+                         edge: Array(repeating: edge, count: side * side))
+    }
+
+    private func context(_ grid: FrameGrid) -> ShotContext {
+        var c = ShotContext()
+        c.stats = FrameStats.measure(grid, subject: nil)
+        c.controls = [.ev, .iso, .shutter, .focus, .wb]
+        c.iso = 100
+        c.seconds = 1.0 / 100
+        c.kelvin = 5000
+        return c
+    }
+
+    private func find(_ id: String, _ c: ShotContext) -> Finding? {
+        CoachEngine.analyze(c).first { $0.id == id }
+    }
+
+    func testFlatImageFocusIsDeclaredUnknown() {
+        let c = context(grid(128))
+        XCTAssertEqual(find("focus-unknown", c)?.certainty, .unsure)
+        XCTAssertNil(find("focus", c))
+    }
+
+    func testBurntHighlightsLowerEVOnlyInAuto() {
+        var c = context(grid(255))
+        XCTAssertEqual(find("highlights", c)?.change, .ev(-0.7))
+        c.manualExposure = true
+        if case .exposure(_, let iso)? = find("highlights", c)?.change {
+            XCTAssertLessThan(iso, 100)
+        } else {
+            XCTFail("in manuale deve cambiare gli ISO")
+        }
+    }
+
+    func testMovingSubjectKeepsBrightness() {
+        var c = context(grid(200, edge: 100, checker: true))
+        c.movement = 0.2
+        guard case .exposure(let seconds, let iso)? = find("moving", c)?.change else { return XCTFail() }
+        XCTAssertEqual(seconds, 1.0 / 500, accuracy: 1e-9)
+        XCTAssertEqual(iso, 500, accuracy: 1)
+    }
+
+    func testNoChangeForUnsupportedControls() {
+        var c = context(grid(255))
+        c.controls = []
+        XCTAssertTrue(CoachEngine.analyze(c).allSatisfy { $0.change == nil })
+    }
+
+    func testColourCastNeedsNeutralsAndNotSunset() {
+        var c = context(grid(128, cr: 143))
+        XCTAssertEqual(find("color", c)?.change, .kelvin(4500))
+        c.scene = "Tramonto"
+        XCTAssertNil(find("color", c))
+        XCTAssertEqual(find("color-unknown", c)?.certainty, .unsure)
+    }
+
+    func testLevelsShowDifferentAmounts() {
+        var c = context(grid(255))
+        c.tilt = 6
+        let all = CoachEngine.analyze(c)
+        XCTAssertEqual(CoachEngine.visible(all, level: .beginner).count, 1)
+        XCTAssertEqual(CoachEngine.visible(all, level: .expert).count, all.count)
+        XCTAssertFalse(CoachEngine.visible(all, level: .beginner).contains { $0.certainty == .unsure })
+    }
+
+    func testSceneUncertaintyIsStated() {
+        XCTAssertEqual(CoachEngine.sceneText("", confidence: 0), "Scena non riconosciuta")
+        XCTAssertEqual(CoachEngine.sceneText("Cibo", confidence: 0.4), "Forse: Cibo")
+    }
+
+    func testLessonsAreChecked() {
+        XCTAssertEqual(Lesson.all.count, 6)
+        XCTAssertTrue(Lesson.all.allSatisfy { $0.answers.indices.contains($0.correct) })
+        var c = ShotContext()
+        XCTAssertFalse(Lesson.all[0].isDone(c))
+        c.ev = 1
+        XCTAssertTrue(Lesson.all[0].isDone(c))
+    }
+
+    func testApertureScale() {
+        XCTAssertEqual(Exposure.aperture(at: 0, min: 1.5, max: 4), 1.5)
+        XCTAssertEqual(Exposure.aperture(at: 1, min: 1.5, max: 4), 4)
+        let middle = Exposure.aperture(at: 0.5, min: 1.5, max: 4)
+        XCTAssertEqual(Exposure.position(aperture: middle, min: 1.5, max: 4), 0.5, accuracy: 0.01)
+    }
+}

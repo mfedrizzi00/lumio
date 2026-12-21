@@ -45,6 +45,6 @@ enum PhotoFormat: String, CaseIterable {
 }
 
 enum Control: String, CaseIterable, Identifiable {
-    case ev = "EV", iso = "ISO", shutter = "Tempo", focus = "Fuoco", wb = "WB"
+    case ev = "EV", iso = "ISO", shutter = "Tempo", focus = "Fuoco", wb = "WB", aperture = "ƒ"
     var id: String { rawValue }
 }

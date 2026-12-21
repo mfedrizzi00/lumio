@@ -27,6 +27,17 @@ enum Exposure {
         return clamp(log(seconds / low) / log(high / low), 0, 1)
     }
 
+    // apertura variabile: la ghiera scorre per stop, non per numero ƒ
+    static func aperture(at position: Double, min low: Float, max high: Float) -> Float {
+        let value = low * pow(high / low, Float(clamp(position, 0, 1)))
+        return clamp((value * 100).rounded() / 100, low, high)
+    }
+
+    static func position(aperture: Float, min low: Float, max high: Float) -> Double {
+        guard low > 0, high > low, aperture > 0 else { return 0 }
+        return clamp(Double(log(aperture / low) / log(high / low)), 0, 1)
+    }
+
     static func kelvin(at position: Double) -> Float { Float(2500 + clamp(position, 0, 1) * 5500) }
     static func position(kelvin: Float) -> Double { clamp((Double(kelvin) - 2500) / 5500, 0, 1) }
 
