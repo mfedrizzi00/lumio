@@ -29,7 +29,8 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     let session = AVCaptureSession()
     let coach = Coach()
     @Published var message = ""
-    @Published var advice = ""
+    @Published var advice: Advice?
+    @Published var scene = ""
     @Published var roll = 0.0
     @Published var levelVisible = false
     @Published var lens = Lens.wide
@@ -79,7 +80,9 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         coach.onResult = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.advice = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible)
+                self.scene = result.scene
+                self.advice = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible,
+                                           apertures: self.apertures, aperture: self.aperture)
             }
         }
         coach.onOverlay = { [weak self] image, bins in
@@ -437,6 +440,21 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             }
             self.output.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    // Applica un consiglio solo quando l'utente lo chiede
+    func apply(_ action: Advice.Action) {
+        switch action {
+        case .ev(let step):
+            let current = values[.ev].map { $0 * 6 - 3 } ?? 0
+            set(.ev, to: (max(-3, min(3, current + step)) + 3) / 6)
+        case .aperture(let stop):
+            setAperture(stop)
+        }
+    }
+
+    func pause() {
+        queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
     // Tocco per mettere a fuoco ed esporre (coordinate del sensore)

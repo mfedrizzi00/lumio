@@ -5,6 +5,9 @@ struct ContentView: View {
     @StateObject private var camera = CameraModel()
     @State private var showGrid = true
     @State private var showCoach = true
+    @State private var showPanel = false
+    @State private var showWhy = false
+    @State private var showEditor = false
     @State private var selected: Control?
 
     private var isLevel: Bool {
@@ -13,33 +16,215 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            LinearGradient(colors: [Color(red: 0.10, green: 0.05, blue: 0.18), .black],
+                           startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
             VStack(spacing: 10) {
                 topBar
-                toolBar
                 preview
-                lensBar
-                controlBar
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: 8) {
+                            if showPanel { panel }
+                            lensBar
+                        }
+                        .padding(8)
+                    }
                 Spacer(minLength: 0)
                 shutterBar
             }
             .foregroundStyle(.white)
         }
         .onAppear { camera.start() }
+        .fullScreenCover(isPresented: $showEditor, onDismiss: { camera.start() }) {
+            EditorView()
+        }
     }
 
     private var topBar: some View {
-        HStack(spacing: 20) {
-            Text("LUMIO").font(.headline).tracking(6)
-            Spacer()
-            Button { showCoach.toggle() } label: {
-                Image(systemName: showCoach ? "lightbulb.fill" : "lightbulb").font(.title2)
+        HStack(spacing: 10) {
+            Text("LUMIO").font(.headline).tracking(5)
+            if showCoach && !camera.scene.isEmpty {
+                Text(camera.scene)
+                    .font(.caption.bold())
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color.purple.opacity(0.35), in: Capsule())
             }
-            Button { showGrid.toggle() } label: {
-                Image(systemName: showGrid ? "grid" : "square").font(.title2)
+            Spacer()
+            icon(showCoach ? "lightbulb.fill" : "lightbulb", on: showCoach) { showCoach.toggle() }
+            icon("grid", on: showGrid) { showGrid.toggle() }
+            icon("photo.on.rectangle", on: false) {
+                camera.pause()
+                showEditor = true
+            }
+            .disabled(camera.recording)
+            icon("slider.horizontal.3", on: showPanel) {
+                withAnimation(.spring(duration: 0.3)) { showPanel.toggle() }
             }
         }
         .padding(.horizontal)
+    }
+
+    private func icon(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.body)
+                .foregroundStyle(on ? Color.purple : Color.white)
+                .frame(width: 38, height: 38)
+                .glass()
+        }
+    }
+
+    private var preview: some View {
+        CameraPreview(session: camera.session,
+                      onTap: { camera.focus(at: $0) },
+                      onPinch: { camera.pinch($0, began: $1) })
+            .aspectRatio(camera.isVideo ? 9.0 / 16.0 : 3.0 / 4.0, contentMode: .fit)
+            .overlay {
+                if let image = camera.overlay {
+                    Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
+                }
+            }
+            .overlay { if showGrid { ThirdsGrid() } }
+            .overlay { levelLine }
+            .overlay(alignment: .top) { topMessages }
+            .overlay(alignment: .topTrailing) { histogramView }
+            .overlay {
+                if camera.countdown > 0 {
+                    Text("\(camera.countdown)").font(.system(size: 90, weight: .bold))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+    }
+
+    @ViewBuilder private var levelLine: some View {
+        if camera.levelVisible {
+            Rectangle()
+                .fill(isLevel ? Color.purple : Color.white.opacity(0.7))
+                .frame(width: 140, height: 2)
+                .rotationEffect(.degrees(-camera.roll))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var topMessages: some View {
+        VStack(spacing: 6) {
+            if camera.recording {
+                Text(String(format: "● %02d:%02d", camera.seconds / 60, camera.seconds % 60))
+                    .font(.subheadline.monospacedDigit().bold())
+                    .foregroundStyle(.red)
+            }
+            if showCoach, let advice = camera.advice { adviceCard(advice) }
+            if !camera.message.isEmpty {
+                Text(camera.message).font(.subheadline).padding(10).glass()
+            }
+        }
+        .padding(10)
+    }
+
+    private func adviceCard(_ advice: Advice) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    showWhy.toggle()
+                } label: {
+                    Label(advice.title, systemImage: "info.circle").font(.subheadline.bold())
+                }
+                if let action = advice.action {
+                    Button("Applica") { camera.apply(action) }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.purple, in: Capsule())
+                }
+            }
+            if showWhy {
+                Text(advice.why).font(.caption).multilineTextAlignment(.center)
+            }
+        }
+        .padding(10)
+        .glass()
+    }
+
+    @ViewBuilder private var histogramView: some View {
+        if camera.histogramOn {
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(Array(camera.histogram.enumerated()), id: \.offset) { _, v in
+                    Rectangle().fill(.white).frame(width: 1.5, height: max(1, v * 44))
+                }
+            }
+            .frame(width: 96, height: 44, alignment: .bottomLeading)
+            .padding(6)
+            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+            .padding(8)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var lensBar: some View {
+        HStack(spacing: 8) {
+            ForEach(Lens.allCases) { lens in
+                Button {
+                    camera.select(lens)
+                } label: {
+                    Text(camera.lens == lens && camera.zoom > 1.05
+                         ? String(format: "%.1f×", Double(camera.zoom)) : lens.rawValue)
+                        .font(.caption.bold())
+                        .foregroundStyle(camera.lens == lens ? Color.purple : Color.white)
+                        .frame(width: 46, height: 34)
+                        .glass()
+                }
+                .disabled(camera.recording)
+            }
+        }
+    }
+
+    private var panel: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 18) {
+                Group { formatButtons }
+                    .disabled(camera.recording)
+                toggle("Zebra", camera.zebra) { camera.zebra.toggle() }
+                toggle("Peaking", camera.peaking) { camera.peaking.toggle() }
+                toggle("Isto", camera.histogramOn) { camera.histogramOn.toggle() }
+            }
+            HStack(spacing: 18) {
+                ForEach(Control.allCases) { control in
+                    Button(control.rawValue) {
+                        selected = selected == control ? nil : control
+                    }
+                    .foregroundStyle(selected == control ? Color.purple : Color.white)
+                }
+                Button("AUTO") {
+                    camera.reset()
+                    selected = nil
+                }
+            }
+            if !camera.apertures.isEmpty {
+                HStack(spacing: 14) {
+                    Text("Apertura").foregroundStyle(.gray)
+                    ForEach(camera.apertures, id: \.self) { stop in
+                        Button(String(format: "ƒ/%.1f", Double(stop))) { camera.setAperture(stop) }
+                            .foregroundStyle(camera.aperture == stop ? Color.purple : Color.white)
+                    }
+                }
+            }
+            if let control = selected {
+                HStack {
+                    Slider(value: Binding(
+                        get: { camera.values[control] ?? 0.5 },
+                        set: { camera.set(control, to: $0) }
+                    ))
+                    .tint(.purple)
+                    Text(camera.labels[control] ?? "Auto")
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 64, alignment: .trailing)
+                }
+            }
+        }
+        .font(.footnote)
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .glass(cornerRadius: 22)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var shutterBar: some View {
@@ -100,17 +285,6 @@ struct ContentView: View {
             }
     }
 
-    private var toolBar: some View {
-        HStack(spacing: 18) {
-            Group { formatButtons }
-                .disabled(camera.recording)
-            toggle("Zebra", camera.zebra) { camera.zebra.toggle() }
-            toggle("Peaking", camera.peaking) { camera.peaking.toggle() }
-            toggle("Isto", camera.histogramOn) { camera.histogramOn.toggle() }
-        }
-        .font(.subheadline)
-    }
-
     private func toggle(_ title: String, _ on: Bool, action: @escaping () -> Void) -> some View {
         Button(title) {
             action()
@@ -119,127 +293,16 @@ struct ContentView: View {
         .foregroundStyle(on ? Color.purple : Color.white)
     }
 
-    private var preview: some View {
-        CameraPreview(session: camera.session,
-                      onTap: { camera.focus(at: $0) },
-                      onPinch: { camera.pinch($0, began: $1) })
-            .aspectRatio(camera.isVideo ? 9.0 / 16.0 : 3.0 / 4.0, contentMode: .fit)
-            .overlay(alignment: .topLeading) {
-                if camera.recording {
-                    Text(String(format: "● %02d:%02d", camera.seconds / 60, camera.seconds % 60))
-                        .font(.subheadline.monospacedDigit().bold())
-                        .foregroundStyle(.red)
-                        .padding(8)
-                }
-            }
-            .overlay {
-                if let image = camera.overlay {
-                    Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if camera.histogramOn {
-                    HStack(alignment: .bottom, spacing: 0) {
-                        ForEach(Array(camera.histogram.enumerated()), id: \.offset) { _, v in
-                            Rectangle().fill(.white).frame(width: 2, height: max(1, v * 60))
-                        }
-                    }
-                    .frame(width: 128, height: 60, alignment: .bottomLeading)
-                    .padding(6)
-                    .background(.black.opacity(0.5))
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if camera.zoom > 1.05 {
-                    Text(String(format: "%.1f×", Double(camera.zoom))).font(.caption.bold()).padding(8)
-                }
-            }
-            .overlay {
-                if camera.countdown > 0 {
-                    Text("\(camera.countdown)").font(.system(size: 90, weight: .bold))
-                }
-            }
-            .overlay { if showGrid { ThirdsGrid() } }
-            .overlay {
-                if camera.levelVisible {
-                    Rectangle()
-                        .fill(isLevel ? Color.purple : Color.white.opacity(0.7))
-                        .frame(width: 140, height: 2)
-                        .rotationEffect(.degrees(-camera.roll))
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay(alignment: .top) {
-                if showCoach && !camera.advice.isEmpty { bubble(camera.advice) }
-            }
-            .overlay(alignment: .bottom) {
-                if !camera.message.isEmpty { bubble(camera.message) }
-            }
-    }
+}
 
-    private var lensBar: some View {
-        HStack(spacing: 12) {
-            ForEach(Lens.allCases) { lens in
-                Button(lens.rawValue) { camera.select(lens) }
-                    .disabled(camera.recording)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(camera.lens == lens ? Color.purple : Color.white)
-                    .frame(width: 56, height: 32)
-                    .background(Color.white.opacity(0.12), in: Capsule())
-            }
+extension View {
+    // Liquid Glass su iOS 26 o successivo
+    @ViewBuilder func glass(cornerRadius: CGFloat = 19) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius))
+        } else {
+            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
         }
-    }
-
-    private var controlBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 16) {
-                ForEach(Control.allCases) { control in
-                    Button(control.rawValue) {
-                        selected = selected == control ? nil : control
-                    }
-                    .foregroundStyle(selected == control ? Color.purple : Color.white)
-                }
-                Button("AUTO") {
-                    camera.reset()
-                    selected = nil
-                }
-            }
-            .font(.subheadline)
-
-            if !camera.apertures.isEmpty {
-                HStack(spacing: 14) {
-                    Text("Apertura").foregroundStyle(.gray)
-                    ForEach(camera.apertures, id: \.self) { stop in
-                        Button(String(format: "ƒ/%.1f", Double(stop))) { camera.setAperture(stop) }
-                            .foregroundStyle(camera.aperture == stop ? Color.purple : Color.white)
-                    }
-                }
-                .font(.caption)
-            }
-
-            if let control = selected {
-                HStack {
-                    Slider(value: Binding(
-                        get: { camera.values[control] ?? 0.5 },
-                        set: { camera.set(control, to: $0) }
-                    ))
-                    .tint(.purple)
-                    Text(camera.labels[control] ?? "Auto")
-                        .font(.caption.monospacedDigit())
-                        .frame(width: 70, alignment: .trailing)
-                }
-                .padding(.horizontal)
-            }
-        }
-    }
-
-    private func bubble(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline)
-            .padding(10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding()
     }
 }
 
