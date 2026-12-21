@@ -114,7 +114,7 @@ enum SmartFrame {
 
 // MARK: guida ai movimenti
 
-enum Move: Equatable {
+enum FrameMove: Equatable {
     case right, left, closer, farther, tiltUp, tiltDown, raise, lower, rotateLeft, rotateRight
 
     var text: String {
@@ -140,7 +140,7 @@ enum DirectorPhase: Equatable {
 struct DirectorFrame: Equatable {
     var phase = DirectorPhase.searching
     var window: Box?
-    var move: Move?
+    var move: FrameMove?
     var kind = SceneKind.generic
     var uncertain = false      // soggetto non riconosciuto con sicurezza
     var tip = ""
@@ -200,7 +200,7 @@ struct DirectorTracker {
     private var lastSeen = -100.0
     private var okCount = 0
     private var perfect = false
-    private var instruction = Hold<Move?>(nil)
+    private var instruction = Hold<FrameMove?>(nil)
 
     static let holdSeconds = 0.7
     static let forgetSeconds = 1.5
@@ -263,14 +263,14 @@ struct DirectorTracker {
         return next
     }
 
-    static func rollMove(_ tilt: Double?, limit: Double) -> Move? {
+    static func rollMove(_ tilt: Double?, limit: Double) -> FrameMove? {
         guard let t = tilt, abs(t) > limit else { return nil }
         // roll positivo = telefono ruotato in senso orario: si corregge a sinistra
         return t > 0 ? .rotateLeft : .rotateRight
     }
 
     // Un solo movimento alla volta: il più urgente
-    static func choose(cx: Double, cy: Double, scale: Double, tilt: Double?, person: Bool) -> Move? {
+    static func choose(cx: Double, cy: Double, scale: Double, tilt: Double?, person: Bool) -> FrameMove? {
         if let roll = rollMove(tilt, limit: 6) { return roll }
         let horizontal = abs(cx) / 0.06
         let vertical = abs(cy) / 0.06

@@ -173,3 +173,34 @@ Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto de
 - Scheda dopo lo scatto: stima estetica separata dai problemi misurati.
 - Apertura variabile continua (dial ƒ).
 - Disponibilità reale di Foundation Models (serve iOS 27, Apple Intelligence attiva, italiano).
+
+## Smart Frame – Auto Director (ramo `fase-5-smart-frame`, parte da `fase-5`)
+
+Guida di inquadratura nel mirino, integrata nell'analisi del Coach esistente (nessuna riscrittura).
+
+**Cosa fa davvero**
+- **Analisi continua:** il Coach già presente riconosce viso, scena (paesaggio, animali, piante, cibo, tramonto) e punto che attira lo sguardo. Per Smart Frame si aggiungono: corpo (Vision), animali (Vision, solo se la scena è "Animali"), edifici (classificazione Vision) e un tracciamento del soggetto fotogramma per fotogramma (`VNTrackObjectRequest`, circa 8 volte al secondo, 3 se il telefono è caldo). La rilevazione completa si rifà ogni 2 secondi o se cambia il tipo di soggetto.
+- **Tipo di foto:** ritratto, animale, paesaggio, edificio, dettaglio, scena generica (`SceneKind`). Una scena riconosciuta con fiducia sotto 50% viene ignorata e conta come "scena generica".
+- **Riquadro:** giallo mentre guida, verde quando l'inquadratura è giusta; tratteggiato se il soggetto non è sicuro. È la parte di mirino da tenere: quando riempie lo schermo, la composizione è quella consigliata (soggetto sui terzi, viso con occhi sul terzo alto, grandezza del soggetto diversa per tipo di foto). Una linea tratteggiata va dal centro del mirino al riquadro.
+- **Guida ai movimenti:** una frase alla volta, la più urgente: Spostati a destra / sinistra, Avvicinati, Allontanati, Inclina verso l'alto / il basso, Alza / Abbassa il telefono (per le persone), Ruota a sinistra / destra (livella). La frase cambia solo se resta uguale 0,7 secondi.
+- **Obiettivi automatici:** 0,5× / 1× / tele solo se l'iPhone li ha (letti da `AVCaptureDevice`). Cambia solo se l'obiettivo attuale richiederebbe un ritaglio digitale oltre 2× o sotto 0,8×, e il motivo deve durare 1,2 s; dopo un cambio aspetta 4 s; dopo una scelta tua (zoom o tasti) aspetta 10 s. Non usa l'ultra-grandangolo per ritratti e animali (deformazione) né ultra/tele con poca luce (qualità peggiore) né il tele se il fuoco indica un soggetto vicino. Mai durante registrazione o fusione.
+- **Posizione giusta:** riquadro verde, "Inquadratura perfetta", obiettivo in uso, suggerimento finale (solo azioni che l'app sa fare: tenere fermo, toccare per mettere a fuoco, orizzonte dritto, poca luce; usa anche il primo consiglio stabile del Coach se c'è).
+- **Auto / manuale:** acceso di serie; il pulsante a mirino a sinistra della barra lo spegne in qualsiasi momento (resta salvato). Spento: nessun riquadro, nessun cambio di obiettivo, tutto come prima.
+- **Fallback:** se non c'è soggetto, nessun riquadro e il messaggio "Cerco il soggetto"; dopo 1,5 s senza soggetto l'ultimo riquadro sparisce. Nessun servizio in rete, nessun costo.
+
+**Cosa cambia per il resto dell'app (da sapere)**
+- Con Auto Director acceso, la freccia dorata verso i terzi (`SubjectGuide`) e i consigli di composizione "Inquadra più a sinistra…" non compaiono, perché li sostituisce la guida nuova. I consigli sulla luce restano. Spento, tornano come prima.
+- Solo in foto: in video Smart Frame è spento. Non toccati: Video Pro, Cornice, Fotocamera Pro, pannello Coach, Regia.
+
+**Limiti dichiarati**
+- La distanza dal soggetto non si misura: si stima dalla grandezza nel mirino e, per il tele, dalla posizione del fuoco (soglia 0,35 non calibrata).
+- "Spostati" e "Inclina" non si distinguono dall'immagine: per le persone si usa Alza/Abbassa, altrimenti Inclina.
+- Direzione di "Ruota a sinistra/destra" dedotta dal segno della livella (da verificare sul telefono).
+- Il tracciamento può perdere il soggetto se si muove molto: allora torna a "Cerco il soggetto" e riparte dalla rilevazione.
+- Paesaggio e scena generica: il soggetto è poco affidabile, quindi non si chiede mai di allontanarsi e l'ingrandimento è limitato a 2×.
+
+**Verifiche (21 dicembre 2026)**
+- Superato: `swift test` su Linux, **62 test, 0 errori** (23 nuovi: tipo di scena, riquadro, terzi, guida ai movimenti, anti-sfarfallio, "perfetto" con isteresi, soggetto perso, suggerimento finale, scelta obiettivi: motivo che dura, cooldown, poca luce, ritratto senza ultra, tele assente, scelta utente rispettata).
+- Superato: controllo di sintassi di tutti i file Swift.
+- **Non eseguito: compilazione iOS completa con Xcode** (il runner Mac di GitHub non parte). Controllare con Codemagic; le parti a rischio di compilazione sono `Coach.swift` (Vision: `VNTrackObjectRequest`, `VNSequenceRequestHandler`, `VNRecognizeAnimalsRequest`), `CameraModel+Director.swift` e `SmartFrameViews.swift`.
+- **Da provare sull'iPhone:** riquadro che segue il soggetto senza ritardi, passaggio a verde, frasi corrette nelle due direzioni (specie "Ruota"), cambio obiettivo automatico (e che non oscilli), calore del telefono dopo alcuni minuti, interruttore acceso/spento, convivenza con Coach e Regia.
