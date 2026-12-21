@@ -14,8 +14,9 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 topBar
+                toolBar
                 preview
                 lensBar
                 controlBar
@@ -47,9 +48,65 @@ struct ContentView: View {
         .padding(.horizontal)
     }
 
+    private var toolBar: some View {
+        HStack(spacing: 18) {
+            Button(camera.format.rawValue) {
+                let all = PhotoFormat.allCases
+                camera.format = all[(all.firstIndex(of: camera.format)! + 1) % all.count]
+            }
+            Button {
+                camera.timer = camera.timer == 0 ? 2 : camera.timer == 2 ? 5 : camera.timer == 5 ? 10 : 0
+            } label: {
+                Label(camera.timer == 0 ? "No" : "\(camera.timer)s", systemImage: "timer")
+            }
+            toggle("Zebra", camera.zebra) { camera.zebra.toggle() }
+            toggle("Peaking", camera.peaking) { camera.peaking.toggle() }
+            toggle("Isto", camera.histogramOn) { camera.histogramOn.toggle() }
+        }
+        .font(.subheadline)
+    }
+
+    private func toggle(_ title: String, _ on: Bool, action: @escaping () -> Void) -> some View {
+        Button(title) {
+            action()
+            camera.updateOverlays()
+        }
+        .foregroundStyle(on ? Color.purple : Color.white)
+    }
+
     private var preview: some View {
-        CameraPreview(session: camera.session)
+        CameraPreview(session: camera.session,
+                      onTap: { camera.focus(at: $0) },
+                      onPinch: { camera.pinch($0, began: $1) })
             .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .overlay {
+                if let image = camera.overlay {
+                    Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if camera.histogramOn {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(Array(camera.histogram.enumerated()), id: \.offset) { _, v in
+                            Rectangle().fill(.white).frame(width: 2, height: max(1, v * 60))
+                        }
+                    }
+                    .frame(width: 128, height: 60, alignment: .bottomLeading)
+                    .padding(6)
+                    .background(.black.opacity(0.5))
+                    .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if camera.zoom > 1.05 {
+                    Text(String(format: "%.1f×", Double(camera.zoom))).font(.caption.bold()).padding(8)
+                }
+            }
+            .overlay {
+                if camera.countdown > 0 {
+                    Text("\(camera.countdown)").font(.system(size: 90, weight: .bold))
+                }
+            }
             .overlay { if showGrid { ThirdsGrid() } }
             .overlay {
                 if camera.levelVisible {
@@ -57,6 +114,7 @@ struct ContentView: View {
                         .fill(isLevel ? Color.purple : Color.white.opacity(0.7))
                         .frame(width: 140, height: 2)
                         .rotationEffect(.degrees(-camera.roll))
+                        .allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .top) {
@@ -94,6 +152,17 @@ struct ContentView: View {
                 }
             }
             .font(.subheadline)
+
+            if !camera.apertures.isEmpty {
+                HStack(spacing: 14) {
+                    Text("Apertura").foregroundStyle(.gray)
+                    ForEach(camera.apertures, id: \.self) { stop in
+                        Button(String(format: "ƒ/%.1f", Double(stop))) { camera.setAperture(stop) }
+                            .foregroundStyle(camera.aperture == stop ? Color.purple : Color.white)
+                    }
+                }
+                .font(.caption)
+            }
 
             if let control = selected {
                 HStack {
@@ -141,18 +210,42 @@ struct ThirdsGrid: View {
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    let onTap: (CGPoint) -> Void
+    let onPinch: (CGFloat, Bool) -> Void
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 
+    final class Gestures: NSObject {
+        var parent: CameraPreview
+        init(_ parent: CameraPreview) { self.parent = parent }
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            guard let view = g.view as? PreviewView else { return }
+            parent.onTap(view.previewLayer.captureDevicePointConverted(fromLayerPoint: g.location(in: view)))
+        }
+
+        @objc func pinch(_ g: UIPinchGestureRecognizer) {
+            parent.onPinch(g.scale, g.state == .began)
+        }
+    }
+
+    func makeCoordinator() -> Gestures { Gestures(self) }
+
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspect
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator,
+                                                         action: #selector(Gestures.tap(_:))))
+        view.addGestureRecognizer(UIPinchGestureRecognizer(target: context.coordinator,
+                                                           action: #selector(Gestures.pinch(_:))))
         return view
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    func updateUIView(_ uiView: PreviewView, context: Context) {
+        context.coordinator.parent = self
+    }
 }

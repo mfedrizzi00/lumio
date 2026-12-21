@@ -8,13 +8,22 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     var onResult: ((Result) -> Void)?
+    var onOverlay: ((CGImage?, [CGFloat]) -> Void)?
+    var zebra = false
+    var peaking = false
+    var histogram = false
+    private var lastOverlay = Date.distantPast
     private var last = Date.distantPast
 
     func captureOutput(_ output: AVCaptureOutput,
                        didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        guard Date().timeIntervalSince(last) > 0.6,
-              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if (zebra || peaking || histogram) && Date().timeIntervalSince(lastOverlay) > 0.1 {
+            lastOverlay = Date()
+            analyze(pixels)
+        }
+        guard Date().timeIntervalSince(last) > 0.6 else { return }
         last = Date()
 
         let faces = VNDetectFaceRectanglesRequest()
@@ -26,6 +35,46 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let box = face ?? salient
         let center = box.map { CGPoint(x: $0.midX, y: $0.midY) }
         onResult?(Result(subject: center, brightness: brightness(of: pixels)))
+    }
+
+    // Zebra, focus peaking e istogramma dalla luminanza di un'immagine ridotta
+    private func analyze(_ pixels: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(pixels, 0) else { return }
+        let fullWidth = CVPixelBufferGetWidthOfPlane(pixels, 0)
+        let fullHeight = CVPixelBufferGetHeightOfPlane(pixels, 0)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let step = max(1, fullWidth / 360)
+        let width = fullWidth / step, height = fullHeight / step
+        guard width > 1, height > 1 else { return }
+
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        var bins = [Int](repeating: 0, count: 64)
+        for y in 0..<(height - 1) {
+            for x in 0..<(width - 1) {
+                let offset = y * step * row + x * step
+                let value = Int(bytes[offset])
+                bins[value >> 2] += 1
+                let i = (y * width + x) * 4
+                if peaking && abs(value - Int(bytes[offset + step])) + abs(value - Int(bytes[offset + step * row])) > 48 {
+                    rgba[i] = 0; rgba[i + 1] = 255; rgba[i + 2] = 120; rgba[i + 3] = 255
+                } else if zebra && value > 240 && (x + y) % 8 < 4 {
+                    rgba[i] = 190; rgba[i + 1] = 60; rgba[i + 2] = 230; rgba[i + 3] = 255
+                }
+            }
+        }
+        var image: CGImage?
+        if (zebra || peaking), let provider = CGDataProvider(data: Data(rgba) as CFData) {
+            image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: false,
+                            intent: .defaultIntent)
+        }
+        let top = CGFloat(max(1, bins.max() ?? 1))
+        onOverlay?(image, histogram ? bins.map { CGFloat($0) / top } : [])
     }
 
     private func brightness(of pixels: CVPixelBuffer) -> Double {

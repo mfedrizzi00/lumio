@@ -15,6 +15,10 @@ enum Lens: String, CaseIterable, Identifiable {
     }
 }
 
+enum PhotoFormat: String, CaseIterable {
+    case heif = "HEIF", jpeg = "JPEG", raw = "RAW"
+}
+
 enum Control: String, CaseIterable, Identifiable {
     case ev = "EV", iso = "ISO", shutter = "Tempo", focus = "Fuoco", wb = "WB"
     var id: String { rawValue }
@@ -30,6 +34,18 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var lens = Lens.wide
     @Published var values: [Control: Double] = [:]
     @Published var labels: [Control: String] = [:]
+    @Published var format = PhotoFormat.heif
+    @Published var timer = 0
+    @Published var countdown = 0
+    @Published var zoom: CGFloat = 1
+    @Published var zebra = false
+    @Published var peaking = false
+    @Published var histogramOn = false
+    @Published var histogram: [CGFloat] = []
+    @Published var overlay: CGImage?
+    @Published var apertures: [Float] = []
+    @Published var aperture: Float?
+    private var pinchStart: CGFloat = 1
 
     private let output = AVCapturePhotoOutput()
     private let frames = AVCaptureVideoDataOutput()
@@ -47,6 +63,13 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.advice = Coach.advice(for: result, roll: self.roll, levelVisible: self.levelVisible)
+            }
+        }
+        coach.onOverlay = { [weak self] image, bins in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.overlay = self.zebra || self.peaking ? image : nil
+                self.histogram = bins
             }
         }
         AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -75,6 +98,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
         session.addOutput(output)
         session.addOutput(frames)
+        output.maxPhotoQualityPrioritization = .quality
         session.commitConfiguration()
         configured = use(.wide)
     }
@@ -103,13 +127,19 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }) {
             output.maxPhotoDimensions = largest
         }
+        output.isAppleProRAWEnabled = output.isAppleProRAWSupported
         if let connection = frames.connection(with: .video),
            connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
         }
         rotation = AVCaptureDevice.RotationCoordinator(device: newDevice, previewLayer: nil)
         resetOnQueue()
-        DispatchQueue.main.async { self.lens = newLens }
+        let stops = apertureStops(of: newDevice)
+        DispatchQueue.main.async {
+            self.lens = newLens
+            self.zoom = 1
+            self.apertures = stops
+        }
         return true
     }
 
@@ -129,10 +159,13 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             d.whiteBalanceMode = .continuousAutoWhiteBalance
         }
         d.setExposureTargetBias(0, completionHandler: nil)
+        d.videoZoomFactor = 1
         d.unlockForConfiguration()
         DispatchQueue.main.async {
             self.values = [:]
             self.labels = [:]
+            self.zoom = 1
+            self.aperture = nil
         }
     }
 
@@ -188,10 +221,51 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     func capture() {
+        guard countdown == 0 else { return }
+        if timer == 0 { shoot() } else { tick(timer) }
+    }
+
+    private func tick(_ seconds: Int) {
+        countdown = seconds
+        guard seconds > 0 else {
+            shoot()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tick(seconds - 1) }
+    }
+
+    private func shoot() {
+        let format = self.format
         queue.async {
             guard self.session.isRunning else { return }
-            let settings = AVCapturePhotoSettings()
-            settings.maxPhotoDimensions = self.output.maxPhotoDimensions
+            let settings: AVCapturePhotoSettings
+            if format == .raw {
+                let types = self.output.availableRawPhotoPixelFormatTypes
+                guard let raw = types.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+                        ?? types.first else {
+                    self.show("RAW non disponibile su questo obiettivo")
+                    return
+                }
+                settings = AVCapturePhotoSettings(rawPixelFormatType: raw)
+                if AVCapturePhotoOutput.isAppleProRAWPixelFormat(raw) {
+                    settings.maxPhotoDimensions = self.output.maxPhotoDimensions
+                } else {
+                    // Il RAW Bayer non accetta zoom né elaborazione
+                    if let d = self.device, (try? d.lockForConfiguration()) != nil {
+                        d.videoZoomFactor = 1
+                        d.unlockForConfiguration()
+                        DispatchQueue.main.async { self.zoom = 1 }
+                    }
+                    settings.photoQualityPrioritization = .speed
+                }
+            } else {
+                if format == .heif && self.output.availablePhotoCodecTypes.contains(.hevc) {
+                    settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+                } else {
+                    settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+                }
+                settings.maxPhotoDimensions = self.output.maxPhotoDimensions
+            }
             if let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
                let connection = self.output.connection(with: .video),
                connection.isVideoRotationAngleSupported(angle) {
@@ -199,6 +273,75 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             }
             self.output.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    // Tocco per mettere a fuoco ed esporre (coordinate del sensore)
+    func focus(at point: CGPoint) {
+        queue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            defer { d.unlockForConfiguration() }
+            if d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.continuousAutoFocus) {
+                d.focusPointOfInterest = point
+                d.focusMode = .continuousAutoFocus
+                DispatchQueue.main.async {
+                    self.values[.focus] = nil
+                    self.labels[.focus] = nil
+                }
+            }
+            if d.isExposurePointOfInterestSupported && d.exposureMode != .custom {
+                d.exposurePointOfInterest = point
+                d.exposureMode = .continuousAutoExposure
+            }
+        }
+    }
+
+    func pinch(_ scale: CGFloat, began: Bool) {
+        if began { pinchStart = zoom }
+        let wanted = pinchStart * scale
+        queue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            let factor = max(1, min(wanted, min(d.activeFormat.videoMaxZoomFactor, 10)))
+            d.videoZoomFactor = factor
+            d.unlockForConfiguration()
+            DispatchQueue.main.async { self.zoom = factor }
+        }
+    }
+
+    func updateOverlays() {
+        coach.zebra = zebra
+        coach.peaking = peaking
+        coach.histogram = histogramOn
+        if !zebra && !peaking { overlay = nil }
+    }
+
+    // Apertura variabile: esiste solo compilando con Xcode 27
+    private func apertureStops(of device: AVCaptureDevice) -> [Float] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            let format = device.activeFormat
+            guard format.minLensAperture < format.maxLensAperture else { return [] }
+            return format.recommendedLensApertureStops.map { Float(truncating: $0 as NSNumber) }
+        }
+        #endif
+        return []
+    }
+
+    func setAperture(_ value: Float) {
+        #if compiler(>=6.4)
+        queue.async {
+            guard #available(iOS 27.0, *), let d = self.device,
+                  d.activeFormat.supportsExposureModeCustom(lensAperture: value,
+                      duration: AVCaptureDevice.autoExposureDuration, iso: AVCaptureDevice.autoISO),
+                  (try? d.lockForConfiguration()) != nil else {
+                self.show("Apertura non disponibile")
+                return
+            }
+            d.setExposureModeCustom(lensAperture: value, duration: AVCaptureDevice.autoExposureDuration,
+                                    iso: AVCaptureDevice.autoISO, completionHandler: nil)
+            d.unlockForConfiguration()
+            DispatchQueue.main.async { self.aperture = value }
+        }
+        #endif
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput,
