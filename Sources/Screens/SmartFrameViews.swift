@@ -71,12 +71,17 @@ struct DirectorBar: View {
     @ObservedObject var director: DirectorModel
     let on: Bool
     let lensTitle: String
+    let coachOn: Bool
+    let toggleCoach: () -> Void
     let toggle: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             IconButton(symbol: "viewfinder", label: on ? "Spegni Auto Director" : "Accendi Auto Director", on: on) {
                 toggle()
+            }
+            IconButton(symbol: "sparkles", label: coachOn ? "Chiudi il Coach" : "Apri il Coach", on: coachOn) {
+                toggleCoach()
             }
             if on {
                 status

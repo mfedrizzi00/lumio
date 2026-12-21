@@ -214,7 +214,12 @@ extension CameraScreen {
                 }
                 if !camera.isVideo {
                     DirectorBar(director: camera.director, on: camera.directorOn,
-                                lensTitle: camera.lens.title(tele: Double(camera.teleZoom))) {
+                                lensTitle: camera.lens.title(tele: Double(camera.teleZoom)),
+                                coachOn: guideOn,
+                                toggleCoach: {
+                                    if guideOn { guide.stop() }
+                                    withAnimation(.lumio) { guideOn.toggle() }
+                                }) {
                         camera.directorOn.toggle()
                     }
                 }

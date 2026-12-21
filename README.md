@@ -190,6 +190,7 @@ Guida di inquadratura nel mirino, integrata nell'analisi del Coach esistente (ne
 
 **Cosa cambia per il resto dell'app (da sapere)**
 - Con Auto Director acceso, la freccia dorata verso i terzi (`SubjectGuide`) e i consigli di composizione "Inquadra più a sinistra…" non compaiono, perché li sostituisce la guida nuova. I consigli sulla luce restano. Spento, tornano come prima.
+- Nella barra del mirino c'è anche il tasto Coach (stelline): apre e chiude il pannello del Coach anche dalla fotocamera principale, oltre che dalla Home.
 - Solo in foto: in video Smart Frame è spento. Non toccati: Video Pro, Cornice, Fotocamera Pro, pannello Coach, Regia.
 
 **Limiti dichiarati**
