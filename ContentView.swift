@@ -3,6 +3,8 @@ import AVFoundation
 
 struct ContentView: View {
     @StateObject private var camera = CameraModel()
+    @StateObject private var guide = GuideModel()
+    @State private var guideOn = false
     @State private var showGrid = true
     @State private var showCoach = true
     @State private var showPanel = false
@@ -24,6 +26,7 @@ struct ContentView: View {
                 preview
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 8) {
+                            if guideOn { GuidePanel(guide: guide, camera: camera) }
                             if showPanel { panel }
                             lensBar
                         }
@@ -53,6 +56,7 @@ struct ContentView: View {
             icon(showCoach ? "lightbulb.fill" : "lightbulb", on: showCoach) { showCoach.toggle() }
             icon("grid", on: showGrid) { showGrid.toggle() }
             icon("photo.on.rectangle", on: false) {
+                guide.stop()
                 camera.pause()
                 showEditor = true
             }
@@ -113,7 +117,7 @@ struct ContentView: View {
                     .font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(.red)
             }
-            if showCoach, let advice = camera.advice { adviceCard(advice) }
+            if showCoach, !guideOn, let advice = camera.advice { adviceCard(advice) }
             if !camera.message.isEmpty {
                 Text(camera.message).font(.subheadline).padding(10).glass()
             }
@@ -230,14 +234,18 @@ struct ContentView: View {
     private var shutterBar: some View {
         ZStack {
             HStack {
-                Button("FOTO") { camera.setVideoMode(false) }
-                    .foregroundStyle(camera.isVideo ? Color.white : Color.purple)
+                Button("FOTO") { mode(video: false, guided: false) }
+                    .foregroundStyle(!camera.isVideo && !guideOn ? Color.purple : Color.white)
                 Spacer()
-                Button("VIDEO") { camera.setVideoMode(true) }
-                    .foregroundStyle(camera.isVideo ? Color.purple : Color.white)
+                HStack(spacing: 14) {
+                    Button("VIDEO") { mode(video: true, guided: false) }
+                        .foregroundStyle(camera.isVideo ? Color.purple : Color.white)
+                    Button("GUIDA") { mode(video: false, guided: true) }
+                        .foregroundStyle(guideOn ? Color.purple : Color.white)
+                }
             }
             .font(.subheadline.bold())
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 22)
             .disabled(camera.recording)
 
             Button { camera.capture() } label: {
@@ -249,6 +257,13 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 12)
+    }
+
+    private func mode(video: Bool, guided: Bool) {
+        guide.stop()
+        guideOn = guided
+        if guided { showPanel = false }
+        camera.setVideoMode(video)
     }
 
     @ViewBuilder private var formatButtons: some View {

@@ -1,5 +1,6 @@
 import AVFoundation
 import Vision
+import CoreImage
 
 final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     struct Result {
@@ -17,12 +18,36 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var lastOverlay = Date.distantPast
     private var lastScene = Date.distantPast
     private var scene = ""
+    private let lock = NSLock()
+    private let imageContext = CIContext()
+    private var waiting: [(CGImage?) -> Void] = []
+
+    // Chiede il prossimo fotogramma come immagine ridotta
+    func requestFrame(_ done: @escaping (CGImage?) -> Void) {
+        lock.lock()
+        waiting.append(done)
+        lock.unlock()
+    }
+
+    private func deliver(_ pixels: CVPixelBuffer) {
+        lock.lock()
+        let requests = waiting
+        waiting = []
+        lock.unlock()
+        guard !requests.isEmpty else { return }
+        let source = CIImage(cvPixelBuffer: pixels)
+        let scale = min(1, 768 / max(source.extent.width, source.extent.height))
+        let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let image = imageContext.createCGImage(small, from: small.extent)
+        requests.forEach { $0(image) }
+    }
     private var last = Date.distantPast
 
     func captureOutput(_ output: AVCaptureOutput,
                        didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        deliver(pixels)
         if (zebra || peaking || histogram) && Date().timeIntervalSince(lastOverlay) > 0.1 {
             lastOverlay = Date()
             analyze(pixels)

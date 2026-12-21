@@ -32,6 +32,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var advice: Advice?
     @Published var scene = ""
     @Published var roll = 0.0
+    @Published var heading = 0.0
     @Published var levelVisible = false
     @Published var lens = Lens.wide
     @Published var values: [Control: Double] = [:]
@@ -453,6 +454,12 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
     }
 
+    func frame() async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            coach.requestFrame { continuation.resume(returning: $0) }
+        }
+    }
+
     func pause() {
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
@@ -559,6 +566,10 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             guard let self, let g = data?.gravity else { return }
             self.levelVisible = abs(g.z) < 0.85
             self.roll = atan2(g.x, -g.y) * 180 / .pi
+            // direzione in cui guarda la fotocamera posteriore, vista dall'alto
+            if let m = data?.attitude.rotationMatrix {
+                self.heading = atan2(-m.m32, -m.m31) * 180 / .pi
+            }
         }
     }
 
