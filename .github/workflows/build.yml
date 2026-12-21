@@ -5,6 +5,14 @@ on:
   workflow_dispatch:
 
 jobs:
+  # la logica pura si prova su Linux, che parte subito anche senza un Mac libero
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - run: swift test
+
   build:
     runs-on: xcode-27
     steps:
