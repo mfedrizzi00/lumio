@@ -8,7 +8,8 @@ extension CameraScreen {
                 Spacer()
                 shutter
                 Spacer()
-                coachButton
+                // spazio a destra per tenere lo scatto al centro
+                Color.clear.frame(width: 50, height: 50)
             }
             .padding(.horizontal, 36)
             modeSwitch
@@ -75,23 +76,6 @@ extension CameraScreen {
         .accessibilityLabel(camera.isVideo ? (camera.recording ? "Ferma video" : "Registra") : "Scatta")
     }
 
-    private var coachButton: some View {
-        Button {
-            Haptics.tap()
-            toggleGuide()
-        } label: {
-            Image(systemName: "sparkles")
-                .font(.system(size: 20, weight: .light))
-                .foregroundStyle(guideOn ? Color.ink : Color.gold)
-                .frame(width: 50, height: 50)
-                .background(guideOn ? Color.gold : Color.graphite, in: Circle())
-                .overlay(Circle().strokeBorder(Color.hairline))
-        }
-        .buttonStyle(PressStyle())
-        .disabled(busy)
-        .accessibilityLabel("AI Coach")
-    }
-
     private var modeSwitch: some View {
         HStack(spacing: 28) {
             mode("Foto", video: false)
@@ -108,7 +92,8 @@ extension CameraScreen {
             Haptics.tick()
             guide.stop()
             withAnimation(.lumio) {
-                guideOn = false
+                // il coach vale per le foto: tornando da Video si riapre se eri entrato da lì
+                guideOn = video ? false : startGuided
                 camera.setVideoMode(video)
             }
         } label: {

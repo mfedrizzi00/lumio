@@ -20,6 +20,8 @@ struct CameraScreen: View {
     @State var showEditor = false
     @State var focusAnchor = UnitPoint.center
     @AppStorage("magnify") var magnify = true
+    @State var showLessons = false
+    @State var exercise: Lesson?
     @Namespace var modeLine
 
     init(startGuided: Bool, onHome: @escaping () -> Void) {
@@ -56,6 +58,7 @@ struct CameraScreen: View {
         .onAppear {
             guideOn = startGuided
             camera.setAnalysis(showCoach || startGuided)
+            camera.setCoachDetail(startGuided)
             camera.start()
         }
         .onDisappear {
@@ -71,6 +74,10 @@ struct CameraScreen: View {
             }
         }
         .onChange(of: showCoach || guideOn) { _, on in camera.setAnalysis(on) }
+        .onChange(of: guideOn) { _, on in camera.setCoachDetail(on) }
+        .sheet(isPresented: $showLessons) {
+            LessonsView { exercise = $0 }
+        }
         // tasti volume e Camera Control
         .onCameraCaptureEvent { event in
             if event.phase == .ended { camera.capture() }
@@ -145,14 +152,5 @@ struct CameraScreen: View {
 
     func nextTimer() {
         camera.timer = camera.timer == 0 ? 2 : camera.timer == 2 ? 5 : camera.timer == 5 ? 10 : 0
-    }
-
-    func toggleGuide() {
-        guide.stop()
-        withAnimation(.lumio) {
-            guideOn.toggle()
-            openControl = nil
-        }
-        if guideOn { camera.setVideoMode(false) }
     }
 }

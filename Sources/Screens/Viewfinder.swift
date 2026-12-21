@@ -34,7 +34,7 @@ extension CameraScreen {
                 }
             }
             .overlay {
-                if showCoach && !camera.isVideo && !magnifying {
+                if (showCoach || guideOn) && !camera.isVideo && !magnifying {
                     SubjectGuide(level: camera.level, subject: camera.subject)
                 }
             }
@@ -46,13 +46,18 @@ extension CameraScreen {
     var magnifying: Bool { magnify && openControl == .focus }
 
     func review(_ shot: UIImage?) {
-        guard showCoach, let image = shot?.cgImage else { return }
-        let orientation = shot?.imageOrientation ?? .up
+        guard showCoach || guideOn, let shot, let image = shot.cgImage else { return }
+        let orientation = shot.imageOrientation
+        let data = camera.lastData
+        let detailed = guideOn
         Task {
-            let result = await ShotReview.make(image, orientation: orientation)
+            var result = await ShotReview.make(image, orientation: orientation)
+            if detailed {
+                result?.issues = await Task.detached { ShotReview.inspect(shot, data: data) }.value
+            }
             withAnimation { lastReview = result }
             // il voto se ne va da solo, per liberare il mirino
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            try? await Task.sleep(nanoseconds: detailed ? 20_000_000_000 : 8_000_000_000)
             if lastReview == result { withAnimation { lastReview = nil } }
         }
     }
@@ -66,6 +71,7 @@ extension CameraScreen {
             }
             if !item.good.isEmpty { Label(item.good, systemImage: "hand.thumbsup") }
             if !item.improve.isEmpty { Label(item.improve, systemImage: "arrow.up.circle") }
+            ForEach(item.issues, id: \.self) { Label($0, systemImage: "scope") }
         }
         .font(.caption)
         .padding(12)
@@ -162,7 +168,11 @@ extension CameraScreen {
                 dialPanel(control)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-                if guideOn { GuidePanel(guide: guide, camera: camera) }
+                if guideOn {
+                    CoachPanel(camera: camera, guide: guide, exercise: exercise,
+                               openLessons: { showLessons = true },
+                               endExercise: { exercise = nil })
+                }
                 lensBar
             }
         }

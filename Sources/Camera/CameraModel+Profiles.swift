@@ -80,20 +80,8 @@ extension CameraModel {
         if profile.macro == true { wanted.focus = nil }
         manual = wanted
         applyManual()
-        let (low, high) = shutterRange(of: d)
-        var shown: [Control: Double] = [:]
-        if wanted.ev != 0 { shown[.ev] = Exposure.position(ev: wanted.ev) }
-        if let iso = wanted.iso {
-            shown[.iso] = Exposure.position(iso: iso, min: d.activeFormat.minISO, max: d.activeFormat.maxISO)
-        }
-        if let seconds = wanted.shutter {
-            shown[.shutter] = Exposure.position(seconds: seconds, min: low, max: high)
-        }
-        if let kelvin = wanted.kelvin { shown[.wb] = Exposure.position(kelvin: kelvin) }
-        if let focus = wanted.focus { shown[.focus] = Double(focus) }
+        publishDialValues()
         DispatchQueue.main.async {
-            self.values = shown
-            self.aperture = wanted.aperture
             self.show("Profilo \(profile.name)")
         }
     }

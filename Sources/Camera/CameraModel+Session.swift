@@ -91,7 +91,9 @@ extension CameraModel {
             connection.videoRotationAngle = 90
         }
         let stops = apertureStops(of: d)
-        if let chosen = manual.aperture, !stops.contains(chosen) { manual.aperture = nil }
+        if let chosen = manual.aperture, !(apertureRange(of: d)?.contains(chosen) ?? false) {
+            manual.aperture = nil
+        }
         if (try? d.lockForConfiguration()) != nil {
             d.videoZoomFactor = 1
             d.unlockForConfiguration()
@@ -198,6 +200,7 @@ extension CameraModel {
         if d.isExposureModeSupported(.custom) { controls += [.iso, .shutter] }
         if d.isLockingFocusWithCustomLensPositionSupported { controls.append(.focus) }
         if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported { controls.append(.wb) }
+        if apertureRange(of: d) != nil { controls.append(.aperture) }
 
         var formats: [PhotoFormat] = []
         if output.availablePhotoCodecTypes.contains(.hevc) { formats.append(.heif) }

@@ -62,6 +62,10 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var macroAvailable = false
     @Published var macroOn = false
     @Published var bracketStep: Float = 1
+    @Published var report: [Finding] = []
+    @Published var coachContext = ShotContext()
+    @Published var beforeCoach: ManualSettings?
+    var lastFindingIDs: Set<String> = []
     @Published var overlay: CGImage?
     @Published var apertures: [Float] = []
     @Published var aperture: Float?
@@ -147,6 +151,9 @@ final class CameraModel: NSObject, ObservableObject {
                 self.pendingTitle = next?.title ?? ""
                 self.feedback(for: result.subject)
             }
+        }
+        coach.onObservation = { [weak self] seen in
+            DispatchQueue.main.async { self?.observe(seen) }
         }
         coach.onOverlay = { [weak self] image, bins in
             DispatchQueue.main.async {

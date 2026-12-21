@@ -121,3 +121,32 @@ Limiti:
 - [ ] Pausa e ripresa, autoscatto, blocco schermo e chiamata durante la registrazione
 - [ ] Video in Galleria: miniatura e riproduzione
 - [ ] Tornando su Foto: scatto, RAW, ProRAW e AEB funzionano come prima
+
+## Fase 5 – AI Coach (ramo `fase-5`)
+
+Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto del coach non c'è più.
+
+- Scena, esposizione, mosso, fuoco, bianco e composizione, con "Sicuro / Probabile / Non sono sicuro"
+- "Applica suggerimenti" mostra prima e dopo, chiede conferma e si può annullare
+- Livelli Principiante, Intermedio, Esperto
+- Regia ("Guardati intorno" / "Analizza qui") e sei mini-lezioni con prova sulla fotocamera
+- Dopo lo scatto: voto, commento e problemi misurati
+- Apertura ƒ come ghiera continua, solo se l'obiettivo ha il diaframma variabile
+
+### Cosa è reale e cosa no
+
+- I valori proposti (ISO, tempo, EV, WB, apertura) nascono da regole fisse sulle misure: **non** da un modello di IA
+- L'IA di Apple sul telefono serve solo a regia e commento, se Apple Intelligence è disponibile
+- Fuoco e bianco sono stime sull'anteprima: nei casi dubbi il coach lo dice
+- Le soglie sono un punto di partenza da tarare con le prove
+- Il coach lavora solo in modalità Foto
+
+### Da provare sul telefono
+
+- [ ] Home → AI Coach: pannello, cambio livello, riduci/espandi
+- [ ] Puntare una finestra luminosa, una scena buia, un soggetto che si muove, una lampadina calda
+- [ ] Applica suggerimenti → Conferma → i valori cambiano → Annulla modifiche
+- [ ] Regia e lezioni, con una prova completata
+- [ ] Scatto dal coach: scheda con voto e problemi
+- [ ] Ghiera ƒ: valori intermedi, anche con ISO e tempo manuali; il file riporta la ƒ scelta
+- [ ] Fotocamera normale: niente tasto coach; Video e cornici come prima

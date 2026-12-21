@@ -10,6 +10,10 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var peaking = PeakingLevel.off
     private var histogram = false
     private var analysis = true
+    private var detail = false
+    private var previousGrid: FrameGrid?
+    private var sceneConfidence = 0.0
+    var onObservation: ((Observation) -> Void)?
     private var reduced = false
     private var lastOverlay = Date.distantPast
     private var lastScene = Date.distantPast
@@ -21,6 +25,12 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func setAnalysis(_ on: Bool) {
         lock.lock()
         analysis = on
+        lock.unlock()
+    }
+
+    func setDetail(_ on: Bool) {
+        lock.lock()
+        detail = on
         lock.unlock()
     }
 
@@ -76,7 +86,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         deliver(pixels)
         lock.lock()
         let (showZebra, showPeaking, showHistogram) = (zebra, peaking, histogram)
-        let (runAnalysis, slow) = (analysis, reduced)
+        let (runAnalysis, slow, measure) = (analysis, reduced, detail)
         lock.unlock()
         if (showZebra != .off || showPeaking != .off || showHistogram)
             && Date().timeIntervalSince(lastOverlay) > (slow ? 0.3 : 0.1) {
@@ -102,6 +112,19 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var name = face != nil ? "Ritratto" : scene
         if light < 0.15 { name = "Notte" }
         onResult?(CoachResult(subject: center, brightness: light, hasFace: face != nil, scene: name))
+
+        guard measure, let grid = FrameSampler.grid(pixels) else {
+            previousGrid = nil
+            return
+        }
+        let subject = FrameSampler.box(face: face, salient: salient)
+        let movement = previousGrid.map { FrameStats.change($0, grid) } ?? 0
+        previousGrid = grid
+        // viso e buio sono criteri diretti; il resto ha la fiducia del riconoscimento
+        let confidence = name == "Ritratto" || name == "Notte" ? 0.9 : sceneConfidence
+        onObservation?(Observation(stats: FrameStats.measure(grid, subject: subject), subject: subject,
+                                   hasFace: face != nil, scene: name, confidence: confidence,
+                                   movement: movement))
     }
 
     // Zebra, ombre chiuse, focus peaking e istogramma RGB dai fotogrammi dell'anteprima
@@ -181,7 +204,9 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private func classify(_ pixels: CVPixelBuffer) -> String {
         let request = VNClassifyImageRequest()
         try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([request])
-        let found = (request.results ?? []).filter { $0.confidence > 0.3 }.map { $0.identifier }
+        let results = (request.results ?? []).filter { $0.confidence > 0.3 }
+        let found = results.map { $0.identifier }
+        sceneConfidence = 0
         let groups: [(String, [String])] = [
             ("Tramonto", ["sunset_sunrise"]),
             ("Cibo", ["food", "fruit", "vegetable"]),
@@ -189,6 +214,8 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             ("Piante", ["flower", "plant", "tree", "foliage"]),
             ("Paesaggio", ["mountain", "sky", "beach", "water_body", "land", "hill", "field"])
         ]
-        return groups.first { group in group.1.contains { found.contains($0) } }?.0 ?? ""
+        guard let group = groups.first(where: { group in group.1.contains { found.contains($0) } }) else { return "" }
+        sceneConfidence = Double(results.filter { group.1.contains($0.identifier) }.map { $0.confidence }.max() ?? 0)
+        return group.0
     }
 }

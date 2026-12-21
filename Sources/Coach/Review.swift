@@ -20,6 +20,28 @@ struct ShotReview: Equatable {
     var score: Int
     var good: String
     var improve: String
+    var issues: [String] = []   // problemi misurati sulla foto, con la certezza
+
+    // Le stesse regole del coach applicate alla foto e ai suoi dati di scatto
+    static func inspect(_ photo: UIImage, data: Data?) -> [String] {
+        guard let (grid, small) = FrameSampler.grid(photo) else { return [] }
+        let faces = VNDetectFaceRectanglesRequest()
+        let saliency = VNGenerateAttentionBasedSaliencyImageRequest()
+        try? VNImageRequestHandler(cgImage: small).perform([faces, saliency])
+        let face = faces.results?.first?.boundingBox
+        var c = ShotContext()
+        c.subject = FrameSampler.box(face: face, salient: saliency.results?.first?.salientObjects?.first?.boundingBox)
+        c.hasFace = face != nil
+        c.stats = FrameStats.measure(grid, subject: c.subject)
+        let properties = data.map { FrameRenderer.properties(of: $0) } ?? [:]
+        let exif = properties["{Exif}"] as? [String: Any] ?? [:]
+        c.seconds = (exif["ExposureTime"] as? NSNumber)?.doubleValue
+        c.iso = (exif["ISOSpeedRatings"] as? [NSNumber])?.first?.floatValue
+        if let mm = (exif["FocalLenIn35mmFilm"] as? NSNumber)?.doubleValue { c.focal = mm }
+        return CoachEngine.visible(CoachEngine.analyze(c), level: .intermediate).map {
+            $0.title + ($0.certainty == .sure ? "" : " (\($0.certainty.rawValue.lowercased()))")
+        }
+    }
 
     static func make(_ image: CGImage, orientation: UIImage.Orientation) async -> ShotReview? {
         let turned: CGImagePropertyOrientation

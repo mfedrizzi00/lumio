@@ -48,7 +48,9 @@ extension CameraModel {
             }
             var iso = AVCaptureDevice.currentISO
             if let chosen = manual.iso { iso = Exposure.clamp(chosen, format.minISO, format.maxISO) }
-            d.setExposureModeCustom(duration: time, iso: iso, completionHandler: nil)
+            if !setExposure(d, aperture: manual.aperture, duration: time, iso: iso) {
+                d.setExposureModeCustom(duration: time, iso: iso, completionHandler: nil)
+            }
         } else if d.isExposureModeSupported(.continuousAutoExposure) {
             d.exposureMode = .continuousAutoExposure
             applyAperture(to: d)
@@ -65,6 +67,11 @@ extension CameraModel {
         } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
             d.whiteBalanceMode = .continuousAutoWhiteBalance
         }
+    }
+
+    // i guadagni attuali riportati nei limiti accettati
+    func safeGains(of d: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
+        limited(d.deviceWhiteBalanceGains, on: d)
     }
 
     private func gains(kelvin: Float, on d: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
@@ -116,6 +123,11 @@ extension CameraModel {
                 self.manual.focus = Float(x)
             case .wb:
                 self.manual.kelvin = Exposure.kelvin(at: x)
+            case .aperture:
+                guard let range = self.apertureRange(of: d) else { return }
+                let value = Exposure.aperture(at: x, min: range.lowerBound, max: range.upperBound)
+                self.manual.aperture = value
+                DispatchQueue.main.async { self.aperture = value }
             }
             self.applyManual()
         }
@@ -125,6 +137,7 @@ extension CameraModel {
     func setAuto(_ control: Control) {
         guard fusionStatus.isEmpty else { return }
         values[control] = nil
+        if control == .aperture { aperture = nil }
         if control == .iso || control == .shutter {
             values[.iso] = nil
             values[.shutter] = nil
@@ -137,6 +150,7 @@ extension CameraModel {
                 self.manual.shutter = nil
             case .focus: self.manual.focus = nil
             case .wb: self.manual.kelvin = nil
+            case .aperture: self.manual.aperture = nil
             }
             self.applyManual()
         }
@@ -154,7 +168,7 @@ extension CameraModel {
         queue.async {
             guard let d = self.device else { return }
             let time = CMTimeGetSeconds(d.exposureDuration)
-            let kelvin = d.temperatureAndTintValues(for: self.limited(d.deviceWhiteBalanceGains, on: d)).temperature
+            let kelvin = d.temperatureAndTintValues(for: self.safeGains(of: d)).temperature
             let (low, high) = self.shutterRange(of: d)
             var text: [Control: String] = [:]
             text[.iso] = "\(Int(d.iso))"
@@ -168,6 +182,13 @@ extension CameraModel {
             place[.ev] = Exposure.position(ev: d.exposureTargetBias)
             place[.wb] = Exposure.position(kelvin: kelvin)
             place[.focus] = Double(d.lensPosition)
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *), let range = self.apertureRange(of: d) {
+                text[.aperture] = String(format: "%.2f", d.lensAperture)
+                place[.aperture] = Exposure.position(aperture: d.lensAperture,
+                                                     min: range.lowerBound, max: range.upperBound)
+            }
+            #endif
             DispatchQueue.main.async {
                 if self.readout != text { self.readout = text }
                 if self.positions != place { self.positions = place }
@@ -253,14 +274,40 @@ extension CameraModel {
         return []
     }
 
-    // Da chiamare con il dispositivo già bloccato
+    // Valori continui tra il minimo e il massimo, se l'obiettivo ha il diaframma variabile
+    func apertureRange(of device: AVCaptureDevice) -> ClosedRange<Float>? {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            let format = device.activeFormat
+            if format.minLensAperture < format.maxLensAperture {
+                return format.minLensAperture...format.maxLensAperture
+            }
+        }
+        #endif
+        return nil
+    }
+
+    // Da chiamare con il dispositivo già bloccato. false se il telefono non accetta la combinazione
+    private func setExposure(_ d: AVCaptureDevice, aperture: Float?, duration: CMTime, iso: Float) -> Bool {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *), let aperture,
+           d.activeFormat.supportsExposureModeCustom(lensAperture: aperture, duration: duration, iso: iso) {
+            d.setExposureModeCustom(lensAperture: aperture, duration: duration, iso: iso, completionHandler: nil)
+            return true
+        }
+        #endif
+        return false
+    }
+
     private func applyAperture(to d: AVCaptureDevice) {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *), let value = manual.aperture,
-           d.activeFormat.supportsExposureModeCustom(lensAperture: value,
-               duration: AVCaptureDevice.autoExposureDuration, iso: AVCaptureDevice.autoISO) {
-            d.setExposureModeCustom(lensAperture: value, duration: AVCaptureDevice.autoExposureDuration,
-                                    iso: AVCaptureDevice.autoISO, completionHandler: nil)
+        if #available(iOS 27.0, *), let value = manual.aperture {
+            let duration = AVCaptureDevice.autoExposureDuration, iso = AVCaptureDevice.autoISO
+            if !setExposure(d, aperture: value, duration: duration, iso: iso),
+               let nearest = apertureStops(of: d).min(by: { abs($0 - value) < abs($1 - value) }) {
+                // valore intermedio rifiutato: si usa il passo consigliato più vicino
+                _ = setExposure(d, aperture: nearest, duration: duration, iso: iso)
+            }
         }
         #endif
     }

@@ -42,13 +42,14 @@ extension CameraScreen {
         case .shutter: return 60
         case .iso, .focus: return 50
         case .wb: return 55        // passi di 100 K
+        case .aperture: return 40
         }
     }
 
     func dialPanel(_ control: Control) -> some View {
         VStack(spacing: 6) {
             HStack {
-                Text(control.rawValue).eyebrow()
+                Text(control == .aperture ? "ƒ variabile" : control.rawValue).eyebrow()
                 Spacer()
                 Text(camera.readout[control] ?? "–")
                     .font(.system(size: 20, weight: .light).monospacedDigit())
