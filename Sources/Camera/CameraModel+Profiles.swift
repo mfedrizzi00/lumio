@@ -9,8 +9,10 @@ extension CameraModel {
                        video: isVideo, uhd: uhd, fps: fps,
                        iso: current.iso, kelvin: current.kelvin, focus: current.focus,
                        aperture: current.aperture, flash: flash, timer: timer,
-                       stabilized: stabilized, zebra: zebra.rawValue, peaking: peaking.rawValue,
-                       histogram: histogramOn, macro: macroOn)
+                       stabilized: video.stab != .off, zebra: zebra.rawValue, peaking: peaking.rawValue,
+                       histogram: histogramOn, macro: macroOn,
+                       videoColor: video.color.rawValue, codec: video.codec.rawValue,
+                       stabMode: video.stab.rawValue)
     }
 
     func apply(_ profile: Profile) {
@@ -22,20 +24,25 @@ extension CameraModel {
         fps = profile.fps
         if let value = profile.flash { flash = value }
         if let value = profile.timer { timer = value }
-        if let value = profile.stabilized { stabilized = value }
         if let value = profile.zebra { zebra = ZebraLevel(rawValue: value) ?? .off }
         if let value = profile.peaking { peaking = PeakingLevel(rawValue: value) ?? .off }
         if let value = profile.histogram { histogramOn = value }
         updateOverlays()
         isVideo = profile.video
         values = [:]
-        let (u, f, stab) = (uhd, fps, stabilized)
+        let (u, f) = (uhd, fps)
+        let color = profile.videoColor.flatMap { VideoColor(rawValue: $0) }
+        let codec = profile.codec.flatMap { VideoCodec(rawValue: $0) }
+        let stab = profile.stabMode.flatMap { StabMode(rawValue: $0) }
+            ?? profile.stabilized.map { $0 ? StabMode.auto : StabMode.off }
 
         let run: (Bool) -> Void = { audio in
             self.queue.async {
                 self.videoUHD = u
                 self.videoFPS = f
-                self.videoStab = stab
+                if let color { self.videoColor = color }
+                if let codec { self.videoCodec = codec }
+                if let stab { self.videoStab = stab }
                 self.manual = ManualSettings()
                 if self.macro { self.leaveMacro() }
                 if self.videoOn != profile.video {

@@ -126,7 +126,10 @@ struct CameraScreen: View {
     }
 
     var formatLabel: String {
-        camera.isVideo ? (camera.uhd ? "4K" : "HD") + " · \(camera.fps)" : camera.effectiveFormat.rawValue
+        guard camera.isVideo else { return camera.effectiveFormat.rawValue }
+        var text = (camera.uhd ? "4K" : "HD") + " · \(camera.fps)"
+        if camera.video.color != .sdr { text += " · \(camera.video.color.rawValue.uppercased())" }
+        return text
     }
 
     func nextFormat() {

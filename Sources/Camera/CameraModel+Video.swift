@@ -2,7 +2,7 @@ import AVFoundation
 
 extension CameraModel: AVCaptureFileOutputRecordingDelegate {
     func setVideoMode(_ on: Bool) {
-        guard !recording, fusionStatus.isEmpty, on != isVideo else { return }
+        guard !recording, fusionStatus.isEmpty, countdown == 0, on != isVideo else { return }
         isVideo = on
         if on {
             AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -16,8 +16,10 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
 
     func switchMode(_ on: Bool, audio: Bool) {
         videoOn = on
+        if on && audio { configureAudio() }
         session.beginConfiguration()
         if on {
+            session.removeOutput(output)
             if session.canAddOutput(movie) { session.addOutput(movie) }
             if audio, let mic = AVCaptureDevice.default(for: .audio),
                let micInput = try? AVCaptureDeviceInput(device: mic),
@@ -27,24 +29,27 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
             }
         } else {
             session.removeOutput(movie)
+            if session.canAddOutput(output) { session.addOutput(output) }
             if let micInput = audioInput { session.removeInput(micInput) }
             audioInput = nil
         }
         session.commitConfiguration()
+        if !on { releaseAudio() }
         applyFormat()
     }
 
     func updateVideo() {
-        let (u, f, stab) = (uhd, fps, stabilized)
+        guard !recording else { return }
+        let (u, f) = (uhd, fps)
         queue.async {
             self.videoUHD = u
             self.videoFPS = f
-            self.videoStab = stab
             self.applyFormat()
         }
     }
 
     func toggleRecording() {
+        let summary = videoSummary
         queue.async {
             if self.movie.isRecording {
                 self.movie.stopRecording()
@@ -58,6 +63,18 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
                connection.isVideoRotationAngleSupported(angle) {
                 connection.videoRotationAngle = angle
             }
+            // si ferma da sola prima di riempire il telefono
+            let home = URL(fileURLWithPath: NSHomeDirectory())
+            let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            if let free = values?.volumeAvailableCapacityForImportantUsage {
+                let limit = Recording.maxBytes(free: free)
+                guard limit > 200_000_000 else {
+                    self.show("Spazio insufficiente per registrare")
+                    return
+                }
+                self.movie.maxRecordedFileSize = limit
+            }
+            self.pendingSummary = summary
             self.movie.startRecording(to: self.vault.newVideoURL(), recordingDelegate: self)
         }
     }
@@ -66,18 +83,26 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
                     from connections: [AVCaptureConnection]) {
         DispatchQueue.main.async {
             self.recording = true
+            self.paused = false
             self.seconds = 0
-            self.clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                self?.seconds += 1
-            }
         }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didPauseRecordingTo fileURL: URL,
+                    from connections: [AVCaptureConnection]) {
+        DispatchQueue.main.async { self.paused = true }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didResumeRecordingTo fileURL: URL,
+                    from connections: [AVCaptureConnection]) {
+        DispatchQueue.main.async { self.paused = false }
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
         DispatchQueue.main.async {
             self.recording = false
-            self.clock?.invalidate()
+            self.paused = false
         }
         let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
         guard error == nil || finished == true else {
@@ -85,7 +110,11 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
             show("Registrazione interrotta")
             return
         }
+        if (error as? AVError)?.code == .maximumFileSizeReached { show("Spazio quasi finito: video fermato") }
+        let summary = pendingSummary
         Task {
+            // prima la voce in galleria (serve il file), poi il passaggio a Foto
+            await ShotStore.addVideo(outputFileURL, summary: summary)
             let saved = await vault.save(outputFileURL)
             show(saved ? "Video salvato" : "Non salvato in Foto: è al sicuro, riprovo più tardi")
         }

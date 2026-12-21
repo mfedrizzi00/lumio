@@ -24,6 +24,9 @@ extension CameraScreen {
             .overlay { LevelLine(level: camera.level) }
             .overlay(alignment: .top) { topMessages }
             .overlay(alignment: .topTrailing) { histogramView }
+            .overlay(alignment: .topLeading) {
+                if camera.isVideo { AudioMeter(levels: camera.audioLevels) }
+            }
             .overlay {
                 if camera.countdown > 0 {
                     Text("\(camera.countdown)").font(.system(size: 96, weight: .ultraLight))
@@ -76,7 +79,8 @@ extension CameraScreen {
                     .font(.subheadline).padding(12).glass()
             }
             if camera.recording {
-                Text(String(format: "● %02d:%02d", camera.seconds / 60, camera.seconds % 60))
+                Text((camera.paused ? "❚❚ " : "● ") + Recording.clock(camera.seconds)
+                     + (camera.video.codec.isProRes ? " · ProRes" : ""))
                     .font(.subheadline.monospacedDigit().bold())
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Color.amber, in: Capsule())
@@ -195,5 +199,29 @@ extension CameraScreen {
         let rounded = (Double(z) * 10).rounded() / 10
         let text = rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
         return text.replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+// Livelli del microfono, una barra per canale
+struct AudioMeter: View {
+    let levels: [Double]
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            Image(systemName: levels.isEmpty ? "mic.slash" : "mic")
+                .font(.system(size: 10))
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                Capsule().fill(Color.white.opacity(0.2))
+                    .frame(width: 4, height: 44)
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(level > 0.92 ? Color.amber : Color.gold)
+                            .frame(height: 44 * level)
+                    }
+            }
+        }
+        .padding(6)
+        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        .padding(8)
+        .allowsHitTesting(false)
     }
 }

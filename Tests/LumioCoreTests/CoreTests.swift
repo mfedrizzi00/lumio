@@ -238,3 +238,47 @@ final class FrameTests: XCTestCase {
         XCTAssertEqual(plain.height, 4000)
     }
 }
+
+final class VideoTests: XCTestCase {
+    private func format(_ width: Int, _ max: Double, _ pixel: PixelKind,
+                        _ colors: Set<VideoColor>) -> VideoFormatInfo {
+        VideoFormatInfo(width: width, height: width * 9 / 16, rates: [1...max], pixel: pixel, colors: colors)
+    }
+
+    private var formats: [VideoFormatInfo] {
+        [format(1920, 60, .eight420, [.sdr]),
+         format(3840, 60, .eight420, [.sdr]),
+         format(3840, 60, .ten420, [.sdr, .hdr]),
+         format(3840, 30, .ten422, [.sdr, .hdr, .log])]
+    }
+
+    func testOnlyDeclaredOptions() {
+        XCTAssertEqual(VideoSelector.colors(formats, uhd: true), [.sdr, .hdr, .log])
+        XCTAssertEqual(VideoSelector.colors(formats, uhd: false), [.sdr])
+        XCTAssertEqual(VideoSelector.rates(formats, uhd: true, color: .log, prores: false), [24, 25, 30])
+        XCTAssertFalse(VideoSelector.hasProRes(formats, uhd: false, color: .sdr))
+    }
+
+    func testChoiceFallsBackInOrder() {
+        let prores = VideoSelector.choose(formats, uhd: true, fps: 60, color: .sdr, prores: true)
+        XCTAssertEqual(prores, VideoSelector.Choice(index: 3, fps: 30, color: .sdr, prores: true))
+        let full = VideoSelector.choose(formats, uhd: false, fps: 30, color: .log, prores: true)
+        XCTAssertEqual(full, VideoSelector.Choice(index: 0, fps: 30, color: .sdr, prores: false))
+        XCTAssertNil(VideoSelector.choose([], uhd: true, fps: 30, color: .sdr, prores: false))
+    }
+
+    func testRecordingLimits() {
+        XCTAssertEqual(Recording.maxBytes(free: 11_000_000_000), 5_000_000_000)
+        XCTAssertEqual(Recording.maxBytes(free: 500), 0)
+        XCTAssertEqual(Recording.clock(65), "01:05")
+        XCTAssertEqual(Recording.clock(3661), "1:01:01")
+        XCTAssertEqual(Recording.level(decibels: -160), 0)
+        XCTAssertEqual(Recording.level(decibels: 0), 1)
+    }
+
+    func testOldShotsStillLoad() throws {
+        let json = #"[{"id":"a","date":0,"info":"x"}]"#
+        let shots = try JSONDecoder().decode([Shot].self, from: Data(json.utf8))
+        XCTAssertNil(shots[0].video)
+    }
+}

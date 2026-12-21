@@ -35,17 +35,47 @@ extension CameraScreen {
             }
 
             if camera.isVideo {
-                section("Video") {
+                section("Fotogrammi al secondo") {
                     ForEach(camera.rates, id: \.self) { rate in
                         Chip(title: "\(rate) fps", on: camera.fps == rate) {
                             camera.fps = rate
                             camera.updateVideo()
                         }
                     }
-                    if camera.canStabilize {
-                        Chip(title: "Stabilizzazione", on: camera.stabilized) {
-                            camera.stabilized.toggle()
-                            camera.updateVideo()
+                }
+                if camera.video.colors.count > 1 {
+                    section("Colore") {
+                        ForEach(camera.video.colors, id: \.self) { color in
+                            Chip(title: color.rawValue, on: camera.video.color == color) {
+                                camera.setVideo(color: color)
+                            }
+                        }
+                    }
+                }
+                if camera.video.codecs.count > 1 {
+                    section("Codec") {
+                        ForEach(camera.video.codecs, id: \.self) { codec in
+                            Chip(title: codec.rawValue, on: camera.video.codec == codec) {
+                                camera.setVideo(codec: codec)
+                            }
+                        }
+                    }
+                }
+                if camera.video.stabs.count > 1 {
+                    section("Stabilizzazione") {
+                        ForEach(camera.video.stabs, id: \.self) { mode in
+                            Chip(title: mode.rawValue, on: camera.video.stab == mode) {
+                                camera.setVideo(stab: mode)
+                            }
+                        }
+                    }
+                }
+                if !camera.microphones.isEmpty {
+                    section("Microfono") {
+                        ForEach(camera.microphones, id: \.key) { source in
+                            Chip(title: source.name, on: camera.microphone == source.key) {
+                                camera.selectMicrophone(source)
+                            }
                         }
                     }
                 }

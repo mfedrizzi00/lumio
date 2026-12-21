@@ -45,11 +45,17 @@ final class PhotoVault {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         if status == .authorized || status == .limited {
             let type: PHAssetResourceType = url.pathExtension == "mov" ? .video : .photo
+            var asset: String?
             do {
                 try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetCreationRequest.forAsset().addResource(with: type, fileURL: url, options: nil)
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: type, fileURL: url, options: nil)
+                    asset = request.placeholderForCreatedAsset?.localIdentifier
                 }
                 saved = true
+                if type == .video, let asset {
+                    ShotStore.link(url.deletingPathExtension().lastPathComponent, asset: asset)
+                }
             } catch {}
         }
         if saved { store.remove(url) }

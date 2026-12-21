@@ -1,6 +1,8 @@
 import SwiftUI
 import Vision
 import ImageIO
+import AVKit
+import Photos
 
 // Copie ridotte degli scatti con i dati tecnici. Gli originali restano in Foto.
 enum ShotStore {
@@ -65,6 +67,36 @@ enum ShotStore {
         }
     }
 
+    // Miniatura e durata si leggono dal file prima che passi a Foto
+    static func addVideo(_ url: URL, summary: String) async {
+        let asset = AVURLAsset(url: url)
+        let duration = (try? await asset.load(.duration))?.seconds ?? 0
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1600, height: 1600)
+        let frame = try? await generator.image(at: .zero).image
+        let info = summary + " · " + Recording.clock(Int(duration.rounded()))
+        let shot = Shot(id: url.deletingPathExtension().lastPathComponent, date: Date(),
+                        info: info, score: nil, video: true)
+        queue.sync {
+            let previous = load()
+            if let frame, let jpeg = UIImage(cgImage: frame).jpegData(compressionQuality: 0.85) {
+                try? jpeg.write(to: file(shot))
+            }
+            write([shot] + previous.filter { $0.id != shot.id })
+        }
+    }
+
+    static func link(_ id: String, asset: String) {
+        queue.async {
+            var shots = load()
+            if let i = shots.firstIndex(where: { $0.id == id }) {
+                shots[i].asset = asset
+                write(shots)
+            }
+        }
+    }
+
     static func delete(_ shot: Shot) {
         queue.sync {
             try? FileManager.default.removeItem(at: file(shot))
@@ -117,6 +149,13 @@ struct GalleryView: View {
     private func cell(_ shot: Shot) -> some View {
         ShotCell(shot: shot)
             .contentShape(Rectangle())
+            .overlay(alignment: .bottomLeading) {
+                if shot.video == true {
+                    Image(systemName: "play.fill").font(.system(size: 12))
+                        .padding(6)
+                        .shadow(radius: 3)
+                }
+            }
             .overlay {
                 if picked.contains(shot) { Rectangle().stroke(Color.gold, lineWidth: 4) }
             }
@@ -127,6 +166,8 @@ struct GalleryView: View {
             open = shot
             return
         }
+        // il confronto è solo tra foto
+        guard shot.video != true else { return }
         if picked.contains(shot) {
             picked.removeAll { $0 == shot }
         } else if picked.count < 2 {
@@ -137,7 +178,9 @@ struct GalleryView: View {
 
     private func detail(_ shot: Shot) -> some View {
         VStack(spacing: 14) {
-            if let image = ShotStore.image(shot) {
+            if shot.video == true {
+                VideoPreview(shot: shot)
+            } else if let image = ShotStore.image(shot) {
                 Image(uiImage: image).resizable().scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small))
             }
@@ -151,7 +194,7 @@ struct GalleryView: View {
                 open = nil
             }
             .font(.footnote)
-            Text("La foto originale resta nell'app Foto").font(.caption2).foregroundStyle(Color.muted)
+            Text(shot.video == true ? "Il video resta nell'app Foto" : "La foto originale resta nell'app Foto").font(.caption2).foregroundStyle(Color.muted)
         }
         .padding()
         .presentationBackground(Color.graphite)
@@ -210,5 +253,56 @@ struct ShotCell: View {
             }
             .clipped()
             .task(id: shot.id) { image = await ShotStore.thumbnail(shot) }
+    }
+}
+
+// Riproduce il video che sta in Foto: l'accesso si chiede solo quando serve
+struct VideoPreview: View {
+    let shot: Shot
+    @State private var player: AVPlayer?
+    @State private var note = ""
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let player {
+                VideoPlayer(player: player)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+            } else {
+                if let image = ShotStore.image(shot) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                }
+                GoldButton(title: "Riproduci") { Task { await load() } }
+                if !note.isEmpty { Text(note).font(.caption2).foregroundStyle(Color.muted) }
+            }
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    private func load() async {
+        // l'identificativo può essere arrivato dopo l'apertura della griglia
+        let id = ShotStore.load().first { $0.id == shot.id }?.asset
+        guard let id else {
+            note = "Il video non è ancora arrivato in Foto"
+            return
+        }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard status == .authorized || status == .limited,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+            note = "Non trovo il video: controlla l'accesso a Foto"
+            return
+        }
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { item, _ in
+            DispatchQueue.main.async {
+                guard let item else {
+                    note = "Video non disponibile"
+                    return
+                }
+                player = AVPlayer(playerItem: item)
+                player?.play()
+            }
+        }
     }
 }

@@ -5,6 +5,8 @@ struct Shot: Codable, Identifiable, Equatable {
     var date: Date
     var info: String
     var score: Int?
+    var video: Bool?      // solo per i video
+    var asset: String?    // identificativo in Foto, quando è arrivato
 }
 
 // Elenco degli scatti. Se il file si rovina viene messo da parte e ricostruito

@@ -75,38 +75,9 @@ extension CameraModel {
         if macro { leaveMacro() }
         var available: [Int] = []
         if videoOn {
-            let wanted: Int32 = videoUHD ? 3840 : 1920
-            let sized = d.formats.filter {
-                let size = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-                return size.width == wanted && size.height == wanted * 9 / 16
-            }
-            let eightBit = sized.filter {
-                let type = CMFormatDescriptionGetMediaSubType($0.formatDescription)
-                return type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-                    || type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            }
-            let formats = eightBit.isEmpty ? sized : eightBit
-            func supports(_ f: AVCaptureDevice.Format, _ rate: Int) -> Bool {
-                f.videoSupportedFrameRateRanges.contains {
-                    $0.minFrameRate <= Double(rate) && Double(rate) <= $0.maxFrameRate
-                }
-            }
-            available = [24, 25, 30, 60, 120].filter { rate in formats.contains { supports($0, rate) } }
-            if !available.contains(videoFPS) { videoFPS = available.contains(30) ? 30 : (available.first ?? 30) }
-            if let format = formats.first(where: { supports($0, videoFPS) }),
-               (try? d.lockForConfiguration()) != nil {
-                d.activeFormat = format
-                let frame = CMTime(value: 1, timescale: CMTimeScale(videoFPS))
-                d.activeVideoMinFrameDuration = frame
-                d.activeVideoMaxFrameDuration = frame
-                d.unlockForConfiguration()
-            } else {
-                show("Formato video non disponibile")
-            }
-            if let connection = movie.connection(with: .video), connection.isVideoStabilizationSupported {
-                connection.preferredVideoStabilizationMode = videoStab ? .auto : .off
-            }
+            available = applyVideoFormat(d)
         } else {
+            session.automaticallyConfiguresCaptureDeviceForWideColor = true
             session.sessionPreset = .photo
             if let largest = d.activeFormat.supportedMaxPhotoDimensions.max(by: {
                 Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
@@ -167,7 +138,11 @@ extension CameraModel {
             center.addObserver(forName: AVCaptureSession.interruptionEndedNotification,
                                object: session, queue: .main) { [weak self] _ in
                 self?.warning = ""
-                self?.queue.async { self?.retriedAfterError = false }
+                self?.queue.async {
+                    self?.retriedAfterError = false
+                    // dopo una chiamata il microfono va riattivato
+                    if self?.videoOn == true && self?.audioInput != nil { self?.configureAudio() }
+                }
             },
             center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
                                object: session, queue: .main) { [weak self] note in
@@ -231,22 +206,20 @@ extension CameraModel {
         if raws.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }) { formats.append(.raw) }
         if raws.contains(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }) { formats.append(.proraw) }
 
-        let stabilizes = d.activeFormat.isVideoStabilizationModeSupported(.standard)
         let uhd = d.formats.contains {
             CMVideoFormatDescriptionGetDimensions($0.formatDescription).width == 3840
         }
         let flash = d.hasFlash
         let bracket = output.maxBracketedCapturePhotoCount
         maxBracketCount = bracket
-        let video = videoOn
+        let inVideo = videoOn
         DispatchQueue.main.async {
             self.controls = controls
             // in video le uscite foto non sono attive: si tengono i formati già letti
-            if !video {
+            if !inVideo {
                 self.formats = formats
                 self.maxBracket = bracket
             }
-            self.canStabilize = stabilizes
             self.hasUHD = uhd
             self.hasFlash = flash
         }

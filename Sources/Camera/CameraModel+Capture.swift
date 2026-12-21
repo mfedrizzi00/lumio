@@ -4,13 +4,13 @@ import UIKit
 extension CameraModel: AVCapturePhotoCaptureDelegate {
     func capture() {
         guard fusionStatus.isEmpty else { return }
-        if isVideo {
+        if isVideo && recording {
             toggleRecording()
             return
         }
         guard countdown == 0 else { return }
         if timer == 0 {
-            shoot()
+            if isVideo { toggleRecording() } else { shoot() }
         } else {
             countdownRun += 1
             tick(timer, run: countdownRun)
@@ -22,7 +22,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         guard run == countdownRun else { return }
         countdown = seconds
         guard seconds > 0 else {
-            shoot()
+            if isVideo { toggleRecording() } else { shoot() }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tick(seconds - 1, run: run) }

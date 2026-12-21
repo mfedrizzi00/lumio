@@ -52,7 +52,11 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var formats: [PhotoFormat] = [.heif, .jpeg]
     @Published var controls: [Control] = [.ev]
     @Published var hasFlash = false
-    @Published var canStabilize = false
+    @Published var video = VideoState()
+    @Published var microphones: [AudioSource] = []
+    @Published var microphone: String?
+    @Published var audioLevels: [Double] = []
+    @Published var paused = false
     @Published var hasUHD = true
     @Published var maxBracket = 0
     @Published var macroAvailable = false
@@ -67,14 +71,12 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var uhd = true
     @Published var fps = 30
     @Published var rates: [Int] = []
-    @Published var stabilized = true
 
     var pendingTitle = ""
     var wasGood = false
     var countdownRun = 0
     var oneShots: [SeriesDelegate] = []
     var meter: Timer?
-    var clock: Timer?
     var pinchStart: CGFloat = 1
     let zoomLock = NSLock()
     var wantedZoom: CGFloat?
@@ -103,7 +105,11 @@ final class CameraModel: NSObject, ObservableObject {
     var videoOn = false
     var videoUHD = true
     var videoFPS = 30
-    var videoStab = true
+    var videoStab = StabMode.auto
+    var videoColor = VideoColor.sdr
+    var videoCodec = VideoCodec.hevc
+    var audioMeter: Timer?
+    var pendingSummary = ""
 
     override init() {
         super.init()
@@ -111,7 +117,11 @@ final class CameraModel: NSObject, ObservableObject {
         format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
         timer = saved.integer(forKey: "timer")
         flash = saved.bool(forKey: "flash")
+        videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
+        videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc
+        videoStab = StabMode(rawValue: saved.string(forKey: "stab") ?? "") ?? .auto
         observeSession()
+        observeAudioRoute()
     }
 
     deinit {
@@ -121,6 +131,7 @@ final class CameraModel: NSObject, ObservableObject {
     func start() {
         level.start()
         startMeter()
+        startAudioMeter()
         coach.onResult = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -151,6 +162,7 @@ final class CameraModel: NSObject, ObservableObject {
             }
             self.queue.async {
                 if !self.configured { self.configure() }
+                if self.videoOn && self.audioInput != nil { self.configureAudio() }
                 if self.configured && !self.session.isRunning { self.session.startRunning() }
             }
         }
@@ -160,6 +172,7 @@ final class CameraModel: NSObject, ObservableObject {
     func pause() {
         UserDefaults.standard.set(Double(zoom), forKey: "zoom")
         meter?.invalidate()
+        audioMeter?.invalidate()
         level.stop()
         countdownRun += 1
         countdown = 0
@@ -167,6 +180,10 @@ final class CameraModel: NSObject, ObservableObject {
         queue.async {
             if self.movie.isRecording { self.movie.stopRecording() }
             if self.session.isRunning { self.session.stopRunning() }
+            // la musica di altre app può riprendere
+            if self.videoOn {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
         }
     }
 

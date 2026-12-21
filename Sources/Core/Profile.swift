@@ -36,6 +36,9 @@ struct Profile: Codable, Equatable {
     var peaking: Int?
     var histogram: Bool?
     var macro: Bool?
+    var videoColor: String?
+    var codec: String?
+    var stabMode: String?
 
     static let defaults = [
         Profile(name: "Paesaggio", zoom: 1, format: "ProRAW", ev: -0.3, shutter: nil, closed: true,

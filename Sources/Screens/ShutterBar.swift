@@ -4,7 +4,7 @@ extension CameraScreen {
     var shutterBar: some View {
         VStack(spacing: 4) {
             HStack {
-                thumbnail
+                if camera.recording { pauseButton } else { thumbnail }
                 Spacer()
                 shutter
                 Spacer()
@@ -14,6 +14,22 @@ extension CameraScreen {
             modeSwitch
         }
         .padding(.top, 4)
+    }
+
+    private var pauseButton: some View {
+        Button {
+            Haptics.tap()
+            camera.togglePause()
+        } label: {
+            Image(systemName: camera.paused ? "play.fill" : "pause.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(Color.gold)
+                .frame(width: 50, height: 50)
+                .background(Color.graphite, in: Circle())
+                .overlay(Circle().strokeBorder(Color.hairline))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(camera.paused ? "Riprendi" : "Pausa")
     }
 
     private var thumbnail: some View {

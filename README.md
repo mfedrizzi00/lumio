@@ -11,7 +11,7 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Camera` | sessione, comandi, scatto, video, profili, scatti multipli, livella |
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
-| `Sources/Studio` | editor |
+| `Sources/Studio` | editor e cornice |
 | `Sources/Gallery` | galleria |
 | `Sources/Fusion` | HDR e focus stacking |
 | `Sources/Storage` | copia di sicurezza degli scatti |
@@ -91,3 +91,33 @@ né provata** su iPhone.
 - [ ] Notte su cavalletto al buio, telefono appoggiato
 - [ ] Salva un profilo (tieni premuto), cambia tutto, richiamalo
 - [ ] Video 4K e HD ai vari fps; chiamata in arrivo mentre la fotocamera è aperta
+
+## Fase 4 – Video Pro e Cornice (ramo `fase-4`)
+
+Logica coperta dai test e compilazione verificata; **da provare su iPhone**.
+
+**Cornice (Studio → Cornice):** bianca, nera o crema; spessore e bordo inferiore; didascalia;
+dati letti dall'EXIF del file (quelli mancanti non vengono offerti); carattere, dimensione,
+colore, allineamento; preset Minimal, Fine art, Professionale. Salva un nuovo JPEG (95%)
+con i dati di scatto ma senza posizione GPS. L'originale non cambia.
+
+**Video:** 4K e HD; 24/25/30/60/120 fps, colore SDR/HDR/Log, HEVC o ProRes, stabilizzazione,
+microfono: compaiono solo le scelte dichiarate dal telefono. Livelli audio, pausa, autoscatto,
+istogramma, zebra, peaking, video in Galleria.
+
+Limiti:
+- ProRes occupa molto spazio; la registrazione si ferma da sola per lasciare posto alla copia in Foto
+- Con Log e HDR istogramma e zebra leggono l'anteprima, non il segnale registrato
+- Obiettivo, formato e microfono non si cambiano mentre si registra
+- Per riprodurre un video dalla Galleria serve l'accesso in lettura a Foto
+
+### Da provare sul telefono
+
+- [ ] Cornice: ogni preset, didascalia, dati di scatto, salvataggio in Foto di una foto verticale e una orizzontale
+- [ ] Video HD e 4K a 24, 25, 30, 60 fps; controllare in Foto risoluzione e fps
+- [ ] HDR, Log, ProRes (registrazioni brevi)
+- [ ] ISO, tempo e WB manuali mentre si registra
+- [ ] Stabilizzazione, microfoni (anche esterno), barre dei livelli, audio nel file
+- [ ] Pausa e ripresa, autoscatto, blocco schermo e chiamata durante la registrazione
+- [ ] Video in Galleria: miniatura e riproduzione
+- [ ] Tornando su Foto: scatto, RAW, ProRAW e AEB funzionano come prima
