@@ -4,50 +4,87 @@ struct HomeView: View {
     let open: (Screen) -> Void
     @State private var photo: UIImage?
 
+    init(open: @escaping (Screen) -> Void) {
+        self.open = open
+    }
+
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [.black, Color(red: 0.32, green: 0.18, blue: 0.11), .black],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-            // lo sfondo è il tuo ultimo scatto
-            Color.clear
-                .overlay {
-                    if let photo {
-                        Image(uiImage: photo).resizable().scaledToFill()
-                            .overlay(LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.85)],
-                                                    startPoint: .top, endPoint: .bottom))
-                    }
-                }
-                .clipped()
-                .ignoresSafeArea()
-            VStack(spacing: 12) {
-                Spacer()
-                Brand()
-                Spacer()
-                card("camera", "Fotocamera", "Scatto professionale", .camera)
-                card("sparkles", "AI Coach", "Consigli e impostazioni", .coach)
-                card("slider.horizontal.3", "Editor", "Sviluppa le tue foto", .editor)
-                card("photo.on.rectangle", "Galleria", "I tuoi scatti", .gallery)
+        VStack(spacing: 20) {
+            Brand().padding(.top, 36)
+            cameraCard
+            HStack(spacing: 0) {
+                tile("sparkles", "AI Coach", .coach)
+                divider
+                tile("slider.horizontal.3", "Studio", .editor)
+                divider
+                tile("square.grid.2x2", "Galleria", .gallery)
             }
-            .padding()
+            .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(.white)
         .onAppear { photo = ShotStore.load().first.flatMap { ShotStore.image($0) } }
     }
 
-    private func card(_ icon: String, _ title: String, _ text: String, _ target: Screen) -> some View {
-        Button { open(target) } label: {
-            HStack(spacing: 16) {
-                Image(systemName: icon).font(.title2).foregroundStyle(Color.gold).frame(width: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(text).font(.caption).foregroundStyle(.secondary)
+    // L'ultimo scatto fa da copertina alla fotocamera
+    private var cameraCard: some View {
+        Button {
+            Haptics.tap()
+            open(.camera)
+        } label: {
+            Color.graphite
+                .overlay {
+                    if let photo {
+                        Image(uiImage: photo).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "camera.aperture")
+                            .font(.system(size: 90, weight: .ultraLight))
+                            .foregroundStyle(Color.gold.opacity(0.35))
+                    }
                 }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-            }
-            .padding(18)
-            .glassButton(RoundedRectangle(cornerRadius: 24))
+                .overlay {
+                    LinearGradient(colors: [.clear, .clear, .black.opacity(0.85)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(alignment: .lastTextBaseline) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Scatta").eyebrow(.gold)
+                            Text("Fotocamera").font(.system(size: 30, weight: .light))
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.right").font(.system(size: 20, weight: .light))
+                    }
+                    .padding(22)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.large))
+                .overlay(RoundedRectangle(cornerRadius: Radius.large).strokeBorder(Color.hairline))
         }
+        .buttonStyle(PressStyle())
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Color.hairline).frame(width: 1, height: 36)
+    }
+
+    private func tile(_ symbol: String, _ title: String, _ target: Screen) -> some View {
+        Button {
+            Haptics.tap()
+            open(target)
+        } label: {
+            VStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 22, weight: .light))
+                    .foregroundStyle(Color.gold)
+                    .frame(height: 26)
+                Text(title).font(.system(size: 13))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
     }
 }

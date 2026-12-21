@@ -10,10 +10,10 @@ struct LevelLine: View {
                 Text(String(format: "%.1f°", tilt))
                     .font(.caption2.monospacedDigit())
                     .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(.black.opacity(0.5), in: Capsule())
+                    .background(.black.opacity(0.4), in: Capsule())
                 Rectangle()
                     .fill(abs(tilt) < 1 ? Color.gold : Color.white.opacity(0.6))
-                    .frame(width: 220, height: 1.5)
+                    .frame(width: 160, height: 1)
             }
             .rotationEffect(.degrees(-level.roll))
             .allowsHitTesting(false)

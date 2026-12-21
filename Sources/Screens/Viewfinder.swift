@@ -20,7 +20,8 @@ extension CameraScreen {
             .overlay(alignment: .topTrailing) { histogramView }
             .overlay {
                 if camera.countdown > 0 {
-                    Text("\(camera.countdown)").font(.system(size: 90, weight: .thin))
+                    Text("\(camera.countdown)").font(.system(size: 96, weight: .ultraLight))
+                        .contentTransition(.numericText())
                 }
             }
             .overlay {
@@ -28,7 +29,8 @@ extension CameraScreen {
                     SubjectGuide(level: camera.level, subject: camera.subject)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 26))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
+            .animation(.lumio, value: camera.isVideo)
             .onChange(of: camera.lastShot) { _, shot in review(shot) }
     }
 
@@ -68,7 +70,9 @@ extension CameraScreen {
             if camera.recording {
                 Text(String(format: "● %02d:%02d", camera.seconds / 60, camera.seconds % 60))
                     .font(.subheadline.monospacedDigit().bold())
-                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.amber, in: Capsule())
+                    .foregroundStyle(Color.ink)
             }
             if !camera.fusionStatus.isEmpty {
                 Label(camera.fusionStatus, systemImage: "square.3.layers.3d")
@@ -89,14 +93,10 @@ extension CameraScreen {
                 Button {
                     showWhy.toggle()
                 } label: {
-                    Label(advice.title, systemImage: "sun.max").font(.subheadline)
+                    Label(advice.title, systemImage: "lightbulb").font(.subheadline)
                 }
                 if let action = advice.action {
-                    Button("Applica") { camera.apply(action) }
-                        .font(.caption.bold())
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Color.gold, in: Capsule())
+                    GoldButton(title: "Applica") { camera.apply(action) }
                 }
             }
             if showWhy {
@@ -126,22 +126,42 @@ extension CameraScreen {
         [0.5, 1, 2, camera.teleZoom, camera.teleZoom * 2]
     }
 
+    var viewfinderControls: some View {
+        VStack(spacing: 8) {
+            if let control = openControl {
+                dialPanel(control)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                if guideOn { GuidePanel(guide: guide, camera: camera) }
+                lensBar
+            }
+        }
+        .padding(10)
+    }
+
     var lensBar: some View {
         let active = zoomSteps.last { camera.zoom >= $0 - 0.02 } ?? 0.5
-        return HStack(spacing: 6) {
+        return HStack(spacing: 2) {
             ForEach(zoomSteps, id: \.self) { step in
                 Button {
+                    Haptics.tick()
                     camera.setZoom(step)
                 } label: {
-                    Text(label(step == active ? camera.zoom : step) + (step == active ? "×" : ""))
-                        .font(.caption.bold())
-                        .foregroundStyle(step == active ? Color.black : Color.white)
-                        .frame(width: 46, height: 36)
-                        .glassButton(Capsule(), on: step == active)
+                    let on = step == active
+                    Text(label(on ? camera.zoom : step) + (on ? "×" : ""))
+                        .font(.system(size: on ? 13 : 12, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.gold : Color.white)
+                        .frame(width: on ? 44 : 34, height: on ? 44 : 34)
+                        .background(on ? Color.black.opacity(0.55) : Color.clear, in: Circle())
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressStyle())
                 .disabled(camera.recording)
             }
         }
+        .padding(4)
+        .background(.black.opacity(0.35), in: Capsule())
+        .animation(.lumio, value: active)
     }
 
     func label(_ z: CGFloat) -> String {

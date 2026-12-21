@@ -114,6 +114,27 @@ extension CameraModel {
         }
     }
 
+    // Rimette in automatico un solo comando. ISO e tempo tornano insieme
+    func setAuto(_ control: Control) {
+        guard fusionStatus.isEmpty else { return }
+        values[control] = nil
+        if control == .iso || control == .shutter {
+            values[.iso] = nil
+            values[.shutter] = nil
+        }
+        queue.async {
+            switch control {
+            case .ev: self.manual.ev = 0
+            case .iso, .shutter:
+                self.manual.iso = nil
+                self.manual.shutter = nil
+            case .focus: self.manual.focus = nil
+            case .wb: self.manual.kelvin = nil
+            }
+            self.applyManual()
+        }
+    }
+
     // Valori attuali mostrati sotto il mirino
     func startMeter() {
         meter?.invalidate()

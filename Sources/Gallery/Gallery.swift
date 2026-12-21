@@ -94,26 +94,19 @@ struct GalleryView: View {
     }
 
     var body: some View {
-        VStack {
-            HStack {
-                Button { onClose() } label: { Image(systemName: "arrow.left") }
-                Spacer()
-                Text("Galleria").font(.headline)
-                Spacer()
-                Button(comparing ? "Annulla" : "Confronta") {
+        VStack(spacing: 8) {
+            ScreenHeader(title: "Galleria", onBack: onClose) {
+                IconButton(symbol: "rectangle.split.1x2", label: "Confronta due foto", on: comparing) {
                     comparing.toggle()
                     picked = []
                 }
             }
-            .padding()
-            if comparing { Text("Scegli due foto").font(.caption).foregroundStyle(.gray) }
+            if comparing { Text("Scegli due foto").eyebrow(.gold) }
             if shots.isEmpty {
-                Spacer()
-                Text("Qui compaiono le foto scattate con LUMIO").foregroundStyle(.gray)
-                Spacer()
+                EmptyState(symbol: "square.grid.2x2", text: "Qui compaiono le foto scattate con LUMIO")
             } else {
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                         ForEach(shots) { shot in
                             cell(shot).onTapGesture { tap(shot) }
                         }
@@ -123,7 +116,7 @@ struct GalleryView: View {
         }
         .foregroundStyle(.white)
         .tint(Color.gold)
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.ink.ignoresSafeArea())
         .onAppear { shots = ShotStore.load() }
         .sheet(item: $open) { shot in detail(shot) }
         .sheet(isPresented: $showPair, onDismiss: { picked = [] }) { PairView(shots: picked) }
@@ -151,21 +144,25 @@ struct GalleryView: View {
     }
 
     private func detail(_ shot: Shot) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             if let image = ShotStore.image(shot) {
                 Image(uiImage: image).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.small))
             }
-            Text(shot.info.isEmpty ? "Nessun dato di scatto" : shot.info).font(.footnote)
-            Text(shot.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.gray)
+            Text(shot.info.isEmpty ? "Nessun dato di scatto" : shot.info)
+                .font(.footnote.monospacedDigit())
+            Text(shot.date.formatted(date: .abbreviated, time: .shortened)).eyebrow()
             if let score = shot.score { Text("Voto \(score)/10").foregroundStyle(Color.gold) }
             Button("Togli dalla galleria", role: .destructive) {
                 ShotStore.delete(shot)
                 shots = ShotStore.load()
                 open = nil
             }
-            Text("La foto originale resta nell'app Foto").font(.caption2).foregroundStyle(.gray)
+            .font(.footnote)
+            Text("La foto originale resta nell'app Foto").font(.caption2).foregroundStyle(Color.muted)
         }
         .padding()
+        .presentationBackground(Color.graphite)
         .preferredColorScheme(.dark)
     }
 }
@@ -212,7 +209,7 @@ struct ShotCell: View {
     @State private var image: UIImage?
 
     var body: some View {
-        Color.card
+        Color.graphite
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let image {

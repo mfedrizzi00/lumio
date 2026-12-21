@@ -1,75 +1,112 @@
 import SwiftUI
-import AVFoundation
 
 extension CameraScreen {
-    // MARK: valori e pulsanti
-
-    var valueStrip: some View {
-        HStack {
-            ForEach(Control.allCases) { control in
-                Button {
-                    selected = control
-                    withAnimation(.spring(duration: 0.3)) { showPanel = true }
-                } label: {
-                    VStack(spacing: 3) {
-                        Text(short(control)).font(.caption2)
-                            .foregroundStyle(camera.values[control] != nil ? Color.gold : Color.gray)
-                        Text(camera.readout[control] ?? "–").font(.caption.monospacedDigit())
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .padding(.vertical, 10)
-        .glass(cornerRadius: 22)
-        .padding(.horizontal)
-    }
-
-    func short(_ control: Control) -> String {
-        switch control {
-        case .shutter: return "S"
-        case .focus: return "MF"
-        default: return control.rawValue
-        }
-    }
-
     var shutterBar: some View {
-        HStack {
-            Button {
-                showEditor = true
-                guide.stop()
-                camera.pause()
-            } label: {
-                Group {
+        VStack(spacing: 4) {
+            HStack {
+                thumbnail
+                Spacer()
+                shutter
+                Spacer()
+                coachButton
+            }
+            .padding(.horizontal, 36)
+            modeSwitch
+        }
+        .padding(.top, 4)
+    }
+
+    private var thumbnail: some View {
+        Button {
+            Haptics.tap()
+            showEditor = true
+            guide.stop()
+            camera.pause()
+        } label: {
+            Color.graphite
+                .overlay {
                     if let shot = camera.lastShot {
                         Image(uiImage: shot).resizable().scaledToFill()
                     } else {
-                        Image(systemName: "photo")
+                        Image(systemName: "photo").font(.system(size: 18, weight: .light))
+                            .foregroundStyle(Color.muted)
                     }
                 }
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .glassButton(RoundedRectangle(cornerRadius: 16))
-            }
-            .disabled(camera.recording || !camera.fusionStatus.isEmpty)
-            Spacer()
-            Button { camera.capture() } label: {
-                RoundedRectangle(cornerRadius: camera.recording ? 8 : 34)
-                    .fill(camera.isVideo ? Color.red : Color.gold)
-                    .frame(width: camera.recording ? 34 : 66, height: camera.recording ? 34 : 66)
-                    .frame(width: 66, height: 66)
-                    .overlay(Circle().stroke(Color.gold, lineWidth: 2).padding(-6))
-            }
-            Spacer()
-            Button { camera.setVideoMode(!camera.isVideo) ; guide.stop(); guideOn = false } label: {
-                Image(systemName: camera.isVideo ? "camera" : "video")
-                    .font(.title3)
-                    .frame(width: 52, height: 52)
-                    .glassButton(Circle())
-            }
-            .disabled(camera.recording)
+                .frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.hairline))
         }
-        .padding(.horizontal, 30)
-        .padding(.vertical, 10)
+        .buttonStyle(PressStyle())
+        .disabled(busy)
+        .accessibilityLabel("Modifica ultima foto")
+    }
+
+    private var shutter: some View {
+        Button {
+            Haptics.tap()
+            camera.capture()
+        } label: {
+            ZStack {
+                Circle().strokeBorder(Color.gold, lineWidth: 1.5).frame(width: 76, height: 76)
+                RoundedRectangle(cornerRadius: camera.recording ? 8 : 32)
+                    .fill(camera.isVideo ? Color.amber : Color.white)
+                    .frame(width: camera.recording ? 32 : 64, height: camera.recording ? 32 : 64)
+            }
+            .animation(.lumio, value: camera.recording)
+            .animation(.lumio, value: camera.isVideo)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(camera.isVideo ? (camera.recording ? "Ferma video" : "Registra") : "Scatta")
+    }
+
+    private var coachButton: some View {
+        Button {
+            Haptics.tap()
+            toggleGuide()
+        } label: {
+            Image(systemName: "sparkles")
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(guideOn ? Color.ink : Color.gold)
+                .frame(width: 50, height: 50)
+                .background(guideOn ? Color.gold : Color.graphite, in: Circle())
+                .overlay(Circle().strokeBorder(Color.hairline))
+        }
+        .buttonStyle(PressStyle())
+        .disabled(busy)
+        .accessibilityLabel("AI Coach")
+    }
+
+    private var modeSwitch: some View {
+        HStack(spacing: 28) {
+            mode("Foto", video: false)
+            mode("Video", video: true)
+        }
+        .disabled(busy)
+        .opacity(busy ? 0.4 : 1)
+    }
+
+    private func mode(_ title: String, video: Bool) -> some View {
+        let active = camera.isVideo == video
+        return Button {
+            guard !active else { return }
+            Haptics.tick()
+            guide.stop()
+            withAnimation(.lumio) {
+                guideOn = false
+                camera.setVideoMode(video)
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Text(title).eyebrow(active ? .gold : .muted)
+                if active {
+                    Capsule().fill(Color.gold).frame(width: 16, height: 2)
+                        .matchedGeometryEffect(id: "mode", in: modeLine)
+                } else {
+                    Color.clear.frame(width: 16, height: 2)
+                }
+            }
+            .frame(width: 60, height: 30)
+            .contentShape(Rectangle())
+        }
     }
 }

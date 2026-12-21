@@ -225,7 +225,7 @@ struct GuidePanel: View {
             case .ready, .shooting:
                 if let plan = guide.plan {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(plan.subject).bold()
+                        Text(plan.subject).font(.headline).foregroundStyle(Color.gold)
                         Label(plan.position, systemImage: "figure.walk")
                         Label(plan.framing, systemImage: "viewfinder")
                         Label("Obiettivo \(plan.lens.rawValue)" + (plan.blur ? " · sfondo sfocato" : ""),
@@ -255,11 +255,7 @@ struct GuidePanel: View {
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.footnote.bold())
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .foregroundStyle(.black)
-            .background(Color.gold, in: Capsule())
+        GoldButton(title: title, action: action)
     }
 }
 
@@ -274,7 +270,8 @@ struct TurnArrow: View {
         let turn = GuideModel.difference(target, level.heading)
         VStack(spacing: 8) {
             Image(systemName: turn > 0 ? "arrow.turn.up.left" : "arrow.turn.up.right")
-                .font(.largeTitle)
+                .font(.system(size: 36, weight: .ultraLight))
+                .foregroundStyle(Color.gold)
             Text("Gira a \(turn > 0 ? "sinistra" : "destra") di \(Int(abs(turn)))°")
         }
     }

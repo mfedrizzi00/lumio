@@ -13,40 +13,38 @@ struct CameraScreen: View {
     @AppStorage("coach") var showCoach = true
     @Environment(\.scenePhase) var scenePhase
     @State var profiles = Profile.load()
-    @State var showPanel = false
+    @State var openControl: Control?   // ghiera aperta
+    @State var showTools = false
     @State var showWhy = false
     @State var lastReview: ShotReview?
     @State var showEditor = false
-    @State var selected = Control.iso
+    @Namespace var modeLine
 
     init(startGuided: Bool, onHome: @escaping () -> Void) {
         self.startGuided = startGuided
         self.onHome = onHome
     }
 
+    var busy: Bool { camera.recording || !camera.fusionStatus.isEmpty }
+
     var body: some View {
-        ZStack {
-            ambientBackground
-            VStack(spacing: 10) {
+        ZStack(alignment: .bottom) {
+            Color.ink.ignoresSafeArea()
+            VStack(spacing: 6) {
                 topBar
                 preview
-                    .overlay(alignment: .bottom) {
-                        VStack(spacing: 8) {
-                            if guideOn { GuidePanel(guide: guide, camera: camera) }
-                            lensBar
-                        }
-                        .padding(8)
-                    }
+                    .overlay(alignment: .bottom) { viewfinderControls }
                 Spacer(minLength: 0)
                 valueStrip
                 shutterBar
             }
-            if showPanel {
-                VStack {
-                    Spacer()
-                    proSheet
-                }
-                .transition(.move(edge: .bottom))
+            if showTools {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .onTapGesture { withAnimation(.lumio) { showTools = false } }
+                    .transition(.opacity)
+                toolsSheet
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .foregroundStyle(.white)
@@ -75,56 +73,51 @@ struct CameraScreen: View {
         }
     }
 
-    var ambientBackground: some View {
-        Color.black
-            .overlay {
-                if let image = camera.ambient {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 50)
-                        .opacity(0.6)
-                }
-            }
-            .clipped()
-            .ignoresSafeArea()
-    }
-
     // MARK: barra in alto
 
     var topBar: some View {
         HStack {
-            icon("chevron.left", on: false) { onHome() }
+            IconButton(symbol: "chevron.left", label: "Home") { onHome() }
             Spacer()
-            icon(camera.flash ? "bolt.fill" : "bolt.slash", on: camera.flash) { camera.flash.toggle() }
+            IconButton(symbol: camera.flash ? "bolt.fill" : "bolt.slash", label: "Flash",
+                       on: camera.flash) { camera.flash.toggle() }
             Spacer()
-            Button(camera.isVideo ? (camera.uhd ? "4K" : "HD") : camera.format.rawValue) { nextFormat() }
-                .font(.caption.bold())
-                .foregroundStyle(Color.gold)
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .glassButton(Capsule())
+            Button {
+                Haptics.tap()
+                nextFormat()
+            } label: {
+                Text(formatLabel)
+                    .font(.system(size: 12, weight: .semibold)).tracking(1)
+                    .foregroundStyle(Color.gold)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .overlay(Capsule().strokeBorder(Color.gold.opacity(0.45)))
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
             Spacer()
-            icon("timer", on: camera.timer > 0) { nextTimer() }
+            IconButton(symbol: "timer", label: "Autoscatto", on: camera.timer > 0) { nextTimer() }
                 .overlay(alignment: .bottomTrailing) {
-                    if camera.timer > 0 { Text("\(camera.timer)").font(.caption2).foregroundStyle(Color.gold) }
+                    if camera.timer > 0 {
+                        Text("\(camera.timer)").font(.system(size: 10)).foregroundStyle(Color.gold)
+                    }
                 }
             Spacer()
-            icon("grid", on: showGrid) { showGrid.toggle() }
-            Spacer()
-            icon("sparkles", on: guideOn) { toggleGuide() }
+            IconButton(symbol: "slider.horizontal.3", label: "Strumenti", on: showTools) {
+                withAnimation(.lumio) {
+                    showTools.toggle()
+                    openControl = nil
+                }
+            }
         }
-        .disabled(camera.recording || !camera.fusionStatus.isEmpty)
-        .padding(.horizontal)
+        .disabled(busy)
+        .opacity(busy ? 0.4 : 1)
+        .padding(.horizontal, 10)
     }
 
-    func icon(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: name)
-                .font(.title3)
-                .foregroundStyle(on ? Color.black : Color.white)
-                .frame(width: 40, height: 40)
-                .glassButton(Circle(), on: on)
-        }
+    var formatLabel: String {
+        camera.isVideo ? (camera.uhd ? "4K" : "HD") + " · \(camera.fps)" : camera.format.rawValue
     }
 
     func nextFormat() {
@@ -143,7 +136,10 @@ struct CameraScreen: View {
 
     func toggleGuide() {
         guide.stop()
-        guideOn.toggle()
+        withAnimation(.lumio) {
+            guideOn.toggle()
+            openControl = nil
+        }
         if guideOn { camera.setVideoMode(false) }
     }
 }

@@ -78,48 +78,63 @@ struct EditorView: View {
     @State private var saving = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Button { onClose() } label: { Image(systemName: "arrow.left") }
-                Spacer()
-                PhotosPicker("Scegli foto", selection: $item, matching: .images)
-                Spacer()
-                Button("Salva copia") { save() }
+        VStack(spacing: 10) {
+            ScreenHeader(title: "Studio", onBack: onClose) {
+                GoldButton(title: "Salva") { save() }
                     .disabled(full == nil || saving)
+                    .opacity(full == nil || saving ? 0.35 : 1)
+                    .padding(.trailing, 8)
             }
-            .padding(.horizontal)
 
             ZStack {
                 if let image = comparing ? before : shown {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                 } else {
-                    Text("Scegli una foto da modificare").foregroundStyle(.gray)
+                    EmptyState(symbol: "photo.on.rectangle", text: "Scegli una foto da sviluppare")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: 30, perform: {}, onPressingChanged: { comparing = $0 })
+            .overlay(alignment: .top) {
+                if comparing && before != nil {
+                    Text("Originale").eyebrow(.gold)
+                        .padding(8)
+                        .background(.black.opacity(0.5), in: Capsule())
+                }
+            }
 
             Text(message.isEmpty ? "Tieni premuta la foto per vedere l'originale" : message)
-                .font(.caption).foregroundStyle(.gray)
+                .font(.caption2).foregroundStyle(Color.muted)
 
-            HStack(spacing: 20) {
-                Button("Ruota") { adjust.turns = (adjust.turns + 1) % 4 }
-                Button(adjust.crop.rawValue) {
+            HStack(spacing: 8) {
+                PhotosPicker(selection: $item, matching: .images) {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 19, weight: .light))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Scegli foto")
+                Spacer()
+                IconButton(symbol: "rotate.right", label: "Ruota") { adjust.turns = (adjust.turns + 1) % 4 }
+                Chip(title: adjust.crop.rawValue, on: adjust.crop != .original) {
                     let all = Crop.allCases
                     adjust.crop = all[(all.firstIndex(of: adjust.crop)! + 1) % all.count]
                 }
-                Button("Azzera") { adjust = Adjust() }
+                Spacer()
+                IconButton(symbol: "arrow.counterclockwise", label: "Azzera") { adjust = Adjust() }
             }
-            .font(.subheadline)
+            .padding(.horizontal, 10)
 
-            tabBar
             ScrollView {
-                VStack(spacing: 8) { controls }
-                    .padding(.horizontal)
+                VStack(spacing: 10) { controls }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 4)
             }
-            .frame(height: 200)
+            .frame(height: 180)
+            tabBar
         }
-        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .background(Color.ink.ignoresSafeArea())
         .tint(Color.gold)
         .preferredColorScheme(.dark)
         .onChange(of: item) { _, newItem in load(newItem) }
@@ -145,19 +160,22 @@ struct EditorView: View {
     private var tabBar: some View {
         HStack {
             ForEach(Tab.allCases, id: \.self) { item in
-                Button { tab = item } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.icon)
-                        Text(item.rawValue).font(.caption2)
+                Button {
+                    Haptics.tick()
+                    withAnimation(.lumio) { tab = item }
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: item.icon).font(.system(size: 18, weight: .light))
+                        Text(item.rawValue).eyebrow(tab == item ? .gold : .muted)
                     }
                     .foregroundStyle(tab == item ? Color.gold : Color.white)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(PressStyle())
             }
         }
-        .padding(.vertical, 8)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal)
+        .padding(.horizontal, 8)
     }
 
     @ViewBuilder private var controls: some View {
@@ -184,20 +202,34 @@ struct EditorView: View {
     }
 
     private func preset(_ name: String, _ value: Adjust) -> some View {
-        Button(name) {
+        Button {
+            Haptics.tap()
             var new = value
             new.turns = adjust.turns
             new.crop = adjust.crop
             adjust = new
+        } label: {
+            Text(name).font(.system(size: 14))
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.small))
         }
-        .frame(maxWidth: .infinity)
-        .padding(10)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(PressStyle())
     }
 
+    // il doppio tocco sul nome riporta il valore a zero
     private func row(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        HStack {
-            Text(name).font(.caption).frame(width: 92, alignment: .leading)
+        VStack(spacing: 0) {
+            HStack {
+                Text(name).eyebrow(value.wrappedValue == 0 ? .muted : .gold)
+                Spacer()
+                Text(String(format: "%+.2f", value.wrappedValue))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(Color.muted)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                value.wrappedValue = 0
+                Haptics.tick()
+            }
             Slider(value: value, in: range)
         }
     }

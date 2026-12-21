@@ -35,15 +35,23 @@ I consigli in tempo reale sono regole fisse basate sul riconoscimento di Apple (
 Il modello linguistico sul telefono si usa solo nella guida e nel commento dopo lo scatto,
 se Apple Intelligence è disponibile.
 
-## Fase 1 – da provare sul telefono
+## Fase 1 – provata sul telefono
 
-- [ ] Foto HEIF, JPEG e RAW compaiono in Foto
-- [ ] Video compare in Foto
-- [ ] Con l'accesso a Foto disattivato scatta, riattivalo e riapri: la foto viene recuperata
-- [ ] Imposta ISO, cambia obiettivo pizzicando: l'ISO resta
-- [ ] Muovi EV dopo l'ISO: l'esposizione torna automatica
-- [ ] HDR con ISO manuale: i tre originali hanno luminosità diverse
-- [ ] Salva un profilo con ISO e tempo, premi AUTO, richiamalo
-- [ ] La miniatura apre l'editor sull'ultima foto
-- [ ] Ricevi una chiamata con la fotocamera aperta: compare l'avviso e poi riparte
-- [ ] Livella, guida del soggetto e "Guardati intorno" funzionano come prima
+Scatto, video, recupero degli scatti, comandi manuali, HDR, profili, editor e avvisi: confermati.
+
+## Design system (fase 2)
+
+`Sources/Design`: colori e movimento in `Theme.swift`, componenti riutilizzabili in
+`Components.swift` (`IconButton`, `Chip`, `GoldButton`, `ScreenHeader`, `EmptyState`),
+ghiera in `Dial.swift`.
+
+## Fase 2 – da provare sul telefono
+
+- [ ] Home: la copertina apre la fotocamera; Coach, Studio e Galleria si aprono
+- [ ] Toccando ISO, S, EV, WB o MF compare la ghiera e il valore cambia davvero; "Auto" lo rilascia
+- [ ] Strumenti: griglia, zebra, peaking, istogramma, consigli, HDR, focus stacking, profili
+- [ ] Apertura ƒ tra gli strumenti
+- [ ] Foto/Video sotto lo scatto; fps e stabilizzazione tra gli strumenti
+- [ ] Coach a destra dello scatto
+- [ ] Studio: salva copia, ritaglio, ruota, preset, doppio tocco per azzerare un valore
+- [ ] Galleria: apri, elimina, confronta
