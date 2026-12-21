@@ -4,6 +4,8 @@ import AVFoundation
 struct ContentView: View {
     @StateObject private var camera = CameraModel()
     @State private var showGrid = true
+    @State private var showCoach = true
+    @State private var selected: Control?
 
     private var isLevel: Bool {
         abs(camera.roll - (camera.roll / 90).rounded() * 90) < 1
@@ -12,48 +14,109 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 20) {
-                HStack {
-                    Text("LUMIO").font(.headline).tracking(6)
-                    Spacer()
-                    Button { showGrid.toggle() } label: {
-                        Image(systemName: showGrid ? "grid" : "square").font(.title2)
-                    }
-                }
-                .padding(.horizontal)
-
-                CameraPreview(session: camera.session)
-                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                    .overlay { if showGrid { ThirdsGrid() } }
-                    .overlay {
-                        if camera.levelVisible {
-                            Rectangle()
-                                .fill(isLevel ? Color.purple : Color.white.opacity(0.7))
-                                .frame(width: 140, height: 2)
-                                .rotationEffect(.degrees(-camera.roll))
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if !camera.message.isEmpty {
-                            Text(camera.message)
-                                .padding(10)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .padding()
-                        }
-                    }
-
-                Spacer()
+            VStack(spacing: 14) {
+                topBar
+                preview
+                lensBar
+                controlBar
+                Spacer(minLength: 0)
                 Button { camera.capture() } label: {
                     Circle()
                         .fill(.white)
-                        .frame(width: 72, height: 72)
+                        .frame(width: 70, height: 70)
                         .overlay(Circle().stroke(.purple, lineWidth: 4).padding(-6))
                 }
-                Spacer()
+                .padding(.bottom, 12)
             }
             .foregroundStyle(.white)
         }
         .onAppear { camera.start() }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 20) {
+            Text("LUMIO").font(.headline).tracking(6)
+            Spacer()
+            Button { showCoach.toggle() } label: {
+                Image(systemName: showCoach ? "lightbulb.fill" : "lightbulb").font(.title2)
+            }
+            Button { showGrid.toggle() } label: {
+                Image(systemName: showGrid ? "grid" : "square").font(.title2)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private var preview: some View {
+        CameraPreview(session: camera.session)
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .overlay { if showGrid { ThirdsGrid() } }
+            .overlay {
+                if camera.levelVisible {
+                    Rectangle()
+                        .fill(isLevel ? Color.purple : Color.white.opacity(0.7))
+                        .frame(width: 140, height: 2)
+                        .rotationEffect(.degrees(-camera.roll))
+                }
+            }
+            .overlay(alignment: .top) {
+                if showCoach && !camera.advice.isEmpty { bubble(camera.advice) }
+            }
+            .overlay(alignment: .bottom) {
+                if !camera.message.isEmpty { bubble(camera.message) }
+            }
+    }
+
+    private var lensBar: some View {
+        HStack(spacing: 12) {
+            ForEach(Lens.allCases) { lens in
+                Button(lens.rawValue) { camera.select(lens) }
+                    .font(.subheadline.bold())
+                    .foregroundStyle(camera.lens == lens ? Color.purple : Color.white)
+                    .frame(width: 56, height: 32)
+                    .background(Color.white.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    private var controlBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 16) {
+                ForEach(Control.allCases) { control in
+                    Button(control.rawValue) {
+                        selected = selected == control ? nil : control
+                    }
+                    .foregroundStyle(selected == control ? Color.purple : Color.white)
+                }
+                Button("AUTO") {
+                    camera.reset()
+                    selected = nil
+                }
+            }
+            .font(.subheadline)
+
+            if let control = selected {
+                HStack {
+                    Slider(value: Binding(
+                        get: { camera.values[control] ?? 0.5 },
+                        set: { camera.set(control, to: $0) }
+                    ))
+                    .tint(.purple)
+                    Text(camera.labels[control] ?? "Auto")
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 70, alignment: .trailing)
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private func bubble(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .padding(10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding()
     }
 }
 
