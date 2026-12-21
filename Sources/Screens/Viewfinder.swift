@@ -6,7 +6,10 @@ extension CameraScreen {
 
     var preview: some View {
         CameraPreview(session: camera.session,
-                      onTap: { camera.focus(at: $0) },
+                      onTap: { point, place in
+                          focusAnchor = place
+                          camera.focus(at: point)
+                      },
                       onPinch: { camera.pinch($0, began: $1) })
             .aspectRatio(camera.isVideo ? 9.0 / 16.0 : 3.0 / 4.0, contentMode: .fit)
             .overlay {
@@ -14,7 +17,10 @@ extension CameraScreen {
                     Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
                 }
             }
-            .overlay { if showGrid { ThirdsGrid() } }
+            // lente di fuoco: ingrandisce il punto toccato mentre regoli il fuoco
+            .scaleEffect(magnifying ? 4 : 1, anchor: focusAnchor)
+            .animation(.lumio, value: magnifying)
+            .overlay { if showGrid && !magnifying { ThirdsGrid() } }
             .overlay { LevelLine(level: camera.level) }
             .overlay(alignment: .top) { topMessages }
             .overlay(alignment: .topTrailing) { histogramView }
@@ -25,7 +31,7 @@ extension CameraScreen {
                 }
             }
             .overlay {
-                if showCoach && !camera.isVideo {
+                if showCoach && !camera.isVideo && !magnifying {
                     SubjectGuide(level: camera.level, subject: camera.subject)
                 }
             }
@@ -33,6 +39,8 @@ extension CameraScreen {
             .animation(.lumio, value: camera.isVideo)
             .onChange(of: camera.lastShot) { _, shot in review(shot) }
     }
+
+    var magnifying: Bool { magnify && openControl == .focus }
 
     func review(_ shot: UIImage?) {
         guard showCoach, let image = shot?.cgImage else { return }
@@ -108,13 +116,33 @@ extension CameraScreen {
     }
 
     @ViewBuilder var histogramView: some View {
-        if camera.histogramOn {
-            HStack(alignment: .bottom, spacing: 0) {
-                ForEach(Array(camera.histogram.enumerated()), id: \.offset) { _, v in
-                    Rectangle().fill(Color.gold).frame(width: 1.5, height: max(1, v * 44))
+        if camera.histogramOn, let data = camera.histogram {
+            VStack(alignment: .trailing, spacing: 3) {
+                Canvas { context, size in
+                    let channels: [([Int], Color)] = [(data.red, .red), (data.green, .green), (data.blue, .blue)]
+                    for (bins, colour) in channels {
+                        let heights = data.normalized(bins)
+                        var shape = Path()
+                        shape.move(to: CGPoint(x: 0, y: size.height))
+                        for (index, height) in heights.enumerated() {
+                            let x = size.width * CGFloat(index) / CGFloat(max(1, heights.count - 1))
+                            shape.addLine(to: CGPoint(x: x, y: size.height * (1 - CGFloat(height))))
+                        }
+                        shape.addLine(to: CGPoint(x: size.width, y: size.height))
+                        shape.closeSubpath()
+                        context.fill(shape, with: .color(colour.opacity(0.35)))
+                        context.stroke(shape, with: .color(colour.opacity(0.9)), lineWidth: 0.8)
+                    }
                 }
+                .frame(width: 112, height: 48)
+                HStack(spacing: 8) {
+                    Text("Ombre \(percent(data.underShare))")
+                        .foregroundStyle(data.underShare > 0.02 ? Color.amber : Color.muted)
+                    Text("Luci \(percent(data.overShare))")
+                        .foregroundStyle(data.overShare > 0.02 ? Color.amber : Color.muted)
+                }
+                .font(.system(size: 9).monospacedDigit())
             }
-            .frame(width: 96, height: 44, alignment: .bottomLeading)
             .padding(6)
             .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
             .padding(8)
@@ -122,9 +150,7 @@ extension CameraScreen {
         }
     }
 
-    var zoomSteps: [CGFloat] {
-        [0.5, 1, 2, camera.teleZoom, camera.teleZoom * 2]
-    }
+    func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
 
     var viewfinderControls: some View {
         VStack(spacing: 8) {
@@ -140,9 +166,10 @@ extension CameraScreen {
     }
 
     var lensBar: some View {
-        let active = zoomSteps.last { camera.zoom >= $0 - 0.02 } ?? 0.5
+        let steps = camera.zoomSteps
+        let active = steps.last { camera.zoom >= $0 - 0.02 } ?? steps.first ?? 1
         return HStack(spacing: 2) {
-            ForEach(zoomSteps, id: \.self) { step in
+            ForEach(steps, id: \.self) { step in
                 Button {
                     Haptics.tick()
                     camera.setZoom(step)

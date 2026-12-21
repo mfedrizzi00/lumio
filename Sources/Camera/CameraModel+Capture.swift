@@ -29,15 +29,18 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
     }
 
     private func shoot() {
-        let format = self.format
+        let format = self.effectiveFormat
         let flash = self.flash
         queue.async {
             guard self.session.isRunning else { return }
             let settings: AVCapturePhotoSettings
-            if format == .raw {
+            if format == .raw || format == .proraw {
                 let types = self.output.availableRawPhotoPixelFormatTypes
-                guard let raw = types.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
-                        ?? types.first else {
+                let found = types.first(where: {
+                    format == .proraw ? AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+                                      : AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
+                })
+                guard let raw = found else {
                     self.show("RAW non disponibile su questo obiettivo")
                     return
                 }
@@ -46,11 +49,13 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                     settings.maxPhotoDimensions = self.output.maxPhotoDimensions
                 } else {
                     // Il RAW Bayer non accetta zoom né elaborazione
-                    if let d = self.device, (try? d.lockForConfiguration()) != nil {
+                    if let d = self.device, d.videoZoomFactor != 1,
+                       (try? d.lockForConfiguration()) != nil {
                         d.videoZoomFactor = 1
                         d.unlockForConfiguration()
                         let base = self.currentLens.baseZoom(tele: self.tele)
                         DispatchQueue.main.async { self.zoom = base }
+                        self.show("RAW: zoom riportato all'obiettivo pieno")
                     }
                     settings.photoQualityPrioritization = .speed
                 }
@@ -61,6 +66,8 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                     settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
                 }
                 settings.maxPhotoDimensions = self.output.maxPhotoDimensions
+                // in manuale niente fusione di più fotogrammi: tempo e ISO restano i tuoi
+                if self.manual.manualExposure { settings.photoQualityPrioritization = .speed }
             }
             if flash && self.output.supportedFlashModes.contains(.on) {
                 settings.flashMode = .on
@@ -93,41 +100,16 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             self.lastShot = thumbnail
         }
         ShotStore.add(data: data, metadata: photo.metadata)
+        // i valori letti dal file: quelli usati davvero per questo scatto
+        let used = ShotInfo.text(photo.metadata)
         guard let file else {
             show("Memoria piena: foto non salvata")
             return
         }
         Task {
             let saved = await vault.save(file)
-            show(saved ? "Foto salvata" : "Non salvata in Foto: è al sicuro, riprovo più tardi")
+            let done = used.isEmpty ? "Foto salvata" : "Salvata · " + used
+            show(saved ? done : "Non salvata in Foto: è al sicuro, riprovo più tardi")
         }
-    }
-
-    // Scatto singolo usato da HDR e focus stacking
-    func grab() async -> Data? {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                guard self.session.isRunning else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                let settings = AVCapturePhotoSettings()
-                let shot = OneShot { data in continuation.resume(returning: data) }
-                self.oneShots = [shot]
-                self.orientPhoto()
-                self.output.capturePhoto(with: settings, delegate: shot)
-            }
-        }
-    }
-}
-
-final class OneShot: NSObject, AVCapturePhotoCaptureDelegate {
-    private let done: (Data?) -> Void
-    init(_ done: @escaping (Data?) -> Void) { self.done = done }
-
-    func photoOutput(_ output: AVCapturePhotoOutput,
-                     didFinishProcessingPhoto photo: AVCapturePhoto,
-                     error: Error?) {
-        done(error == nil ? photo.fileDataRepresentation() : nil)
     }
 }

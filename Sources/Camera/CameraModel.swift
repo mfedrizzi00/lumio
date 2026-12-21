@@ -40,14 +40,24 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var values: [Control: Double] = [:]     // cursori toccati dall'utente
     @Published var lastShot: UIImage?
     var lastData: Data?
-    @Published var ambient: CGImage?
     @Published var teleZoom: CGFloat = 4
     @Published var lens = Lens.wide
     @Published var zoom: CGFloat = 1
-    @Published var zebra = false
-    @Published var peaking = false
+    @Published var zebra = ZebraLevel.off
+    @Published var peaking = PeakingLevel.off
     @Published var histogramOn = false
-    @Published var histogram: [CGFloat] = []
+    @Published var histogram: Histogram?
+    // che cosa sa fare davvero l'obiettivo in uso
+    @Published var zoomSteps: [CGFloat] = [1]
+    @Published var formats: [PhotoFormat] = [.heif, .jpeg]
+    @Published var controls: [Control] = [.ev]
+    @Published var hasFlash = false
+    @Published var canStabilize = false
+    @Published var hasUHD = true
+    @Published var maxBracket = 0
+    @Published var macroAvailable = false
+    @Published var macroOn = false
+    @Published var bracketStep: Float = 1
     @Published var overlay: CGImage?
     @Published var apertures: [Float] = []
     @Published var aperture: Float?
@@ -62,9 +72,8 @@ final class CameraModel: NSObject, ObservableObject {
     var pendingTitle = ""
     var wasGood = false
     var countdownRun = 0
-    var oneShots: [OneShot] = []
+    var oneShots: [SeriesDelegate] = []
     var meter: Timer?
-    var meterTicks = 0
     var clock: Timer?
     var pinchStart: CGFloat = 1
     let zoomLock = NSLock()
@@ -83,6 +92,12 @@ final class CameraModel: NSObject, ObservableObject {
     var input: AVCaptureDeviceInput?
     var rotation: AVCaptureDevice.RotationCoordinator?
     var configured = false
+    var macro = false
+    var hasTele = false
+    var minZoom: CGFloat = 1
+    var maxBracketCount = 0
+    var retriedAfterError = false
+    var pressureObservation: NSKeyValueObservation?
     var manual = ManualSettings()
     var tele: CGFloat = 4
     var videoOn = false
@@ -125,8 +140,8 @@ final class CameraModel: NSObject, ObservableObject {
         coach.onOverlay = { [weak self] image, bins in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.overlay = self.zebra || self.peaking ? image : nil
-                self.histogram = bins
+                self.overlay = self.zebra != .off || self.peaking != .off ? image : nil
+                self.histogram = self.histogramOn ? bins : nil
             }
         }
         AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -188,8 +203,20 @@ final class CameraModel: NSObject, ObservableObject {
         }
     }
 
+    var effectiveFormat: PhotoFormat { format.resolved(in: formats) }
+
     func updateOverlays() {
         coach.setOverlays(zebra: zebra, peaking: peaking, histogram: histogramOn)
-        if !zebra && !peaking { overlay = nil }
+        if zebra == .off && peaking == .off { overlay = nil }
+        if !histogramOn { histogram = nil }
+    }
+
+    // volti e scena si analizzano solo se qualcuno usa il risultato
+    func setAnalysis(_ on: Bool) {
+        coach.setAnalysis(on)
+        if !on {
+            advice = nil
+            subject = nil
+        }
     }
 }

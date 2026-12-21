@@ -18,6 +18,8 @@ struct CameraScreen: View {
     @State var showWhy = false
     @State var lastReview: ShotReview?
     @State var showEditor = false
+    @State var focusAnchor = UnitPoint.center
+    @AppStorage("magnify") var magnify = true
     @Namespace var modeLine
 
     init(startGuided: Bool, onHome: @escaping () -> Void) {
@@ -34,6 +36,8 @@ struct CameraScreen: View {
                 topBar
                 preview
                     .overlay(alignment: .bottom) { viewfinderControls }
+                    // con la lente di fuoco il mirino ingrandito non deve coprire i tasti
+                    .zIndex(-1)
                 Spacer(minLength: 0)
                 valueStrip
                 shutterBar
@@ -51,6 +55,7 @@ struct CameraScreen: View {
         .foregroundStyle(.white)
         .onAppear {
             guideOn = startGuided
+            camera.setAnalysis(showCoach || startGuided)
             camera.start()
         }
         .onDisappear {
@@ -65,6 +70,7 @@ struct CameraScreen: View {
                 camera.start()
             }
         }
+        .onChange(of: showCoach || guideOn) { _, on in camera.setAnalysis(on) }
         // tasti volume e Camera Control
         .onCameraCaptureEvent { event in
             if event.phase == .ended { camera.capture() }
@@ -82,6 +88,8 @@ struct CameraScreen: View {
             Spacer()
             IconButton(symbol: camera.flash ? "bolt.fill" : "bolt.slash", label: "Flash",
                        on: camera.flash) { camera.flash.toggle() }
+                .disabled(!camera.hasFlash)
+                .opacity(camera.hasFlash ? 1 : 0.25)
             Spacer()
             Button {
                 Haptics.tap()
@@ -118,16 +126,17 @@ struct CameraScreen: View {
     }
 
     var formatLabel: String {
-        camera.isVideo ? (camera.uhd ? "4K" : "HD") + " · \(camera.fps)" : camera.format.rawValue
+        camera.isVideo ? (camera.uhd ? "4K" : "HD") + " · \(camera.fps)" : camera.effectiveFormat.rawValue
     }
 
     func nextFormat() {
         if camera.isVideo {
-            camera.uhd.toggle()
+            camera.uhd = camera.hasUHD ? !camera.uhd : false
             camera.updateVideo()
         } else {
-            let all = PhotoFormat.allCases
-            camera.format = all[(all.firstIndex(of: camera.format)! + 1) % all.count]
+            let all = camera.formats
+            let index = all.firstIndex(of: camera.effectiveFormat) ?? 0
+            if !all.isEmpty { camera.format = all[(index + 1) % all.count] }
         }
     }
 

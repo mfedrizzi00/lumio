@@ -14,6 +14,8 @@ extension CameraModel {
 
     func resetOnQueue() {
         manual = ManualSettings()
+        let wasMacro = macro
+        if wasMacro { leaveMacro() }
         guard let d = device else { return }
         if (try? d.lockForConfiguration()) != nil {
             d.videoZoomFactor = 1
@@ -26,6 +28,8 @@ extension CameraModel {
             self.zoom = base
             self.aperture = nil
         }
+        // uscendo dalla macro si torna al grandangolo
+        if wasMacro { zoomOnQueue(1) }
     }
 
     // Porta la fotocamera esattamente nello stato descritto da `manual`
@@ -35,7 +39,9 @@ extension CameraModel {
         let format = d.activeFormat
         if manual.manualExposure && d.isExposureModeSupported(.custom) {
             var time = AVCaptureDevice.currentExposureDuration
-            if let seconds = manual.shutter {
+            if var seconds = manual.shutter {
+                // nel video il tempo non può superare la durata di un fotogramma
+                if videoOn { seconds = min(seconds, 1.0 / Double(videoFPS)) }
                 time = CMTimeMakeWithSeconds(seconds, preferredTimescale: 1_000_000_000)
                 time = CMTimeMaximum(time, format.minExposureDuration)
                 time = CMTimeMinimum(time, format.maxExposureDuration)
@@ -76,9 +82,10 @@ extension CameraModel {
         return gains
     }
 
-    private func shutterRange(of d: AVCaptureDevice) -> (Double, Double) {
+    func shutterRange(of d: AVCaptureDevice) -> (Double, Double) {
         let low = CMTimeGetSeconds(d.activeFormat.minExposureDuration)
-        let high = min(CMTimeGetSeconds(d.activeFormat.maxExposureDuration), 1.0)
+        var high = min(CMTimeGetSeconds(d.activeFormat.maxExposureDuration), 1.0)
+        if videoOn { high = min(high, 1.0 / Double(videoFPS)) }
         return (low, high)
     }
 
@@ -144,14 +151,6 @@ extension CameraModel {
     }
 
     private func readValues() {
-        // sfondo sfocato dietro i comandi in vetro
-        meterTicks += 1
-        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        if meterTicks % 4 == 1 && !hot {
-            coach.requestFrame { [weak self] image in
-                DispatchQueue.main.async { if let image { self?.ambient = image } }
-            }
-        }
         queue.async {
             guard let d = self.device else { return }
             let time = CMTimeGetSeconds(d.exposureDuration)
@@ -206,7 +205,7 @@ extension CameraModel {
         guard fusionStatus.isEmpty else { return }
         zoomLock.lock()
         let busy = wantedZoom != nil
-        wantedZoom = max(0.5, min(z, teleZoom * 4))
+        wantedZoom = z
         zoomLock.unlock()
         if !busy { queue.async { self.applyZoom() } }
     }
@@ -217,6 +216,13 @@ extension CameraModel {
         wantedZoom = nil
         zoomLock.unlock()
         guard let z = wanted else { return }
+        // qualsiasi zoom scelto a mano chiude la modalità macro
+        if macro { leaveMacro() }
+        zoomOnQueue(z)
+    }
+
+    func zoomOnQueue(_ requested: CGFloat) {
+        let z = Exposure.clamp(requested, minZoom, (hasTele ? tele : 2) * 4)
         var lens = currentLens
         // durante la registrazione non si può cambiare obiettivo
         if !movie.isRecording {
@@ -283,5 +289,49 @@ extension CameraModel {
         case .aperture(let stop):
             setAperture(stop)
         }
+    }
+}
+
+extension CameraModel {
+    // Ultra-grandangolo ritagliato a 1×, con autofocus limitato alle distanze brevi
+    func setMacro(_ on: Bool) {
+        guard fusionStatus.isEmpty, !recording else { return }
+        queue.async {
+            if on {
+                self.enterMacro()
+            } else if self.macro {
+                self.leaveMacro()
+                self.zoomOnQueue(1)
+            }
+        }
+    }
+
+    func enterMacro() {
+        guard use(.ultra), let d = device, (try? d.lockForConfiguration()) != nil else {
+            show("Macro non disponibile")
+            return
+        }
+        macro = true
+        if d.isAutoFocusRangeRestrictionSupported { d.autoFocusRangeRestriction = .near }
+        if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+        let factor = min(2, d.activeFormat.videoMaxZoomFactor)
+        d.videoZoomFactor = factor
+        d.unlockForConfiguration()
+        manual.focus = nil
+        DispatchQueue.main.async {
+            self.macroOn = true
+            self.values[.focus] = nil
+            self.zoom = factor * 0.5
+        }
+    }
+
+    func leaveMacro() {
+        macro = false
+        if let d = device, d.isAutoFocusRangeRestrictionSupported,
+           (try? d.lockForConfiguration()) != nil {
+            d.autoFocusRangeRestriction = .none
+            d.unlockForConfiguration()
+        }
+        DispatchQueue.main.async { self.macroOn = false }
     }
 }

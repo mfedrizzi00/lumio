@@ -3,21 +3,31 @@ import SwiftUI
 // Strumenti che non servono a ogni scatto
 extension CameraScreen {
     var toolsSheet: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        ViewThatFits(in: .vertical) {
+            toolsContent
+            ScrollView(showsIndicators: false) { toolsContent }
+        }
+        .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: Radius.large).strokeBorder(Color.hairline))
+        .padding(.horizontal, 8)
+    }
+
+    private var toolsContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
             Capsule().fill(Color.hairline).frame(width: 36, height: 4)
                 .frame(maxWidth: .infinity)
 
             section("Aiuti nel mirino") {
                 Chip(title: "Griglia", on: showGrid) { showGrid.toggle() }
-                Chip(title: "Zebra", on: camera.zebra) {
-                    camera.zebra.toggle()
+                Chip(title: camera.zebra.title, on: camera.zebra != .off) {
+                    camera.zebra = camera.zebra.next
                     camera.updateOverlays()
                 }
-                Chip(title: "Peaking", on: camera.peaking) {
-                    camera.peaking.toggle()
+                Chip(title: camera.peaking.title, on: camera.peaking != .off) {
+                    camera.peaking = camera.peaking.next
                     camera.updateOverlays()
                 }
-                Chip(title: "Istogramma", on: camera.histogramOn) {
+                Chip(title: "Istogramma RGB", on: camera.histogramOn) {
                     camera.histogramOn.toggle()
                     camera.updateOverlays()
                 }
@@ -32,15 +42,44 @@ extension CameraScreen {
                             camera.updateVideo()
                         }
                     }
-                    Chip(title: "Stabilizzazione", on: camera.stabilized) {
-                        camera.stabilized.toggle()
-                        camera.updateVideo()
+                    if camera.canStabilize {
+                        Chip(title: "Stabilizzazione", on: camera.stabilized) {
+                            camera.stabilized.toggle()
+                            camera.updateVideo()
+                        }
                     }
                 }
             } else {
                 section("Più scatti in uno") {
                     Chip(title: "HDR") { startFusion(.hdr) }
-                    Chip(title: "Focus stacking") { startFusion(.focus) }
+                    if camera.controls.contains(.focus) {
+                        Chip(title: "Focus stacking") { startFusion(.focus) }
+                    }
+                    if camera.controls.contains(.iso) {
+                        Chip(title: "Notte su cavalletto") {
+                            withAnimation(.lumio) { showTools = false }
+                            camera.shootNight()
+                        }
+                    }
+                }
+                if camera.maxBracket >= 3 {
+                    section("Bracketing AEB") {
+                        ForEach([3, 5].filter { $0 <= camera.maxBracket }, id: \.self) { count in
+                            Chip(title: "\(count) scatti") {
+                                withAnimation(.lumio) { showTools = false }
+                                camera.shootBracket(count: count)
+                            }
+                        }
+                        Chip(title: "Passo ±\(Int(camera.bracketStep)) EV") {
+                            camera.bracketStep = camera.bracketStep == 1 ? 2 : 1
+                        }
+                    }
+                }
+            }
+
+            if camera.macroAvailable {
+                section("Da vicino") {
+                    Chip(title: "Macro", on: camera.macroOn) { camera.setMacro(!camera.macroOn) }
                 }
             }
 
@@ -73,9 +112,6 @@ extension CameraScreen {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.large))
-        .overlay(RoundedRectangle(cornerRadius: Radius.large).strokeBorder(Color.hairline))
-        .padding(.horizontal, 8)
     }
 
     // una riga di scelte che scorre se non ci stanno
@@ -101,10 +137,15 @@ extension CameraScreen {
         .onTapGesture {
             Haptics.tap()
             camera.apply(profile)
+            if let value = profile.grid { showGrid = value }
+            if let value = profile.coach { showCoach = value }
             withAnimation(.lumio) { showTools = false }
         }
         .onLongPressGesture {
-            profiles[index] = camera.currentProfile(name: profile.name)
+            var saved = camera.currentProfile(name: profile.name)
+            saved.grid = showGrid
+            saved.coach = showCoach
+            profiles[index] = saved
             Profile.save(profiles)
             Haptics.success()
         }

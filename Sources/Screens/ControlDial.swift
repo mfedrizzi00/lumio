@@ -4,7 +4,7 @@ import SwiftUI
 extension CameraScreen {
     var valueStrip: some View {
         HStack(spacing: 0) {
-            ForEach(Control.allCases) { control in
+            ForEach(camera.controls) { control in
                 Button {
                     Haptics.tap()
                     withAnimation(.lumio) { openControl = openControl == control ? nil : control }
@@ -54,6 +54,9 @@ extension CameraScreen {
                     .font(.system(size: 20, weight: .light).monospacedDigit())
                     .foregroundStyle(Color.gold)
                 Spacer()
+                if control == .focus {
+                    Chip(title: "Lente", on: magnify) { magnify.toggle() }
+                }
                 Chip(title: "Auto", on: camera.values[control] == nil) { camera.setAuto(control) }
             }
             Dial(value: camera.values[control] ?? camera.positions[control] ?? 0.5,

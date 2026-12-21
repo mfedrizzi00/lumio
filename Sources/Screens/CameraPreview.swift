@@ -3,7 +3,8 @@ import AVFoundation
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
-    let onTap: (CGPoint) -> Void
+    // punto per il sensore e posizione relativa nel mirino
+    let onTap: (CGPoint, UnitPoint) -> Void
     let onPinch: (CGFloat, Bool) -> Void
 
     final class PreviewView: UIView {
@@ -17,7 +18,11 @@ struct CameraPreview: UIViewRepresentable {
 
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let view = g.view as? PreviewView else { return }
-            parent.onTap(view.previewLayer.captureDevicePointConverted(fromLayerPoint: g.location(in: view)))
+            let touch = g.location(in: view)
+            let size = view.bounds.size
+            let place = UnitPoint(x: size.width > 0 ? touch.x / size.width : 0.5,
+                                  y: size.height > 0 ? touch.y / size.height : 0.5)
+            parent.onTap(view.previewLayer.captureDevicePointConverted(fromLayerPoint: touch), place)
         }
 
         @objc func pinch(_ g: UIPinchGestureRecognizer) {

@@ -8,7 +8,7 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | --- | --- |
 | `Sources/App` | avvio e navigazione |
 | `Sources/Core` | logica pura, senza iPhone: è quella coperta dai test |
-| `Sources/Camera` | sessione, comandi, scatto, video, profili, fusione, livella |
+| `Sources/Camera` | sessione, comandi, scatto, video, profili, scatti multipli, livella |
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
 | `Sources/Studio` | editor |
@@ -55,3 +55,39 @@ ghiera in `Dial.swift`.
 - [ ] Coach a destra dello scatto
 - [ ] Studio: salva copia, ritaglio, ruota, preset, doppio tocco per azzerare un valore
 - [ ] Galleria: apri, elimina, confronta
+
+## Fase 3 – fotocamera Pro (ramo `fase-3`)
+
+Stato: la logica pura è coperta dai test. La parte fotocamera **non è ancora stata compilata
+né provata** su iPhone.
+
+- Obiettivi, zoom, formati e comandi: si vedono solo quelli che l'obiettivo dichiara
+- RAW (Bayer) e ProRAW separati; dopo lo scatto compaiono ISO, tempo e ƒ letti dal file
+- Istogramma RGB con percentuale di ombre chiuse e luci bruciate
+- Zebra 100% / 95% / 70% (in blu le ombre chiuse), peaking su tre livelli
+- Lente di fuoco: ingrandisce 4× il punto toccato mentre è aperta la ghiera MF
+- AEB da 3 o 5 scatti, passo 1 o 2 EV
+- Macro con l'ultra-grandangolo (ritaglio 2×, autofocus sulle distanze brevi)
+- Notte su cavalletto: 8 pose fino a 1/2 s, allineate e mediate
+- Profili C1–C3 con tutte le impostazioni
+
+### Limiti
+
+- La modalità Notte di Apple non è disponibile alle app: "Notte su cavalletto" è un'elaborazione di LUMIO
+- Il bracketing non usa il flash, e il numero massimo di scatti lo decide il telefono
+- Il RAW Bayer si scatta senza zoom digitale
+- Istogramma, zebra e peaking sono calcolati sull'anteprima, non sul file finale
+- In video il tempo di scatto non può superare la durata di un fotogramma
+
+### Da provare sul telefono
+
+- [ ] 0.5 / 1 / 2 / 4 / 8 e zoom con le dita
+- [ ] ISO, tempo, EV, WB e MF: il valore dopo lo scatto corrisponde a quello scelto
+- [ ] Formato in alto: HEIF, JPEG, RAW, ProRAW, poi il file in Foto
+- [ ] Istogramma, zebra e peaking (toccando il tasto cambia il livello)
+- [ ] MF con "Lente": ingrandisce il punto toccato
+- [ ] AEB 3 e 5 scatti; HDR
+- [ ] Macro; uscita toccando un altro obiettivo
+- [ ] Notte su cavalletto al buio, telefono appoggiato
+- [ ] Salva un profilo (tieni premuto), cambia tutto, richiamalo
+- [ ] Video 4K e HD ai vari fps; chiamata in arrivo mentre la fotocamera è aperta

@@ -14,7 +14,7 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
         }
     }
 
-    private func switchMode(_ on: Bool, audio: Bool) {
+    func switchMode(_ on: Bool, audio: Bool) {
         videoOn = on
         session.beginConfiguration()
         if on {

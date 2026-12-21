@@ -37,15 +37,7 @@ enum ShotStore {
     static func image(_ shot: Shot) -> UIImage? { UIImage(contentsOfFile: file(shot).path) }
 
     static func add(data: Data, metadata: [String: Any]) {
-        let exif = metadata["{Exif}"] as? [String: Any] ?? [:]
-        var parts: [String] = []
-        if let iso = (exif["ISOSpeedRatings"] as? [NSNumber])?.first { parts.append("ISO \(iso.intValue)") }
-        if let time = (exif["ExposureTime"] as? NSNumber)?.doubleValue, time > 0 {
-            parts.append(time < 0.5 ? "1/\(Int((1 / time).rounded())) s" : String(format: "%.1f s", time))
-        }
-        if let f = (exif["FNumber"] as? NSNumber)?.doubleValue { parts.append(String(format: "ƒ/%.1f", f)) }
-        if let mm = (exif["FocalLenIn35mmFilm"] as? NSNumber)?.intValue { parts.append("\(mm) mm") }
-        let info = parts.joined(separator: " · ")
+        let info = ShotInfo.text(metadata)
 
         queue.async {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
