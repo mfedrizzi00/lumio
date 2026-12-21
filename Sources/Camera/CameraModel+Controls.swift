@@ -100,6 +100,7 @@ extension CameraModel {
     // x va da 0 a 1 (posizione del cursore)
     func set(_ control: Control, to x: Double) {
         guard fusionStatus.isEmpty else { return }
+        beforeCoach = nil
         values[control] = x
         if control == .ev {
             // l'EV funziona solo con esposizione automatica
@@ -137,6 +138,7 @@ extension CameraModel {
     // Rimette in automatico un solo comando. ISO e tempo tornano insieme
     func setAuto(_ control: Control) {
         guard fusionStatus.isEmpty else { return }
+        beforeCoach = nil
         values[control] = nil
         if control == .aperture { aperture = nil }
         if control == .iso || control == .shutter {
@@ -315,6 +317,7 @@ extension CameraModel {
 
     func setAperture(_ value: Float) {
         guard fusionStatus.isEmpty else { return }
+        beforeCoach = nil
         queue.async {
             self.manual.aperture = value
             self.manual.iso = nil

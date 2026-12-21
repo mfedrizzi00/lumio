@@ -89,7 +89,12 @@ final class GuideModel: ObservableObject {
                 }
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
-            guard !Task.isCancelled, let best else { return }
+            guard !Task.isCancelled else { return }
+            guard let best else {
+                phase = .idle
+                note = "Non ho raccolto nessuna vista: riprova"
+                return
+            }
             target = best.heading
             phase = .aiming
             say(Self.difference(best.heading, camera.level.heading) > 0 ? "Gira a sinistra" : "Gira a destra")
@@ -111,7 +116,13 @@ final class GuideModel: ObservableObject {
 
     private func think(_ camera: CameraModel) async {
         phase = .thinking
-        guard let image = await camera.frame(), !Task.isCancelled else { return }
+        let frame = await camera.frame()
+        guard !Task.isCancelled else { return }
+        guard let image = frame else {
+            phase = .idle
+            note = "Non ricevo immagini dalla fotocamera: riprova"
+            return
+        }
         var result = await askAI(image)
         if result == nil { result = basicPlan(camera) }
         guard !Task.isCancelled else { return }
@@ -124,8 +135,8 @@ final class GuideModel: ObservableObject {
     private func askAI(_ image: CGImage) async -> ShotPlan? {
         #if canImport(FoundationModels) && compiler(>=6.4)
         if #available(iOS 27.0, *) {
-            guard SystemLanguageModel.default.isAvailable else {
-                note = "Apple Intelligence non disponibile: uso i consigli di base"
+            if let problem = AppleAI.problem {
+                note = "IA non attiva (\(problem)): consigli di base"
                 return nil
             }
             do {
@@ -143,7 +154,7 @@ final class GuideModel: ObservableObject {
             }
         }
         #endif
-        note = "AI non disponibile in questa versione: consigli di base"
+        note = "IA non attiva (\(AppleAI.problem ?? "non disponibile")): consigli di base"
         return nil
     }
 

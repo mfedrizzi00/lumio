@@ -4,6 +4,7 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
     func setVideoMode(_ on: Bool) {
         guard !recording, fusionStatus.isEmpty, countdown == 0, on != isVideo else { return }
         isVideo = on
+        beforeCoach = nil
         if on {
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 if !granted { self.show("Senza microfono il video è muto") }

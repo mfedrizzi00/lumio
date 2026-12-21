@@ -187,7 +187,7 @@ struct GalleryView: View {
             Text(shot.info.isEmpty ? "Nessun dato di scatto" : shot.info)
                 .font(.footnote.monospacedDigit())
             Text(shot.date.formatted(date: .abbreviated, time: .shortened)).eyebrow()
-            if let score = shot.score { Text("Voto \(score)/10").foregroundStyle(Color.gold) }
+            if let score = shot.score { Text("Estetica automatica \(score)/10").foregroundStyle(Color.gold) }
             Button("Togli dalla galleria", role: .destructive) {
                 ShotStore.delete(shot)
                 shots = ShotStore.load()

@@ -17,6 +17,7 @@ extension CameraModel {
 
     func apply(_ profile: Profile) {
         guard !recording, fusionStatus.isEmpty else { return }
+        beforeCoach = nil
         format = PhotoFormat(rawValue: profile.format) ?? .heif
         // nei profili salvati prima "RAW" voleva dire ProRAW quando c'era
         if profile.zebra == nil && format == .raw { format = .proraw }

@@ -59,6 +59,7 @@ extension CameraModel {
         manual.focus = nil
         DispatchQueue.main.async {
             self.lens = newLens
+            self.beforeCoach = nil
             self.values[.focus] = nil
         }
         applyFormat()

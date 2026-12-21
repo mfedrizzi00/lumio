@@ -13,6 +13,9 @@ struct CoachPanel: View {
     @State private var collapsed = false
     @State private var pending: [CoachChange] = []
 
+    // la regia resta visibile se è in corso, anche dopo aver usato una ghiera
+    private var showingDirection: Bool { directing || guide.phase != .idle }
+
     private var level: CoachLevel { CoachLevel(rawValue: levelName) ?? .beginner }
 
     var body: some View {
@@ -20,7 +23,7 @@ struct CoachPanel: View {
             header
             if !collapsed {
                 if let exercise { exerciseCard(exercise) }
-                if directing {
+                if showingDirection {
                     GuidePanel(guide: guide, camera: camera)
                 } else {
                     advice
@@ -30,6 +33,8 @@ struct CoachPanel: View {
         .padding(12)
         .frame(maxWidth: .infinity)
         .glass(cornerRadius: Radius.medium)
+        // i valori proposti valgono per l'obiettivo su cui sono stati calcolati
+        .onChange(of: camera.lens) { _, _ in pending = [] }
     }
 
     private var header: some View {
@@ -46,8 +51,8 @@ struct CoachPanel: View {
             } label: {
                 Text(level.rawValue).font(.system(size: 12)).foregroundStyle(Color.gold)
             }
-            IconButton(symbol: "wand.and.rays", label: "Regia: dove mettersi", on: directing) {
-                directing.toggle()
+            IconButton(symbol: "wand.and.rays", label: "Regia: dove mettersi", on: showingDirection) {
+                directing = !showingDirection
                 if !directing { guide.stop() }
                 collapsed = false
             }
@@ -65,6 +70,11 @@ struct CoachPanel: View {
         if !pending.isEmpty {
             confirmation
         } else {
+            if let problem = AppleAI.problem {
+                Text("IA Apple non attiva (\(problem)): uso Vision e regole locali")
+                    .font(.caption2).foregroundStyle(Color.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if level == .expert { measures }
             if shown.isEmpty {
                 Text("Non vedo problemi evidenti. Controlla tu soggetto ed espressione.")

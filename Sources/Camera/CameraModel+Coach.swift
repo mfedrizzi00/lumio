@@ -56,33 +56,23 @@ extension CameraModel {
         }
     }
 
-    // Applica i valori proposti e ricorda quelli di prima
+    // Applica i valori proposti. "Annulla" torna a prima del primo "Applica"
     func applyCoach(_ changes: [CoachChange]) {
         guard !changes.isEmpty, !recording, fusionStatus.isEmpty else { return }
+        let alreadyApplied = beforeCoach != nil
         queue.async {
             let previous = self.manual
-            var point: CGPoint?
-            for change in changes {
-                switch change {
-                case .ev(let value):
-                    self.manual.iso = nil
-                    self.manual.shutter = nil
-                    self.manual.ev = value
-                case .exposure(let seconds, let iso):
-                    self.manual.shutter = seconds
-                    self.manual.iso = iso
-                case .kelvin(let value): self.manual.kelvin = value
-                case .aperture(let value): self.manual.aperture = value
-                case .focus(let x, let y):
-                    self.manual.focus = nil
-                    // da verticale alle coordinate del sensore
-                    point = CGPoint(x: y, y: 1 - x)
-                }
-            }
+            self.manual = previous.applying(changes)
             self.applyManual()
+            if let point = CoachApply.sensorFocusPoint(changes) {
+                // solo il fuoco: l'esposizione non si sposta su quel punto
+                self.setFocusPoint(CGPoint(x: point.x, y: point.y))
+                self.coachMovedFocus = true
+            }
             self.publishDialValues()
-            if let point { self.focus(at: point) }
-            DispatchQueue.main.async { self.beforeCoach = previous }
+            if !alreadyApplied {
+                DispatchQueue.main.async { self.beforeCoach = previous }
+            }
         }
     }
 
@@ -91,9 +81,23 @@ extension CameraModel {
         beforeCoach = nil
         queue.async {
             self.manual = previous
+            if self.coachMovedFocus {
+                self.setFocusPoint(CGPoint(x: 0.5, y: 0.5))
+                self.coachMovedFocus = false
+            }
             self.applyManual()
             self.publishDialValues()
         }
+    }
+
+    // sulla coda della fotocamera
+    private func setFocusPoint(_ point: CGPoint) {
+        guard let d = device, d.isFocusPointOfInterestSupported,
+              d.isFocusModeSupported(.continuousAutoFocus),
+              (try? d.lockForConfiguration()) != nil else { return }
+        d.focusPointOfInterest = point
+        d.focusMode = .continuousAutoFocus
+        d.unlockForConfiguration()
     }
 
     // Mette ghiere e valori mostrati in accordo con le impostazioni attive (sulla coda)

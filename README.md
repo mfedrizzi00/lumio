@@ -94,7 +94,7 @@ né provata** su iPhone.
 
 ## Fase 4 – Video Pro e Cornice (ramo `fase-4`)
 
-Logica coperta dai test e compilazione verificata; **da provare su iPhone**.
+**Verificata su iPhone** (21 dicembre 2026). La lista qui sotto resta come promemoria per le prossime versioni.
 
 **Cornice (Studio → Cornice):** bianca, nera o crema; spessore e bordo inferiore; didascalia;
 dati letti dall'EXIF del file (quelli mancanti non vengono offerti); carattere, dimensione,
@@ -136,7 +136,11 @@ Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto de
 ### Cosa è reale e cosa no
 
 - I valori proposti (ISO, tempo, EV, WB, apertura) nascono da regole fisse sulle misure: **non** da un modello di IA
-- L'IA di Apple sul telefono serve solo a regia e commento, se Apple Intelligence è disponibile
+- L'IA di Apple sul telefono serve solo a regia e commento. Per guardare le immagini servono iOS 27,
+  Apple Intelligence attiva, un modello con la capacità `vision` e il supporto dell'italiano:
+  se manca qualcosa il coach lo scrive e usa Vision e le regole locali
+- Dopo lo scatto, "Estetica automatica" è un punteggio di gradimento di Apple: i problemi
+  misurati sono elencati a parte
 - Fuoco e bianco sono stime sull'anteprima: nei casi dubbi il coach lo dice
 - Le soglie sono un punto di partenza da tarare con le prove
 - Il coach lavora solo in modalità Foto

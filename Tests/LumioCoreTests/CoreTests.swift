@@ -377,3 +377,43 @@ final class CoachEngineTests: XCTestCase {
         XCTAssertEqual(Exposure.position(aperture: middle, min: 1.5, max: 4), 0.5, accuracy: 0.01)
     }
 }
+
+final class CoachApplyTests: XCTestCase {
+    private let original = ManualSettings(ev: 0.3, iso: nil, shutter: nil, kelvin: 4800, focus: 0.4, aperture: nil)
+
+    func testApplyChangesOnlyWhatWasProposed() {
+        let new = original.applying([.exposure(seconds: 0.002, iso: 500)])
+        XCTAssertEqual(new.shutter, 0.002)
+        XCTAssertEqual(new.iso, 500)
+        XCTAssertEqual(new.kelvin, 4800)
+        XCTAssertEqual(new.focus, 0.4)
+        // l'originale resta quello di prima: è ciò che "Annulla" ripristina
+        XCTAssertNil(original.shutter)
+    }
+
+    func testEVReturnsToAutomaticExposure() {
+        let manual = ManualSettings(iso: 800, shutter: 0.01)
+        let new = manual.applying([.ev(-0.7)])
+        XCTAssertNil(new.iso)
+        XCTAssertNil(new.shutter)
+        XCTAssertEqual(new.ev, -0.7)
+    }
+
+    func testFocusSuggestionLeavesManualFocus() {
+        XCTAssertNil(original.applying([.focus(x: 0.2, y: 0.7)]).focus)
+        let point = CoachApply.sensorFocusPoint([.kelvin(5000), .focus(x: 0.2, y: 0.7)])
+        XCTAssertEqual(point?.x ?? 0, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(point?.y ?? 0, 0.8, accuracy: 1e-9)
+        XCTAssertNil(CoachApply.sensorFocusPoint([.ev(1)]))
+    }
+
+    func testApertureIsDroppedWhenExposureIsManual() {
+        func finding(_ change: CoachChange) -> Finding {
+            Finding(id: "x", area: .motion, title: "", simple: "", why: "", values: "",
+                    certainty: .probable, change: change)
+        }
+        let changes = CoachEngine.combined([finding(.aperture(1.5)), finding(.ev(1)),
+                                            finding(.exposure(seconds: 0.002, iso: 400))])
+        XCTAssertEqual(changes, [.exposure(seconds: 0.002, iso: 400)])
+    }
+}

@@ -66,6 +66,7 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var coachContext = ShotContext()
     @Published var beforeCoach: ManualSettings?
     var lastFindingIDs: Set<String> = []
+    var coachMovedFocus = false   // solo sulla coda della fotocamera
     @Published var overlay: CGImage?
     @Published var apertures: [Float] = []
     @Published var aperture: Float?

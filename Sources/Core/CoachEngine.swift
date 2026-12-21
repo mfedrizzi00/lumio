@@ -214,12 +214,12 @@ enum CoachEngine {
                 found.append(Finding(id: "aperture-wide", area: .composition,
                     title: "Sfoca lo sfondo", simple: "La persona si stacca meglio dallo sfondo.",
                     why: "Un'apertura ampia (numero ƒ piccolo) riduce la zona a fuoco.",
-                    values: String(format: "ƒ/%.1f", Double(wide)), certainty: .sure, change: .aperture(wide)))
+                    values: String(format: "ƒ/%.1f", Double(wide)), certainty: .probable, change: .aperture(wide)))
             } else if c.scene == "Paesaggio" && c.aperture != narrow && c.stats.mean > 0.3 {
                 found.append(Finding(id: "aperture-narrow", area: .composition,
                     title: "Più nitidezza ovunque", simple: "Nei paesaggi conviene avere tutto a fuoco.",
                     why: "Chiudendo il diaframma aumenta la profondità di campo.",
-                    values: String(format: "ƒ/%.1f", Double(narrow)), certainty: .sure, change: .aperture(narrow)))
+                    values: String(format: "ƒ/%.1f", Double(narrow)), certainty: .probable, change: .aperture(narrow)))
             }
         }
         return found
@@ -266,7 +266,13 @@ enum CoachEngine {
     static func combined(_ findings: [Finding]) -> [CoachChange] {
         let changes = findings.filter { $0.certainty != .unsure }.compactMap { $0.change }
         let manual = changes.contains { if case .exposure = $0 { return true } else { return false } }
-        return changes.filter { if case .ev = $0 { return !manual } else { return true } }
+        // con tempo e ISO fissati, anche cambiare apertura sfalserebbe la luminosità
+        return changes.filter {
+            switch $0 {
+            case .ev, .aperture: return !manual
+            default: return true
+            }
+        }
     }
 
     private static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
