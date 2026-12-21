@@ -6,6 +6,9 @@ workflows:
     environment:
       xcode: latest
     scripts:
+      - name: Test
+        script: swift test
+        ignore_failure: true
       - name: Installa XcodeGen
         script: brew install xcodegen
       - name: Genera il progetto

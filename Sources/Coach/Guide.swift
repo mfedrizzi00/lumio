@@ -78,7 +78,7 @@ final class GuideModel: ObservableObject {
             var seen: [Double] = []
             var best: (score: Float, heading: Double)?
             while !Task.isCancelled && !finishScan && seen.count < 12 {
-                let heading = camera.heading
+                let heading = camera.level.heading
                 if seen.allSatisfy({ abs(Self.difference($0, heading)) > 25 }),
                    let image = await camera.frame() {
                     seen.append(heading)
@@ -92,8 +92,8 @@ final class GuideModel: ObservableObject {
             guard !Task.isCancelled, let best else { return }
             target = best.heading
             phase = .aiming
-            say(Self.difference(best.heading, camera.heading) > 0 ? "Gira a sinistra" : "Gira a destra")
-            while !Task.isCancelled && abs(Self.difference(target, camera.heading)) > 9 {
+            say(Self.difference(best.heading, camera.level.heading) > 0 ? "Gira a sinistra" : "Gira a destra")
+            while !Task.isCancelled && abs(Self.difference(target, camera.level.heading)) > 9 {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
             guard !Task.isCancelled else { return }
@@ -115,7 +115,7 @@ final class GuideModel: ObservableObject {
         var result = await askAI(image)
         if result == nil { result = basicPlan(camera) }
         guard !Task.isCancelled else { return }
-        target = camera.heading
+        target = camera.level.heading
         plan = result
         phase = .ready
         if let result { say(result.position + ". " + result.framing) }
@@ -181,8 +181,8 @@ final class GuideModel: ObservableObject {
             for _ in 0..<150 where steady < 8 {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard !Task.isCancelled else { return }
-                let tilt = abs(camera.roll - (camera.roll / 90).rounded() * 90)
-                let aimed = abs(Self.difference(target, camera.heading)) < 12
+                let tilt = abs(Advice.tilt(camera.level.roll))
+                let aimed = abs(Self.difference(target, camera.level.heading)) < 12
                 steady = tilt < 2 && aimed ? steady + 1 : 0
             }
             if steady >= 8 {
@@ -217,10 +217,7 @@ struct GuidePanel: View {
                 Text("Gira lentamente su te stesso · \(guide.views) viste")
                 button("Basta così") { guide.endScan() }
             case .aiming:
-                let turn = GuideModel.difference(guide.target, camera.heading)
-                Image(systemName: turn > 0 ? "arrow.turn.up.left" : "arrow.turn.up.right")
-                    .font(.largeTitle)
-                Text("Gira a \(turn > 0 ? "sinistra" : "destra") di \(Int(abs(turn)))°")
+                TurnArrow(level: camera.level, target: guide.target)
                 button("Annulla") { guide.stop() }
             case .thinking:
                 ProgressView()
@@ -263,5 +260,22 @@ struct GuidePanel: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .foregroundStyle(.black)
             .background(Color.gold, in: Capsule())
+    }
+}
+
+// Freccia che segue il telefono mentre ti giri
+struct TurnArrow: View {
+    @ObservedObject var level: MotionModel
+    let target: Double
+
+    var body: some View {
+        // `roll` cambia anche quando cambia la direzione: basta a ridisegnare
+        let _ = level.roll
+        let turn = GuideModel.difference(target, level.heading)
+        VStack(spacing: 8) {
+            Image(systemName: turn > 0 ? "arrow.turn.up.left" : "arrow.turn.up.right")
+                .font(.largeTitle)
+            Text("Gira a \(turn > 0 ? "sinistra" : "destra") di \(Int(abs(turn)))°")
+        }
     }
 }

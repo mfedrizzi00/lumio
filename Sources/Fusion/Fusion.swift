@@ -1,5 +1,4 @@
 import CoreImage
-import Photos
 import Vision
 
 // Unisce più scatti: HDR (esposizioni diverse) o focus stacking (fuochi diversi)
@@ -124,21 +123,5 @@ enum Fusion {
             }
         }
         return result
-    }
-
-    // Salva il risultato e conserva gli originali
-    static func save(result: Data, originals: [Data]) async -> Bool {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else { return false }
-        do {
-            try await PHPhotoLibrary.shared().performChanges {
-                for data in originals + [result] {
-                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-                }
-            }
-            return true
-        } catch {
-            return false
-        }
     }
 }

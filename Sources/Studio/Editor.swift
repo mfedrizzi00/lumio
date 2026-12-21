@@ -61,7 +61,10 @@ struct EditorView: View {
     let onClose: () -> Void
     @State private var tab = Tab.light
 
-    init(onClose: @escaping () -> Void) {
+    private let initial: Data?
+
+    init(data: Data? = nil, onClose: @escaping () -> Void) {
+        self.initial = data
         self.onClose = onClose
     }
     @State private var item: PhotosPickerItem?
@@ -120,6 +123,10 @@ struct EditorView: View {
         .tint(Color.gold)
         .preferredColorScheme(.dark)
         .onChange(of: item) { _, newItem in load(newItem) }
+        .task {
+            // apre subito l'ultima foto scattata
+            if full == nil, let initial { await open(initial) }
+        }
         .task(id: adjust) { await render() }
     }
 
@@ -199,8 +206,16 @@ struct EditorView: View {
         guard let newItem else { return }
         message = "Carico la foto..."
         Task {
-            guard let data = try? await newItem.loadTransferable(type: Data.self),
-                  let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
+            guard let data = try? await newItem.loadTransferable(type: Data.self) else {
+                message = "Non riesco ad aprire questa foto"
+                return
+            }
+            await open(data)
+        }
+    }
+
+    private func open(_ data: Data) async {
+            guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
                 message = "Non riesco ad aprire questa foto"
                 return
             }
@@ -212,7 +227,6 @@ struct EditorView: View {
             adjust = Adjust()
             message = ""
             await render()
-        }
     }
 
     private func render() async {

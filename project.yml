@@ -8,8 +8,7 @@ targets:
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - path: .
-        includes: ["*.swift"]
+      - path: Sources
       - path: Assets.xcassets
         optional: true
     info:
@@ -20,6 +19,9 @@ targets:
         NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
         NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
         UILaunchScreen: {}
+        # le foto non ancora salvate si vedono anche nell'app File
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:

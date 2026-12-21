@@ -9,6 +9,8 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
+      - name: Test
+        run: swift test
       - name: Installa XcodeGen
         run: brew install xcodegen
       - name: Genera il progetto

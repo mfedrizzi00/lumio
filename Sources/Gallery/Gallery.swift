@@ -2,13 +2,6 @@ import SwiftUI
 import Vision
 import ImageIO
 
-struct Shot: Codable, Identifiable, Equatable {
-    var id: String
-    var date: Date
-    var info: String
-    var score: Int?
-}
-
 // Copie ridotte degli scatti con i dati tecnici. Gli originali restano in Foto.
 enum ShotStore {
     private static let queue = DispatchQueue(label: "lumio.shots")
@@ -20,16 +13,23 @@ enum ShotStore {
         return url
     }
 
-    private static var index: URL { folder.appendingPathComponent("index.json") }
+    private static var index: GalleryIndex { GalleryIndex(folder: folder) }
 
-    static func load() -> [Shot] {
-        guard let data = try? Data(contentsOf: index),
-              let shots = try? JSONDecoder().decode([Shot].self, from: data) else { return [] }
-        return shots
-    }
+    static func load() -> [Shot] { index.load() }
 
-    private static func write(_ shots: [Shot]) {
-        try? JSONEncoder().encode(shots).write(to: index, options: .atomic)
+    private static func write(_ shots: [Shot]) { index.save(shots) }
+
+    private static let cache = NSCache<NSString, UIImage>()
+
+    // Miniatura per la griglia, decodificata fuori dall'interfaccia
+    static func thumbnail(_ shot: Shot) async -> UIImage? {
+        if let ready = cache.object(forKey: shot.id as NSString) { return ready }
+        let url = file(shot)
+        let image = await Task.detached { () -> UIImage? in
+            UIImage(contentsOfFile: url.path)?.preparingThumbnail(of: CGSize(width: 400, height: 400))
+        }.value
+        if let image { cache.setObject(image, forKey: shot.id as NSString) }
+        return image
     }
 
     static func file(_ shot: Shot) -> URL { folder.appendingPathComponent(shot.id + ".jpg") }
@@ -56,8 +56,9 @@ enum ShotStore {
                   ] as CFDictionary),
                   let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.85) else { return }
             let shot = Shot(id: UUID().uuidString, date: Date(), info: info, score: nil)
+            let previous = load()
             try? jpeg.write(to: file(shot))
-            write([shot] + load())
+            write([shot] + previous)
             Task {
                 guard let result = try? await CalculateImageAestheticsScoresRequest().perform(on: small) else { return }
                 let score = Int(((Double(result.overallScore) + 1) / 2 * 9 + 1).rounded())
@@ -129,14 +130,7 @@ struct GalleryView: View {
     }
 
     private func cell(_ shot: Shot) -> some View {
-        Color.card
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let image = ShotStore.image(shot) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                }
-            }
-            .clipped()
+        ShotCell(shot: shot)
             .contentShape(Rectangle())
             .overlay {
                 if picked.contains(shot) { Rectangle().stroke(Color.gold, lineWidth: 4) }
@@ -210,5 +204,22 @@ struct PairView: View {
             }
             .onEnded { _ in startOffset = offset })
         .preferredColorScheme(.dark)
+    }
+}
+
+struct ShotCell: View {
+    let shot: Shot
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.card
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+            }
+            .clipped()
+            .task(id: shot.id) { image = await ShotStore.thumbnail(shot) }
     }
 }

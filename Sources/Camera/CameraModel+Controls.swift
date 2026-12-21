@@ -1,0 +1,266 @@
+import AVFoundation
+import UIKit
+
+extension CameraModel {
+    func select(_ newLens: Lens) {
+        queue.async { self.use(newLens) }
+    }
+
+    // AUTO: azzera tutti i comandi manuali
+    func reset() {
+        guard fusionStatus.isEmpty else { return }
+        queue.async { self.resetOnQueue() }
+    }
+
+    func resetOnQueue() {
+        manual = ManualSettings()
+        guard let d = device else { return }
+        if (try? d.lockForConfiguration()) != nil {
+            d.videoZoomFactor = 1
+            d.unlockForConfiguration()
+        }
+        applyManual()
+        let base = currentLens.baseZoom(tele: tele)
+        DispatchQueue.main.async {
+            self.values = [:]
+            self.zoom = base
+            self.aperture = nil
+        }
+    }
+
+    // Porta la fotocamera esattamente nello stato descritto da `manual`
+    func applyManual() {
+        guard let d = device, (try? d.lockForConfiguration()) != nil else { return }
+        defer { d.unlockForConfiguration() }
+        let format = d.activeFormat
+        if manual.manualExposure && d.isExposureModeSupported(.custom) {
+            var time = AVCaptureDevice.currentExposureDuration
+            if let seconds = manual.shutter {
+                time = CMTimeMakeWithSeconds(seconds, preferredTimescale: 1_000_000_000)
+                time = CMTimeMaximum(time, format.minExposureDuration)
+                time = CMTimeMinimum(time, format.maxExposureDuration)
+            }
+            var iso = AVCaptureDevice.currentISO
+            if let chosen = manual.iso { iso = Exposure.clamp(chosen, format.minISO, format.maxISO) }
+            d.setExposureModeCustom(duration: time, iso: iso, completionHandler: nil)
+        } else if d.isExposureModeSupported(.continuousAutoExposure) {
+            d.exposureMode = .continuousAutoExposure
+            applyAperture(to: d)
+        }
+        d.setExposureTargetBias(Exposure.clamp(manual.ev, d.minExposureTargetBias, d.maxExposureTargetBias),
+                                completionHandler: nil)
+        if let position = manual.focus, d.isLockingFocusWithCustomLensPositionSupported {
+            d.setFocusModeLocked(lensPosition: position, completionHandler: nil)
+        } else if d.isFocusModeSupported(.continuousAutoFocus) {
+            d.focusMode = .continuousAutoFocus
+        }
+        if let kelvin = manual.kelvin, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+            d.setWhiteBalanceModeLocked(with: gains(kelvin: kelvin, on: d), completionHandler: nil)
+        } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+            d.whiteBalanceMode = .continuousAutoWhiteBalance
+        }
+    }
+
+    private func gains(kelvin: Float, on d: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
+        let wanted = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: kelvin, tint: 0)
+        return limited(d.deviceWhiteBalanceGains(for: wanted), on: d)
+    }
+
+    private func limited(_ source: AVCaptureDevice.WhiteBalanceGains,
+                         on d: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
+        var gains = source
+        let top = d.maxWhiteBalanceGain
+        gains.redGain = Exposure.clamp(gains.redGain, 1, top)
+        gains.greenGain = Exposure.clamp(gains.greenGain, 1, top)
+        gains.blueGain = Exposure.clamp(gains.blueGain, 1, top)
+        return gains
+    }
+
+    private func shutterRange(of d: AVCaptureDevice) -> (Double, Double) {
+        let low = CMTimeGetSeconds(d.activeFormat.minExposureDuration)
+        let high = min(CMTimeGetSeconds(d.activeFormat.maxExposureDuration), 1.0)
+        return (low, high)
+    }
+
+    // x va da 0 a 1 (posizione del cursore)
+    func set(_ control: Control, to x: Double) {
+        guard fusionStatus.isEmpty else { return }
+        values[control] = x
+        if control == .ev {
+            // l'EV funziona solo con esposizione automatica
+            values[.iso] = nil
+            values[.shutter] = nil
+        }
+        queue.async {
+            guard let d = self.device else { return }
+            switch control {
+            case .ev:
+                self.manual.iso = nil
+                self.manual.shutter = nil
+                self.manual.ev = Exposure.ev(at: x)
+            case .iso:
+                self.manual.iso = Exposure.iso(at: x, min: d.activeFormat.minISO, max: d.activeFormat.maxISO)
+                if self.manual.shutter == nil { self.manual.shutter = CMTimeGetSeconds(d.exposureDuration) }
+            case .shutter:
+                let (low, high) = self.shutterRange(of: d)
+                self.manual.shutter = Exposure.seconds(at: x, min: low, max: high)
+                if self.manual.iso == nil { self.manual.iso = d.iso }
+            case .focus:
+                self.manual.focus = Float(x)
+            case .wb:
+                self.manual.kelvin = Exposure.kelvin(at: x)
+            }
+            self.applyManual()
+        }
+    }
+
+    // Valori attuali mostrati sotto il mirino
+    func startMeter() {
+        meter?.invalidate()
+        meter = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            self?.readValues()
+        }
+    }
+
+    private func readValues() {
+        // sfondo sfocato dietro i comandi in vetro
+        meterTicks += 1
+        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        if meterTicks % 4 == 1 && !hot {
+            coach.requestFrame { [weak self] image in
+                DispatchQueue.main.async { if let image { self?.ambient = image } }
+            }
+        }
+        queue.async {
+            guard let d = self.device else { return }
+            let time = CMTimeGetSeconds(d.exposureDuration)
+            let kelvin = d.temperatureAndTintValues(for: self.limited(d.deviceWhiteBalanceGains, on: d)).temperature
+            let (low, high) = self.shutterRange(of: d)
+            var text: [Control: String] = [:]
+            text[.iso] = "\(Int(d.iso))"
+            text[.shutter] = Exposure.shutterLabel(time)
+            text[.ev] = String(format: "%+.1f", d.exposureTargetBias)
+            text[.wb] = "\(Int(kelvin))K"
+            text[.focus] = d.focusMode == .locked ? String(format: "%.2f", d.lensPosition) : "AF"
+            var place: [Control: Double] = [:]
+            place[.iso] = Exposure.position(iso: d.iso, min: d.activeFormat.minISO, max: d.activeFormat.maxISO)
+            place[.shutter] = Exposure.position(seconds: time, min: low, max: high)
+            place[.ev] = Exposure.position(ev: d.exposureTargetBias)
+            place[.wb] = Exposure.position(kelvin: kelvin)
+            place[.focus] = Double(d.lensPosition)
+            DispatchQueue.main.async {
+                if self.readout != text { self.readout = text }
+                if self.positions != place { self.positions = place }
+            }
+        }
+    }
+
+    // Tocco per mettere a fuoco ed esporre (coordinate del sensore)
+    func focus(at point: CGPoint) {
+        queue.async {
+            guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
+            defer { d.unlockForConfiguration() }
+            if d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.continuousAutoFocus) {
+                self.manual.focus = nil
+                d.focusPointOfInterest = point
+                d.focusMode = .continuousAutoFocus
+                DispatchQueue.main.async { self.values[.focus] = nil }
+            }
+            if d.isExposurePointOfInterestSupported && d.exposureMode != .custom {
+                d.exposurePointOfInterest = point
+                d.exposureMode = .continuousAutoExposure
+            }
+        }
+    }
+
+    // MARK: zoom
+
+    func pinch(_ scale: CGFloat, began: Bool) {
+        if began { pinchStart = zoom }
+        setZoom(pinchStart * scale)
+    }
+
+    // z è lo zoom mostrato (0,5 - 1 - 2 - 4 - 8): sceglie da solo l'obiettivo
+    func setZoom(_ z: CGFloat) {
+        guard fusionStatus.isEmpty else { return }
+        zoomLock.lock()
+        let busy = wantedZoom != nil
+        wantedZoom = max(0.5, min(z, teleZoom * 4))
+        zoomLock.unlock()
+        if !busy { queue.async { self.applyZoom() } }
+    }
+
+    private func applyZoom() {
+        zoomLock.lock()
+        let wanted = wantedZoom
+        wantedZoom = nil
+        zoomLock.unlock()
+        guard let z = wanted else { return }
+        var lens = currentLens
+        // durante la registrazione non si può cambiare obiettivo
+        if !movie.isRecording {
+            let best = Lens.best(for: z, tele: tele)
+            if best != lens && AVCaptureDevice.default(best.type, for: .video, position: .back) != nil {
+                use(best)
+                lens = best
+            }
+        }
+        guard let d = device, (try? d.lockForConfiguration()) != nil else { return }
+        let base = lens.baseZoom(tele: tele)
+        let factor = max(1, min(z / base, min(d.activeFormat.videoMaxZoomFactor, 16)))
+        d.videoZoomFactor = factor
+        d.unlockForConfiguration()
+        DispatchQueue.main.async { self.zoom = factor * base }
+    }
+
+    // MARK: apertura variabile (esiste solo compilando con Xcode 27)
+
+    func apertureStops(of device: AVCaptureDevice) -> [Float] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            let format = device.activeFormat
+            guard format.minLensAperture < format.maxLensAperture else { return [] }
+            return format.recommendedLensApertureStops.map { Float(truncating: $0 as NSNumber) }
+        }
+        #endif
+        return []
+    }
+
+    // Da chiamare con il dispositivo già bloccato
+    private func applyAperture(to d: AVCaptureDevice) {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *), let value = manual.aperture,
+           d.activeFormat.supportsExposureModeCustom(lensAperture: value,
+               duration: AVCaptureDevice.autoExposureDuration, iso: AVCaptureDevice.autoISO) {
+            d.setExposureModeCustom(lensAperture: value, duration: AVCaptureDevice.autoExposureDuration,
+                                    iso: AVCaptureDevice.autoISO, completionHandler: nil)
+        }
+        #endif
+    }
+
+    func setAperture(_ value: Float) {
+        guard fusionStatus.isEmpty else { return }
+        queue.async {
+            self.manual.aperture = value
+            self.manual.iso = nil
+            self.manual.shutter = nil
+            self.applyManual()
+            DispatchQueue.main.async {
+                self.aperture = value
+                self.values[.iso] = nil
+                self.values[.shutter] = nil
+            }
+        }
+    }
+
+    // Applica un consiglio solo quando l'utente lo chiede
+    func apply(_ action: Advice.Action) {
+        switch action {
+        case .ev(let step):
+            let current = values[.ev].map { Double(Exposure.ev(at: $0)) } ?? 0
+            set(.ev, to: Exposure.position(ev: Float(current + step)))
+        case .aperture(let stop):
+            setAperture(stop)
+        }
+    }
+}

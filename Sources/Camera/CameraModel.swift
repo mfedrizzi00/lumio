@@ -1,0 +1,195 @@
+import AVFoundation
+import Combine
+import UIKit
+
+extension Lens {
+    var type: AVCaptureDevice.DeviceType {
+        switch self {
+        case .ultra: return .builtInUltraWideCamera
+        case .wide: return .builtInWideAngleCamera
+        case .tele: return .builtInTelephotoCamera
+        }
+    }
+}
+
+// Stato e ciclo di vita. Il resto è diviso nelle estensioni CameraModel+...
+final class CameraModel: NSObject, ObservableObject {
+    let session = AVCaptureSession()
+    let coach = Coach()
+    let level = MotionModel()
+    let vault = PhotoVault.shared
+
+    @Published var message = ""
+    @Published var warning = ""   // resta visibile finché il problema dura
+    @Published var advice: Advice?
+    @Published var scene = ""
+    @Published var subject: CGPoint?
+    @Published var flash = false {
+        didSet { UserDefaults.standard.set(flash, forKey: "flash") }
+    }
+    @Published var format = PhotoFormat.heif {
+        didSet { UserDefaults.standard.set(format.rawValue, forKey: "format") }
+    }
+    @Published var timer = 0 {
+        didSet { UserDefaults.standard.set(timer, forKey: "timer") }
+    }
+    @Published var countdown = 0
+    @Published var fusionStatus = ""
+    @Published var readout: [Control: String] = [:]
+    @Published var positions: [Control: Double] = [:]  // dove si trova ora ogni cursore
+    @Published var values: [Control: Double] = [:]     // cursori toccati dall'utente
+    @Published var lastShot: UIImage?
+    var lastData: Data?
+    @Published var ambient: CGImage?
+    @Published var teleZoom: CGFloat = 4
+    @Published var lens = Lens.wide
+    @Published var zoom: CGFloat = 1
+    @Published var zebra = false
+    @Published var peaking = false
+    @Published var histogramOn = false
+    @Published var histogram: [CGFloat] = []
+    @Published var overlay: CGImage?
+    @Published var apertures: [Float] = []
+    @Published var aperture: Float?
+    @Published var isVideo = false
+    @Published var recording = false
+    @Published var seconds = 0
+    @Published var uhd = true
+    @Published var fps = 30
+    @Published var rates: [Int] = []
+    @Published var stabilized = true
+
+    var pendingTitle = ""
+    var wasGood = false
+    var countdownRun = 0
+    var oneShots: [OneShot] = []
+    var meter: Timer?
+    var meterTicks = 0
+    var clock: Timer?
+    var pinchStart: CGFloat = 1
+    let zoomLock = NSLock()
+    var wantedZoom: CGFloat?
+    var observers: [NSObjectProtocol] = []
+
+    let movie = AVCaptureMovieFileOutput()
+    let output = AVCapturePhotoOutput()
+    let frames = AVCaptureVideoDataOutput()
+    let queue = DispatchQueue(label: "lumio.camera")
+    let frameQueue = DispatchQueue(label: "lumio.coach")
+
+    // usate solo sulla coda della fotocamera
+    var audioInput: AVCaptureDeviceInput?
+    var device: AVCaptureDevice?
+    var input: AVCaptureDeviceInput?
+    var rotation: AVCaptureDevice.RotationCoordinator?
+    var configured = false
+    var manual = ManualSettings()
+    var tele: CGFloat = 4
+    var videoOn = false
+    var videoUHD = true
+    var videoFPS = 30
+    var videoStab = true
+
+    override init() {
+        super.init()
+        let saved = UserDefaults.standard
+        format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
+        timer = saved.integer(forKey: "timer")
+        flash = saved.bool(forKey: "flash")
+        observeSession()
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    func start() {
+        level.start()
+        startMeter()
+        coach.onResult = { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.scene != result.scene { self.scene = result.scene }
+                if self.subject != result.subject { self.subject = result.subject }
+                let next = Advice.next(for: result, roll: self.level.roll,
+                                       levelVisible: self.level.levelVisible,
+                                       apertures: self.apertures, aperture: self.aperture)
+                // un consiglio compare solo se resta valido per due letture di fila
+                if (next == nil || next?.title == self.pendingTitle) && self.advice != next {
+                    self.advice = next
+                }
+                self.pendingTitle = next?.title ?? ""
+                self.feedback(for: result.subject)
+            }
+        }
+        coach.onOverlay = { [weak self] image, bins in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.overlay = self.zebra || self.peaking ? image : nil
+                self.histogram = bins
+            }
+        }
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            guard granted else {
+                self.show("Consenti la fotocamera in Impostazioni")
+                return
+            }
+            self.queue.async {
+                if !self.configured { self.configure() }
+                if self.configured && !self.session.isRunning { self.session.startRunning() }
+            }
+        }
+        retryPending()
+    }
+
+    func pause() {
+        UserDefaults.standard.set(Double(zoom), forKey: "zoom")
+        meter?.invalidate()
+        level.stop()
+        countdownRun += 1
+        countdown = 0
+        coach.cancelRequests()
+        queue.async {
+            if self.movie.isRecording { self.movie.stopRecording() }
+            if self.session.isRunning { self.session.stopRunning() }
+        }
+    }
+
+    func retryPending() {
+        Task {
+            let recovered = await vault.retryPending()
+            if recovered > 0 { show("Recuperati \(recovered) scatti in Foto") }
+        }
+    }
+
+    func show(_ text: String) {
+        DispatchQueue.main.async {
+            self.message = text
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                if self.message == text { self.message = "" }
+            }
+        }
+    }
+
+    // Vibrazione leggera quando il soggetto arriva su un punto dei terzi
+    @MainActor func feedback(for subject: CGPoint?) {
+        var good = false
+        if let p = subject, abs(level.roll) < 2 {
+            let thirds: [CGFloat] = [1.0 / 3, 2.0 / 3]
+            good = thirds.contains { abs($0 - p.x) < 0.05 } && thirds.contains { abs($0 - p.y) < 0.07 }
+        }
+        if good && !wasGood && !isVideo { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        wasGood = good
+    }
+
+    func frame() async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            coach.requestFrame { continuation.resume(returning: $0) }
+        }
+    }
+
+    func updateOverlays() {
+        coach.setOverlays(zebra: zebra, peaking: peaking, histogram: histogramOn)
+        if !zebra && !peaking { overlay = nil }
+    }
+}
