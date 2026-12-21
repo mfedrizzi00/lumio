@@ -154,3 +154,22 @@ Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto de
 - [ ] Scatto dal coach: scheda con voto e problemi
 - [ ] Ghiera ƒ: valori intermedi, anche con ISO e tempo manuali; il file riporta la ƒ scelta
 - [ ] Fotocamera normale: niente tasto coach; Video e cornici come prima
+
+### Fase 5 – risultati delle verifiche (21 dicembre 2026)
+
+**Superato**
+- `swift test` su Linux (Swift 6.4.3), commit d0d77d4: **39 test, 0 errori** (logica del Coach, applica/annulla, lezioni, cornice, video).
+- Controllo di sintassi di tutti i file Swift (tree-sitter): nessun errore.
+- `ignore_failure` rimosso da `codemagic.yaml`: se i test falliscono, la build si ferma.
+
+**Problemi riscontrati**
+- La compilazione iOS su GitHub Actions (runner `xcode-27`) resta in coda senza partire: **la compilazione iOS completa non è stata eseguita da me**. Non è un errore del codice, ma non è nemmeno una prova che compili.
+- Simboli di Foundation Models non confermati da un compilatore: `capabilities.contains(.vision)`, `supportsLocale`, `.unavailable(.motivo)`. Se Xcode li rifiuta, correggere solo `Sources/Coach/AppleAI.swift`; fallback Vision e regole locali non sono toccati.
+
+**Da verificare sull'iPhone (Codemagic, ramo `fase-5`)**
+- Compilazione completa con Xcode.
+- Pannello Coach: applica suggerimenti, conferma, annulla.
+- Guida fotografica (Regia) e lezioni.
+- Scheda dopo lo scatto: stima estetica separata dai problemi misurati.
+- Apertura variabile continua (dial ƒ).
+- Disponibilità reale di Foundation Models (serve iOS 27, Apple Intelligence attiva, italiano).
