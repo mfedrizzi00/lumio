@@ -24,7 +24,8 @@ enum Control: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate,
+                         AVCaptureFileOutputRecordingDelegate {
     let session = AVCaptureSession()
     let coach = Coach()
     @Published var message = ""
@@ -46,6 +47,22 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var apertures: [Float] = []
     @Published var aperture: Float?
     private var pinchStart: CGFloat = 1
+
+    @Published var isVideo = false
+    @Published var recording = false
+    @Published var seconds = 0
+    @Published var uhd = true
+    @Published var fps = 30
+    @Published var rates: [Int] = []
+    @Published var stabilized = true
+    private let movie = AVCaptureMovieFileOutput()
+    private var audioInput: AVCaptureDeviceInput?
+    private var clock: Timer?
+    // copie usate solo sulla coda della fotocamera
+    private var videoOn = false
+    private var videoUHD = true
+    private var videoFPS = 30
+    private var videoStab = true
 
     private let output = AVCapturePhotoOutput()
     private let frames = AVCaptureVideoDataOutput()
@@ -122,25 +139,168 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         input = newInput
         device = newDevice
 
-        if let largest = newDevice.activeFormat.supportedMaxPhotoDimensions.max(by: {
-            Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
-        }) {
-            output.maxPhotoDimensions = largest
+        rotation = AVCaptureDevice.RotationCoordinator(device: newDevice, previewLayer: nil)
+        applyFormat()
+        DispatchQueue.main.async { self.lens = newLens }
+        return true
+    }
+
+    private func applyFormat() {
+        guard let d = device else { return }
+        var available: [Int] = []
+        if videoOn {
+            let wanted: Int32 = videoUHD ? 3840 : 1920
+            let sized = d.formats.filter {
+                let size = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
+                return size.width == wanted && size.height == wanted * 9 / 16
+            }
+            let eightBit = sized.filter {
+                let type = CMFormatDescriptionGetMediaSubType($0.formatDescription)
+                return type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                    || type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            }
+            let formats = eightBit.isEmpty ? sized : eightBit
+            func supports(_ f: AVCaptureDevice.Format, _ rate: Int) -> Bool {
+                f.videoSupportedFrameRateRanges.contains {
+                    $0.minFrameRate <= Double(rate) && Double(rate) <= $0.maxFrameRate
+                }
+            }
+            available = [24, 25, 30, 60, 120].filter { rate in formats.contains { supports($0, rate) } }
+            if !available.contains(videoFPS) { videoFPS = available.contains(30) ? 30 : (available.first ?? 30) }
+            if let format = formats.first(where: { supports($0, videoFPS) }),
+               (try? d.lockForConfiguration()) != nil {
+                d.activeFormat = format
+                let frame = CMTime(value: 1, timescale: CMTimeScale(videoFPS))
+                d.activeVideoMinFrameDuration = frame
+                d.activeVideoMaxFrameDuration = frame
+                d.unlockForConfiguration()
+            } else {
+                show("Formato video non disponibile")
+            }
+            if let connection = movie.connection(with: .video), connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = videoStab ? .auto : .off
+            }
+        } else {
+            session.sessionPreset = .photo
+            if let largest = d.activeFormat.supportedMaxPhotoDimensions.max(by: {
+                Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+            }) {
+                output.maxPhotoDimensions = largest
+            }
+            output.isAppleProRAWEnabled = output.isAppleProRAWSupported
         }
-        output.isAppleProRAWEnabled = output.isAppleProRAWSupported
         if let connection = frames.connection(with: .video),
            connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
         }
-        rotation = AVCaptureDevice.RotationCoordinator(device: newDevice, previewLayer: nil)
         resetOnQueue()
-        let stops = apertureStops(of: newDevice)
+        let stops = apertureStops(of: d)
+        let rate = videoFPS
         DispatchQueue.main.async {
-            self.lens = newLens
             self.zoom = 1
             self.apertures = stops
+            self.rates = available
+            self.fps = rate
         }
-        return true
+    }
+
+    func setVideoMode(_ on: Bool) {
+        guard !recording, on != isVideo else { return }
+        isVideo = on
+        if on {
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                if !granted { self.show("Senza microfono il video è muto") }
+                self.queue.async { self.switchMode(true, audio: granted) }
+            }
+        } else {
+            queue.async { self.switchMode(false, audio: false) }
+        }
+    }
+
+    private func switchMode(_ on: Bool, audio: Bool) {
+        videoOn = on
+        session.beginConfiguration()
+        if on {
+            if session.canAddOutput(movie) { session.addOutput(movie) }
+            if audio, let mic = AVCaptureDevice.default(for: .audio),
+               let micInput = try? AVCaptureDeviceInput(device: mic),
+               session.canAddInput(micInput) {
+                session.addInput(micInput)
+                audioInput = micInput
+            }
+        } else {
+            session.removeOutput(movie)
+            if let micInput = audioInput { session.removeInput(micInput) }
+            audioInput = nil
+        }
+        session.commitConfiguration()
+        applyFormat()
+    }
+
+    func updateVideo() {
+        let (u, f, stab) = (uhd, fps, stabilized)
+        queue.async {
+            self.videoUHD = u
+            self.videoFPS = f
+            self.videoStab = stab
+            self.applyFormat()
+        }
+    }
+
+    private func toggleRecording() {
+        queue.async {
+            if self.movie.isRecording {
+                self.movie.stopRecording()
+                return
+            }
+            guard self.session.isRunning, let connection = self.movie.connection(with: .video) else {
+                self.show("Video non disponibile")
+                return
+            }
+            if let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
+               connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString + ".mov")
+            self.movie.startRecording(to: url, recordingDelegate: self)
+        }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL,
+                    from connections: [AVCaptureConnection]) {
+        DispatchQueue.main.async {
+            self.recording = true
+            self.seconds = 0
+            self.clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                self?.seconds += 1
+            }
+        }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
+                    from connections: [AVCaptureConnection], error: Error?) {
+        DispatchQueue.main.async {
+            self.recording = false
+            self.clock?.invalidate()
+        }
+        let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
+        guard error == nil || finished == true else {
+            show("Registrazione non riuscita")
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                self.show("Consenti l'accesso a Foto in Impostazioni")
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: outputFileURL, options: nil)
+            }) { ok, _ in
+                if ok { try? FileManager.default.removeItem(at: outputFileURL) }
+                self.show(ok ? "Video salvato" : "Salvataggio non riuscito")
+            }
+        }
     }
 
     func select(_ newLens: Lens) {
@@ -221,6 +381,10 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     func capture() {
+        if isVideo {
+            toggleRecording()
+            return
+        }
         guard countdown == 0 else { return }
         if timer == 0 { shoot() } else { tick(timer) }
     }
@@ -339,7 +503,13 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             d.setExposureModeCustom(lensAperture: value, duration: AVCaptureDevice.autoExposureDuration,
                                     iso: AVCaptureDevice.autoISO, completionHandler: nil)
             d.unlockForConfiguration()
-            DispatchQueue.main.async { self.aperture = value }
+            DispatchQueue.main.async {
+                self.aperture = value
+                for control in [Control.iso, .shutter] {
+                    self.values[control] = nil
+                    self.labels[control] = nil
+                }
+            }
         }
         #endif
     }

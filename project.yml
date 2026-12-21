@@ -14,6 +14,7 @@ targets:
       properties:
         CFBundleDisplayName: LUMIO
         NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
+        NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
         NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

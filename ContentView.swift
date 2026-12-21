@@ -21,13 +21,7 @@ struct ContentView: View {
                 lensBar
                 controlBar
                 Spacer(minLength: 0)
-                Button { camera.capture() } label: {
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 70, height: 70)
-                        .overlay(Circle().stroke(.purple, lineWidth: 4).padding(-6))
-                }
-                .padding(.bottom, 12)
+                shutterBar
             }
             .foregroundStyle(.white)
         }
@@ -48,8 +42,53 @@ struct ContentView: View {
         .padding(.horizontal)
     }
 
-    private var toolBar: some View {
-        HStack(spacing: 18) {
+    private var shutterBar: some View {
+        ZStack {
+            HStack {
+                Button("FOTO") { camera.setVideoMode(false) }
+                    .foregroundStyle(camera.isVideo ? Color.white : Color.purple)
+                Spacer()
+                Button("VIDEO") { camera.setVideoMode(true) }
+                    .foregroundStyle(camera.isVideo ? Color.purple : Color.white)
+            }
+            .font(.subheadline.bold())
+            .padding(.horizontal, 40)
+            .disabled(camera.recording)
+
+            Button { camera.capture() } label: {
+                RoundedRectangle(cornerRadius: camera.recording ? 8 : 35)
+                    .fill(camera.isVideo ? Color.red : Color.white)
+                    .frame(width: camera.recording ? 36 : 70, height: camera.recording ? 36 : 70)
+                    .frame(width: 70, height: 70)
+                    .overlay(Circle().stroke(.purple, lineWidth: 4).padding(-6))
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private var formatButtons: some View {
+        if camera.isVideo {
+            Button(camera.uhd ? "4K" : "HD") {
+                camera.uhd.toggle()
+                camera.updateVideo()
+            }
+            Button("\(camera.fps) fps") {
+                guard !camera.rates.isEmpty else { return }
+                let i = camera.rates.firstIndex(of: camera.fps) ?? 0
+                camera.fps = camera.rates[(i + 1) % camera.rates.count]
+                camera.updateVideo()
+            }
+            Button("Stab") {
+                camera.stabilized.toggle()
+                camera.updateVideo()
+            }
+            .foregroundStyle(camera.stabilized ? Color.purple : Color.white)
+        } else {
+            photoButtons
+        }
+    }
+
+    @ViewBuilder private var photoButtons: some View {
             Button(camera.format.rawValue) {
                 let all = PhotoFormat.allCases
                 camera.format = all[(all.firstIndex(of: camera.format)! + 1) % all.count]
@@ -59,6 +98,12 @@ struct ContentView: View {
             } label: {
                 Label(camera.timer == 0 ? "No" : "\(camera.timer)s", systemImage: "timer")
             }
+    }
+
+    private var toolBar: some View {
+        HStack(spacing: 18) {
+            Group { formatButtons }
+                .disabled(camera.recording)
             toggle("Zebra", camera.zebra) { camera.zebra.toggle() }
             toggle("Peaking", camera.peaking) { camera.peaking.toggle() }
             toggle("Isto", camera.histogramOn) { camera.histogramOn.toggle() }
@@ -78,7 +123,15 @@ struct ContentView: View {
         CameraPreview(session: camera.session,
                       onTap: { camera.focus(at: $0) },
                       onPinch: { camera.pinch($0, began: $1) })
-            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .aspectRatio(camera.isVideo ? 9.0 / 16.0 : 3.0 / 4.0, contentMode: .fit)
+            .overlay(alignment: .topLeading) {
+                if camera.recording {
+                    Text(String(format: "● %02d:%02d", camera.seconds / 60, camera.seconds % 60))
+                        .font(.subheadline.monospacedDigit().bold())
+                        .foregroundStyle(.red)
+                        .padding(8)
+                }
+            }
             .overlay {
                 if let image = camera.overlay {
                     Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
@@ -129,6 +182,7 @@ struct ContentView: View {
         HStack(spacing: 12) {
             ForEach(Lens.allCases) { lens in
                 Button(lens.rawValue) { camera.select(lens) }
+                    .disabled(camera.recording)
                     .font(.subheadline.bold())
                     .foregroundStyle(camera.lens == lens ? Color.purple : Color.white)
                     .frame(width: 56, height: 32)
