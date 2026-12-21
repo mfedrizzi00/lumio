@@ -57,7 +57,7 @@ struct CameraScreen: View {
         .foregroundStyle(.white)
         .onAppear {
             guideOn = startGuided
-            camera.setAnalysis(showCoach || startGuided || camera.directorOn)
+            camera.setAnalysis(startGuided || camera.directorOn)
             camera.setCoachDetail(startGuided)
             camera.start()
         }
@@ -73,7 +73,7 @@ struct CameraScreen: View {
                 camera.start()
             }
         }
-        .onChange(of: showCoach || guideOn || camera.directorOn) { _, on in camera.setAnalysis(on) }
+        .onChange(of: guideOn || camera.directorOn) { _, on in camera.setAnalysis(on) }
         .onChange(of: guideOn) { _, on in camera.setCoachDetail(on) }
         .sheet(isPresented: $showLessons) {
             LessonsView { exercise = $0 }

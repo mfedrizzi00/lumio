@@ -31,7 +31,6 @@ extension CameraScreen {
                     camera.histogramOn.toggle()
                     camera.updateOverlays()
                 }
-                Chip(title: "Consigli", on: showCoach) { showCoach.toggle() }
             }
 
             if camera.isVideo {

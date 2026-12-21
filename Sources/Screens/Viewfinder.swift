@@ -34,7 +34,7 @@ extension CameraScreen {
                 }
             }
             .overlay {
-                if (showCoach || guideOn) && !camera.isVideo && !magnifying && !camera.directorOn {
+                if guideOn && !camera.isVideo && !magnifying && !camera.directorOn {
                     SubjectGuide(level: camera.level, subject: camera.subject)
                 }
             }
@@ -51,7 +51,7 @@ extension CameraScreen {
     var magnifying: Bool { magnify && openControl == .focus }
 
     func review(_ shot: UIImage?) {
-        guard showCoach || guideOn, let shot, let image = shot.cgImage else { return }
+        guard guideOn, let shot, let image = shot.cgImage else { return }
         let orientation = shot.imageOrientation
         let data = camera.lastData
         let detailed = guideOn
@@ -136,8 +136,7 @@ extension CameraScreen {
                     .font(.subheadline).padding(12).glass()
             }
             if let item = lastReview { reviewCard(item) }
-            if showCoach, !guideOn, lastReview == nil, let advice = camera.advice { adviceCard(advice) }
-            if !camera.message.isEmpty {
+                        if !camera.message.isEmpty {
                 Text(camera.message).font(.subheadline).padding(10).glass()
             }
         }
@@ -215,11 +214,7 @@ extension CameraScreen {
                 if !camera.isVideo {
                     DirectorBar(director: camera.director, on: camera.directorOn,
                                 lensTitle: camera.lens.title(tele: Double(camera.teleZoom)),
-                                coachOn: guideOn,
-                                toggleCoach: {
-                                    if guideOn { guide.stop() }
-                                    withAnimation(.lumio) { guideOn.toggle() }
-                                }) {
+) {
                         camera.directorOn.toggle()
                     }
                 }

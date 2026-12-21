@@ -102,8 +102,7 @@ extension CameraModel {
             self.fusionStatus = "Riduco il rumore..."
             let shots = frames
             let result = await Task.detached { Fusion.average(shots) }.value
-            // si conservano il risultato e la prima posa come riferimento
-            await self.finish(result: result, originals: [shots[0]])
+            await self.finish(result: result, originals: shots)
         }
     }
 
@@ -258,17 +257,18 @@ extension CameraModel {
         return saved
     }
 
+    // Se l'unione riesce si salva solo il risultato; gli originali servono solo se fallisce
     @MainActor private func finish(result: Data?, originals: [Data]) async {
-        if let result { ShotStore.add(data: result, metadata: metadata(of: originals[0])) }
-        let all = originals + (result.map { [$0] } ?? [])
-        let saved = await store(all)
-        fusionStatus = ""
-        if result == nil {
-            show("Unione non riuscita: ho salvato gli originali")
-        } else if saved == all.count {
-            show("Risultato e originali salvati in Foto")
+        if let result {
+            ShotStore.add(data: result, metadata: metadata(of: originals[0]))
+            let saved = await store([result])
+            fusionStatus = ""
+            show(saved == 1 ? "Foto unita salvata in Foto" : "La foto è al sicuro, riprovo il salvataggio")
         } else {
-            show("Non tutto è in Foto: gli scatti sono al sicuro, riprovo")
+            let saved = await store(originals)
+            fusionStatus = ""
+            show(saved == originals.count ? "Unione non riuscita: ho salvato gli originali"
+                                          : "Non tutto è in Foto: gli scatti sono al sicuro, riprovo")
         }
     }
 }
