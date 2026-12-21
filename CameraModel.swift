@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import CoreMotion
 import Photos
+import UIKit
 
 enum Lens: String, CaseIterable, Identifiable {
     case ultra = "0,5×", wide = "1×", tele = "Tele"
@@ -33,6 +34,10 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var scene = ""
     @Published var roll = 0.0
     @Published var heading = 0.0
+    @Published var flash = false
+    @Published var readout: [Control: String] = [:]
+    @Published var lastShot: UIImage?
+    private var meter: Timer?
     @Published var levelVisible = false
     @Published var lens = Lens.wide
     @Published var values: [Control: Double] = [:]
@@ -78,6 +83,7 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
 
     func start() {
         startLevel()
+        startMeter()
         coach.onResult = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -434,6 +440,9 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 }
                 settings.maxPhotoDimensions = self.output.maxPhotoDimensions
             }
+            if self.flash && self.output.supportedFlashModes.contains(.on) {
+                settings.flashMode = .on
+            }
             if let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
                let connection = self.output.connection(with: .video),
                connection.isVideoRotationAngleSupported(angle) {
@@ -460,7 +469,38 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
     }
 
+    // Valori attuali mostrati sotto il mirino
+    private func startMeter() {
+        meter?.invalidate()
+        meter = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            self?.readValues()
+        }
+    }
+
+    private func readValues() {
+        queue.async {
+            guard let d = self.device else { return }
+            let time = CMTimeGetSeconds(d.exposureDuration)
+            var values: [Control: String] = [:]
+            values[.iso] = "\(Int(d.iso))"
+            if time > 0 {
+                values[.shutter] = time < 0.5 ? "1/\(Int((1 / time).rounded()))" : String(format: "%.1fs", time)
+            }
+            values[.ev] = String(format: "%+.1f", d.exposureTargetBias)
+            var gains = d.deviceWhiteBalanceGains
+            let top = d.maxWhiteBalanceGain
+            gains.redGain = max(1, min(top, gains.redGain))
+            gains.greenGain = max(1, min(top, gains.greenGain))
+            gains.blueGain = max(1, min(top, gains.blueGain))
+            values[.wb] = "\(Int(d.temperatureAndTintValues(for: gains).temperature))K"
+            values[.focus] = d.focusMode == .locked ? String(format: "%.2f", d.lensPosition) : "AF"
+            DispatchQueue.main.async { self.readout = values }
+        }
+    }
+
     func pause() {
+        meter?.invalidate()
+        motion.stopDeviceMotionUpdates()
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
@@ -546,6 +586,8 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             show("Scatto non riuscito")
             return
         }
+        let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
+        DispatchQueue.main.async { self.lastShot = thumbnail }
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 self.show("Consenti l'accesso a Foto in Impostazioni")

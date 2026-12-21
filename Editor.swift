@@ -58,7 +58,12 @@ enum Crop: String, CaseIterable {
 private let renderer = CIContext()
 
 struct EditorView: View {
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
+    @State private var tab = Tab.light
+
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
+    }
     @State private var item: PhotosPickerItem?
     @State private var full: CIImage?
     @State private var small: CIImage?
@@ -72,7 +77,7 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Button("Chiudi") { dismiss() }
+                Button { onClose() } label: { Image(systemName: "arrow.left") }
                 Spacer()
                 PhotosPicker("Scegli foto", selection: $item, matching: .images)
                 Spacer()
@@ -104,27 +109,83 @@ struct EditorView: View {
             }
             .font(.subheadline)
 
+            tabBar
             ScrollView {
-                VStack(spacing: 6) {
-                    row("Esposizione", $adjust.exposure, -2...2)
-                    row("Contrasto", $adjust.contrast, -1...1)
-                    row("Recupera luci", $adjust.highlights, 0...1)
-                    row("Ombre", $adjust.shadows, -1...1)
-                    row("Saturazione", $adjust.saturation, -1...1)
-                    row("Vividezza", $adjust.vibrance, -1...1)
-                    row("Temperatura", $adjust.warmth, -1...1)
-                    row("Tinta", $adjust.tint, -1...1)
-                    row("Nitidezza", $adjust.sharpness, 0...2)
-                    row("Rumore", $adjust.noise, 0...1)
-                }
-                .padding(.horizontal)
+                VStack(spacing: 8) { controls }
+                    .padding(.horizontal)
             }
-            .frame(height: 230)
+            .frame(height: 200)
         }
-        .tint(.purple)
+        .background(Color.black.ignoresSafeArea())
+        .tint(Color.gold)
         .preferredColorScheme(.dark)
         .onChange(of: item) { _, newItem in load(newItem) }
         .task(id: adjust) { await render() }
+    }
+
+    enum Tab: String, CaseIterable {
+        case light = "Luce", color = "Colore", detail = "Dettagli", presets = "Preset"
+        var icon: String {
+            switch self {
+            case .light: return "sun.max"
+            case .color: return "drop"
+            case .detail: return "triangle"
+            case .presets: return "square.stack.3d.up"
+            }
+        }
+    }
+
+    private var tabBar: some View {
+        HStack {
+            ForEach(Tab.allCases, id: \.self) { item in
+                Button { tab = item } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.icon)
+                        Text(item.rawValue).font(.caption2)
+                    }
+                    .foregroundStyle(tab == item ? Color.gold : Color.white)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+    }
+
+    @ViewBuilder private var controls: some View {
+        switch tab {
+        case .light:
+            row("Esposizione", $adjust.exposure, -2...2)
+            row("Contrasto", $adjust.contrast, -1...1)
+            row("Recupera luci", $adjust.highlights, 0...1)
+            row("Ombre", $adjust.shadows, -1...1)
+        case .color:
+            row("Temperatura", $adjust.warmth, -1...1)
+            row("Tinta", $adjust.tint, -1...1)
+            row("Saturazione", $adjust.saturation, -1...1)
+            row("Vividezza", $adjust.vibrance, -1...1)
+        case .detail:
+            row("Nitidezza", $adjust.sharpness, 0...2)
+            row("Rumore", $adjust.noise, 0...1)
+        case .presets:
+            preset("Alba in montagna", Adjust(contrast: 0.2, highlights: 0.3, shadows: 0.2, vibrance: 0.3, warmth: 0.25))
+            preset("Cinema", Adjust(contrast: 0.35, shadows: -0.1, saturation: -0.15, warmth: 0.1, tint: 0.05))
+            preset("Bianco e nero", Adjust(contrast: 0.3, saturation: -1, sharpness: 0.5))
+            preset("Naturale", Adjust(shadows: 0.1, vibrance: 0.15, sharpness: 0.3))
+        }
+    }
+
+    private func preset(_ name: String, _ value: Adjust) -> some View {
+        Button(name) {
+            var new = value
+            new.turns = adjust.turns
+            new.crop = adjust.crop
+            adjust = new
+        }
+        .frame(maxWidth: .infinity)
+        .padding(10)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func row(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {

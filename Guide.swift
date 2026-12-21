@@ -242,6 +242,7 @@ struct GuidePanel: View {
         Button(title, action: action)
             .font(.footnote.bold())
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Color.purple, in: Capsule())
+            .foregroundStyle(.black)
+            .background(Color.gold, in: Capsule())
     }
 }
