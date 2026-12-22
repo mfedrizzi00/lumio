@@ -89,7 +89,7 @@ struct CameraScreen: View {
             if event.phase == .ended { camera.capture() }
         }
         .fullScreenCover(isPresented: $showEditor, onDismiss: { camera.start() }) {
-            EditorView(data: camera.lastData) { showEditor = false }
+            EditorView(entry: camera.lastData.map { StudioEntry(data: $0, record: camera.lastID) }) { showEditor = false }
         }
     }
 

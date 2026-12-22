@@ -17,10 +17,19 @@ workflows:
       - name: Genera il progetto
         script: xcodegen generate
       - name: Compila senza firma
+        # il log intero va in compilazione.txt; a schermo restano solo gli errori, in fondo
         script: |
-          xcodebuild -project Lumio.xcodeproj -scheme Lumio -configuration Release \
+          if xcodebuild -project Lumio.xcodeproj -scheme Lumio -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > compilazione.txt 2>&1; then
+            echo "COMPILATA"
+          else
+            grep -nE "Stack dump|Assertion failed|unable to type-check" compilazione.txt | head -20 || true
+            echo "===== ERRORI: copia da qui ====="
+            grep -E "(error|fatal error): " compilazione.txt | sort -u | head -80 || true
+            echo "===== fino a qui ====="
+            exit 65
+          fi
       - name: Crea il file IPA
         script: |
           mkdir Payload
@@ -32,3 +41,4 @@ workflows:
         script: LUMIO_MAC=1 swift test --scratch-path .build-mac --filter MacImageTests
     artifacts:
       - Lumio.ipa
+      - compilazione.txt

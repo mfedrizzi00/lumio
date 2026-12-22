@@ -211,7 +211,7 @@ private struct PhotoPin: View {
                             .padding(.horizontal, 6).padding(.vertical, 2).background(Color.gold, in: Capsule()).offset(x: 8, y: -8)
                     }
                 }
-            Text(ExifDate.text(cluster.newest).prefix(10)).font(.system(size: 9)).foregroundStyle(.white)
+            Text(ExifDate.day(cluster.newest)).font(.system(size: 9)).foregroundStyle(.white)
                 .padding(.horizontal, 5).padding(.vertical, 2).background(.black.opacity(0.65), in: Capsule())
         }
         .task(id: cluster.id) { if let r = Library.store.record(cluster.id) { image = await ShotStore.thumbnail(r) } }
@@ -234,7 +234,7 @@ private struct GroupSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(records.lazy.compactMap(\.place).first ?? "\(records.count) foto").font(.system(size: 18, weight: .light))
-                    Text("\(ExifDate.text(cluster.oldest).prefix(10)) – \(ExifDate.text(cluster.newest).prefix(10))").font(.caption2).foregroundStyle(Color.muted)
+                    Text(ExifDate.day(cluster.oldest) + " – " + ExifDate.day(cluster.newest)).font(.caption2).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 Chip(title: "Dai un nome") {

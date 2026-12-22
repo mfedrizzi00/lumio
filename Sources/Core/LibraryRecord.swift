@@ -268,6 +268,8 @@ enum ExifDate {
         return TimeZone(secondsFromGMT: (sign == "-" ? -1 : 1) * (n[0] * 3600 + n[1] * 60))
     }
 
+    static func day(_ d: Date) -> String { String(text(d).prefix(10)) }
+
     static func text(_ d: Date, zone: TimeZone = .current) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = zone

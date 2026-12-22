@@ -40,6 +40,7 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var values: [Control: Double] = [:]     // cursori toccati dall'utente
     @Published var lastShot: UIImage?
     var lastData: Data?
+    var lastID: String?           // la sua voce in Libreria
     @Published var teleZoom: CGFloat = 4
     @Published var lens = Lens.wide
     @Published var zoom: CGFloat = 1

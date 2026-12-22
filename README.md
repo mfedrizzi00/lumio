@@ -547,7 +547,7 @@ La vecchia Galleria viene letta alla prima apertura e lasciata dov'è.
 | Diario interrotto, archivio rovinato, compattazione a metà | recuperati |
 | Dati, GPS, RAW e ProRAW, video, album, eliminazione, cronologia | provati nella logica, con metadati costruiti |
 | Sintassi di tutti i file | controllata; **non** equivale alla compilazione |
-| Compilazione iOS completa | **non eseguita** |
+| Prima compilazione su Codemagic (22 dic) | fallita: `CameraScreen` apriva lo Studio con il comando di prima. Corretto, **da rieseguire** |
 | Foto, mappa, posizione, scorrimento, video su iPhone | **non provati** |
 
 ### Limiti

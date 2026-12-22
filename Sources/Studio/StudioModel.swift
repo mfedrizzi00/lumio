@@ -78,8 +78,13 @@ final class StudioModel: ObservableObject {
 
     // Dalla Libreria: se c'è già un progetto si riprendono le modifiche, senza rileggere la foto da Foto
     func open(_ entry: StudioEntry) async {
-        if let id = entry.project, let p = await Task.detached(operation: { Self.store.load(id).flatMap { Self.store.intact($0) ? $0 : nil } }).value {
-            await open(p, record: entry.record)
+        let wanted = entry.project
+        let known = await Task.detached { () -> StudioProject? in
+            guard let wanted, let p = Self.store.load(wanted), Self.store.intact(p) else { return nil }
+            return p
+        }.value
+        if let known {
+            await open(known, record: entry.record)
         } else if let data = entry.data {
             await open(data: data, record: entry.record)
         } else {

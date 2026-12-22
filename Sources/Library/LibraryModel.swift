@@ -275,8 +275,8 @@ final class LibraryModel: ObservableObject {
         }
         again = false
         completing = Task {
-            await PhotosLink.complete { [weak self] done, all in
-                self?.reading = done < all ? "Leggo i dati di scatto: \(done) di \(all)" : ""
+            await PhotosLink.complete { done, all in
+                self.reading = done < all ? "Leggo i dati di scatto: \(done) di \(all)" : ""
             }
             reading = ""
             guard !Task.isCancelled else { return }     // chiusa: chi riapre ne avvia un'altra

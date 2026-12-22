@@ -101,12 +101,14 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         }
         // prima la copia sul telefono, poi tutto il resto
         let file = vault.keep(data, raw: photo.isRawPhoto)
+        let id = file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString
         let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 768, height: 1024))
         DispatchQueue.main.async {
             self.lastData = data
+            self.lastID = id
             self.lastShot = thumbnail
         }
-        ShotStore.add(data: data, id: file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString,
+        ShotStore.add(data: data, id: id,
                       origin: coachMode && directorOn ? .direct : .camera)
         // i valori letti dal file: quelli usati davvero per questo scatto
         let used = ShotInfo.text(photo.metadata)

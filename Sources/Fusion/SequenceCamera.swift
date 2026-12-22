@@ -457,6 +457,7 @@ final class SequenceCamera: NSObject, SequenceDevice, @unchecked Sendable {
             guard self.session.isRunning, self.output.connection(with: .video)?.isActive == true, let s = self.settings(bracket: steps) else {
                 return once.answer([])
             }
+            // la richiesta tiene vivo il raccoglitore finché non ha risposto
             let collector = ShotCollector { files, me in
                 once.answer(files)
                 self.queue.async { self.running.removeAll { $0 === me } }
@@ -536,7 +537,7 @@ extension SequenceCamera: AVCaptureVideoDataOutputSampleBufferDelegate {
 }
 
 // Raccoglie i file di una richiesta, nell'ordine della sequenza. Restano in memoria: a scriverli è solo l'area privata
-private final class ShotCollector: NSObject, AVCapturePhotoCaptureDelegate {
+private final class ShotCollector: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     struct File {
         var data: Data
         var fileExtension: String

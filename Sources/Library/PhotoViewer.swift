@@ -234,7 +234,10 @@ struct PhotoViewer: View {
         guard let r = record, let id = r.project else { return }
         busy = "Ripristino…"
         Task {
-            if let p = await StudioRender.change(id, { $0.restoreOriginal(date: Date()) }) { Library.link(record: r.id, project: p) } else {
+            let changed = await StudioRender.change(id) { $0.restoreOriginal(date: Date()) }
+            if let changed {
+                Library.link(record: r.id, project: changed)
+            } else {
                 model.note = "Il progetto dello Studio non c'è più"
             }
             busy = ""

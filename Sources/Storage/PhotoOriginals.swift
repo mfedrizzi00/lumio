@@ -52,7 +52,7 @@ enum PhotoOriginals {
     }
 
     private static func load(assetID: String, network: Bool = true) async throws -> Data {
-        guard let asset = asset(assetID), let file = resource(asset) else { throw Failure.missing }
+        guard let asset = Self.asset(assetID), let file = resource(asset) else { throw Failure.missing }
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = network
         return try await withCheckedThrowingContinuation { done in
@@ -65,7 +65,7 @@ enum PhotoOriginals {
 
     // Copia l'originale in una cartella, senza passare dalla memoria
     static func copy(assetID: String, to folder: URL) async throws -> URL {
-        guard let asset = asset(assetID), let file = resource(asset) else { throw Failure.missing }
+        guard let asset = Self.asset(assetID), let file = resource(asset) else { throw Failure.missing }
         let name = file.originalFilename.replacingOccurrences(of: "/", with: "-") as NSString
         var url = folder.appendingPathComponent(name as String), n = 2
         // due foto con lo stesso nome non si sovrascrivono
@@ -106,7 +106,7 @@ enum PhotoOriginals {
     // MARK: immagini pronte
 
     static func picture(assetID: String, side: CGFloat, network: Bool) async -> UIImage? {
-        guard canRead, let asset = asset(assetID) else { return nil }
+        guard canRead, let asset = Self.asset(assetID) else { return nil }
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat       // una sola risposta
         options.resizeMode = .fast
