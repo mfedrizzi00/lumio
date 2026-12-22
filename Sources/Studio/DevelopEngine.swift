@@ -266,15 +266,19 @@ enum DevelopEngine {
         return PhotoLevel.median(rgba: bytes)
     }
 
+    enum ExportFailure: Error { case locationLeft }
+
     // Scrive la copia su file. L'originale non c'entra: è un file nuovo.
-    // Restituisce false se i metadati non sono entrati nel file
+    // Poi la rilegge: restituisce i dati di scatto che non sono entrati (vuoto = tutto a posto)
     @discardableResult
-    static func write(_ finished: CIImage, properties: [String: Any], settings: ExportSettings, to url: URL) throws -> Bool {
+    static func write(_ finished: CIImage, properties: [String: Any], settings: ExportSettings, to url: URL,
+                      software: String = "LUMIO Photo Studio Pro") throws -> [String] {
         var plain = atOrigin(finished)
         let size = settings.size(width: Int(plain.extent.width), height: Int(plain.extent.height))
         if size.scale < 1 { plain = plain.resized(size.scale) }
-        let image = plain.settingProperties(ExportMetadata.make(from: properties, width: Int(plain.extent.width),
-                                                                height: Int(plain.extent.height), settings: settings))
+        let wanted = ExportMetadata.make(from: properties, width: Int(plain.extent.width),
+                                         height: Int(plain.extent.height), settings: settings, software: software)
+        let image = plain.settingProperties(wanted)
         let space = settings.space == .p3 ? p3 : srgb
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         let options = [quality: settings.quality]
@@ -284,15 +288,52 @@ enum DevelopEngine {
             try export.writeJPEGRepresentation(of: image, to: url, colorSpace: space, options: options)
         case .heif:
             // 10 bit, così i cieli non fanno le righe; se il telefono non ci riesce, 8 bit;
-            // se rifiuta i metadati, la foto si salva lo stesso
-            if (try? export.writeHEIF10Representation(of: image, to: url, colorSpace: space, options: options)) != nil { return true }
-            if (try? export.writeHEIFRepresentation(of: image, to: url, format: .RGBA8, colorSpace: space,
-                                                    options: options)) != nil { return true }
-            try export.writeHEIFRepresentation(of: plain, to: url, format: .RGBA8, colorSpace: space, options: options)
-            return false
+            // se rifiuta i metadati, la foto si salva lo stesso e i dati si aggiungono dopo
+            if (try? export.writeHEIF10Representation(of: image, to: url, colorSpace: space, options: options)) == nil,
+               (try? export.writeHEIFRepresentation(of: image, to: url, format: .RGBA8, colorSpace: space,
+                                                    options: options)) == nil {
+                try export.writeHEIFRepresentation(of: plain, to: url, format: .RGBA8, colorSpace: space, options: options)
+            }
         case .tiff:
             try export.writeTIFFRepresentation(of: image, to: url, format: .RGBA16, colorSpace: space, options: [:])
         }
-        return true
+        let secret = !settings.keepLocation || !settings.keepMetadata
+        if !MetadataCheck.missing(expected: wanted, found: metadata(of: url)).isEmpty
+            || (secret && MetadataCheck.hasLocation(metadata(of: url))) {
+            repair(url, wanted, removeLocation: secret)
+        }
+        let final = metadata(of: url)
+        // chi ha chiesto di togliere la posizione non deve ritrovarla: meglio nessun file
+        if secret && MetadataCheck.hasLocation(final) {
+            try? FileManager.default.removeItem(at: url)
+            throw ExportFailure.locationLeft
+        }
+        return MetadataCheck.missing(expected: wanted, found: final)
+    }
+
+    static func metadata(of url: URL) -> [String: Any] {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return [:] }
+        return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
+    }
+
+    // Aggiunge i dati mancanti senza ricomprimere la foto. Se il formato non lo permette resta il file di prima
+    private static func repair(_ url: URL, _ wanted: [String: Any], removeLocation: Bool) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source) else { return }
+        let tags = CGImageMetadataCreateMutable()
+        for (group, values) in wanted {
+            guard let values = values as? [String: Any] else { continue }
+            for (key, value) in values {
+                CGImageMetadataSetValueMatchingImageProperty(tags, group as CFString, key as CFString, value as CFTypeRef)
+            }
+        }
+        let new = url.deletingLastPathComponent().appendingPathComponent("dati-" + url.lastPathComponent)
+        try? FileManager.default.removeItem(at: new)
+        guard let out = CGImageDestinationCreateWithURL(new as CFURL, type, 1, nil) else { return }
+        var options: [CFString: Any] = [kCGImageDestinationMetadata: tags, kCGImageDestinationMergeMetadata: true]
+        if removeLocation { options[kCGImageMetadataShouldExcludeGPS] = true }
+        if CGImageDestinationCopyImageSource(out, source, options as CFDictionary, nil) {
+            _ = try? FileManager.default.replaceItemAt(url, withItemAt: new)
+        }
+        try? FileManager.default.removeItem(at: new)
     }
 }

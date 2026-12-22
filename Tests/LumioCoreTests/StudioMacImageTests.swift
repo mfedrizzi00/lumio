@@ -19,8 +19,10 @@ final class StudioMacImageTests: XCTestCase {
         let cg = try XCTUnwrap(DevelopEngine.image(big))
         let out = NSMutableData()
         let d = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))
-        CGImageDestinationAddImage(d, cg, ["{TIFF}": ["Model": "iPhone 18 Pro"], "{Exif}": ["ISOSpeedRatings": [50], "FNumber": 1.8],
-                                           "{GPS}": ["Latitude": 46.0, "LatitudeRef": "N"]] as CFDictionary)
+        CGImageDestinationAddImage(d, cg, ["{TIFF}": ["Model": "iPhone 18 Pro"], "{Exif}": ["ISOSpeedRatings": [50], "FNumber": 1.8, "ExposureTime": 0.004,
+                                                      "DateTimeOriginal": "2026:12:21 19:30:00", "LensModel": "Principale"],
+                                           "{IPTC}": ["Caption/Abstract": "Prova", "Keywords": ["vigna", "sera"], "City": "Trento"],
+                                           "{GPS}": ["Latitude": 46.0, "LatitudeRef": "N", "Longitude": 11.1, "LongitudeRef": "E"]] as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(d))
         return out as Data
     }
@@ -113,15 +115,27 @@ final class StudioMacImageTests: XCTestCase {
                 s.space = space
                 s.longSide = 480
                 let url = folder.appendingPathComponent("prova.\(format.fileExtension)")
-                let kept = try DevelopEngine.write(image, properties: source.properties, settings: s, to: url)
+                let missing = try DevelopEngine.write(image, properties: source.properties, settings: s, to: url)
                 let file = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
                 let all = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [String: Any] ?? [:]
                 XCTAssertEqual(all["PixelHeight"] as? Int, 480)
                 let exif = all["{Exif}"] as? [String: Any] ?? [:], tiff = all["{TIFF}"] as? [String: Any] ?? [:]
                 print("MOTORE \(format.rawValue) \(space.rawValue): \(all["ProfileName"] ?? "-"), bit \(all["Depth"] ?? "-"), "
-                      + "ISO \(exif["ISOSpeedRatings"] ?? "-"), \(tiff["Model"] ?? "-"), metadati accettati \(kept)")
-                XCTAssertNil(all["{GPS}"])
+                      + "ISO \(exif["ISOSpeedRatings"] ?? "-"), \(tiff["Model"] ?? "-"), mancano \(missing)")
+                XCTAssertFalse(MetadataCheck.hasLocation(all), format.rawValue)
+                XCTAssertEqual(missing, [], format.rawValue)
             }
+        }
+        // con la posizione, se la si chiede
+        for format in ExportFormat.allCases {
+            var s = ExportSettings()
+            s.format = format
+            s.keepLocation = true
+            let url = folder.appendingPathComponent("luogo.\(format.fileExtension)")
+            let missing = try DevelopEngine.write(image, properties: source.properties, settings: s, to: url)
+            let gps = DevelopEngine.metadata(of: url)["{GPS}"] as? [String: Any]
+            print("MOTORE posizione in \(format.rawValue): \(gps ?? [:]), mancano \(missing)")
+            XCTAssertEqual(missing, [], format.rawValue)
         }
         XCTAssertEqual(try store.original(project), data)
     }

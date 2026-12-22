@@ -11,6 +11,7 @@ enum Fusion {
     static func merge(_ frames: [Data], kind: Kind) -> Data? {
         var images = frames.compactMap { CIImage(data: $0, options: [.applyOrientationProperty: true]) }
         guard images.count == frames.count, images.count > 1 else { return nil }
+        let info = images[images.count / 2].properties      // dati dello scatto di riferimento
         let scale = min(1, 3600 / max(images[0].extent.width, images[0].extent.height))
         images = images.map { $0.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) }
         let extent = images[0].extent.integral
@@ -103,7 +104,7 @@ enum Fusion {
 
         let result = CIImage(bitmapData: Data(output), bytesPerRow: width * 4,
                              size: CGSize(width: width, height: height), format: .RGBA8, colorSpace: space)
-        return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: space, options: [:])
+        return write(result, info: info, space: space)
     }
 
     private static func blur(_ map: [Float], _ w: Int, _ h: Int, radius: Int) -> [Float] {
@@ -129,6 +130,7 @@ enum Fusion {
     static func average(_ frames: [Data]) -> Data? {
         guard let first = frames.first,
               var reference = CIImage(data: first, options: [.applyOrientationProperty: true]) else { return nil }
+        let info = reference.properties
         let scale = min(1, 4032 / max(reference.extent.width, reference.extent.height))
         reference = reference.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let extent = reference.extent.integral
@@ -157,6 +159,18 @@ enum Fusion {
         guard total.count > 1 else { return nil }
         let result = CIImage(bitmapData: Data(total.result()), bytesPerRow: width * 4,
                              size: CGSize(width: width, height: height), format: .RGBA8, colorSpace: space)
-        return context.heifRepresentation(of: result, format: .RGBA8, colorSpace: space, options: [:])
+        return write(result, info: info, space: space)
+    }
+
+    // La foto unita conserva fotocamera, data e parametri dello scatto di riferimento.
+    // Se il telefono rifiuta i dati, la foto si salva comunque
+    private static func write(_ image: CIImage, info: [String: Any], space: CGColorSpace) -> Data? {
+        var settings = ExportSettings()
+        settings.keepLocation = true
+        let tagged = image.settingProperties(ExportMetadata.make(from: info, width: Int(image.extent.width),
+                                                                 height: Int(image.extent.height), settings: settings,
+                                                                 software: "LUMIO"))
+        return context.heifRepresentation(of: tagged, format: .RGBA8, colorSpace: space, options: [:])
+            ?? context.heifRepresentation(of: image, format: .RGBA8, colorSpace: space, options: [:])
     }
 }

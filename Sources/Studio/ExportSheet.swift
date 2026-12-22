@@ -41,8 +41,9 @@ struct ExportSheet: View {
                         .padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: Radius.small))
                 }
                 choice("Profilo colore", ExportSpace.allCases, settings.space, { $0.rawValue }) { settings.space = $0 }
-                Toggle("Dati di scatto", isOn: $settings.keepMetadata).font(.footnote)
-                Toggle("Posizione GPS", isOn: $settings.keepLocation).font(.footnote).disabled(!settings.keepMetadata)
+                Toggle("Dati di scatto (EXIF e IPTC)", isOn: $settings.keepMetadata).font(.footnote)
+                PrivacyChoice(hasLocation: model.hasLocation, keepMetadata: settings.keepMetadata,
+                              keepLocation: $settings.keepLocation)
                 if !model.message.isEmpty { Text(model.message).font(.footnote).foregroundStyle(Color.gold) }
                 HStack(spacing: 12) {
                     GoldButton(title: model.busy ? "Sviluppo…" : "Salva in Foto") {
@@ -87,6 +88,32 @@ struct ExportSheet: View {
             Text(title).eyebrow()
             HStack(spacing: 8) {
                 ForEach(all, id: \.self) { item in Chip(title: name(item), on: value == item) { set(item) } }
+            }
+        }
+    }
+}
+
+// Scelta esplicita: con o senza il luogo dello scatto. Di serie si toglie
+struct PrivacyChoice: View {
+    let hasLocation: Bool
+    let keepMetadata: Bool
+    @Binding var keepLocation: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Privacy · posizione").eyebrow()
+            if !hasLocation {
+                Text("Questa foto non contiene la posizione").font(.footnote).foregroundStyle(Color.muted)
+            } else if !keepMetadata {
+                Text("Senza dati di scatto la posizione non viene inclusa").font(.footnote).foregroundStyle(Color.muted)
+            } else {
+                HStack(spacing: 8) {
+                    Chip(title: "Rimuovi posizione", on: !keepLocation) { keepLocation = false }
+                    Chip(title: "Includi posizione", on: keepLocation) { keepLocation = true }
+                }
+                Text(keepLocation ? "Chi riceve la copia può vedere dove l'hai scattata"
+                                  : "Tolte dalla copia coordinate e nomi dei luoghi. L'originale le conserva")
+                    .font(.caption2).foregroundStyle(keepLocation ? Color.amber : Color.muted)
             }
         }
     }

@@ -208,6 +208,7 @@ private struct DevelopView: View {
     @State private var extra: ColorExtra?
     @State private var comparing = false
     @State private var showExport = false
+    @State private var showInfo = false
     @State private var askReset = false
 
     enum ColorExtra { case hsl, curves }
@@ -216,13 +217,26 @@ private struct DevelopView: View {
         VStack(spacing: 8) {
             header
             PhotoStage(model: model, comparing: $comparing, zoomable: section != .geometry)
-            Text(model.message.isEmpty ? (comparing ? "Originale" : model.summary) : model.message)
-                .font(.caption2).foregroundStyle(comparing ? Color.gold : Color.muted)
-                .lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 16)
+            HStack(spacing: 2) {
+                Text(model.message.isEmpty ? (comparing ? "Originale" : model.summary) : model.message)
+                    .font(.caption2).foregroundStyle(comparing ? Color.gold : Color.muted)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                Button {
+                    Haptics.tap()
+                    showInfo = true
+                } label: {
+                    Image(systemName: "info.circle").font(.system(size: 15, weight: .light)).foregroundStyle(Color.gold)
+                        .frame(width: 44, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Informazioni sulla foto")
+            }
+            .padding(.leading, 16)
             panel
             sections
         }
         .sheet(isPresented: $showExport) { ExportSheet(model: model) }
+        .sheet(isPresented: $showInfo) { if let info = model.info { InfoSheet(info: info, isRaw: model.isRaw) } }
         .confirmationDialog("Tornare alla foto originale?", isPresented: $askReset, titleVisibility: .visible) {
             Button("Ripristina l'originale", role: .destructive) { model.reset() }
         } message: {

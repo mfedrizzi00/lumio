@@ -361,3 +361,30 @@ Conseguenza: per recuperare luci bruciate in un RAW si abbassa l'**esposizione**
 
 ### Da provare su iPhone
 Ogni cursore; HSL e curve; ritaglio con ogni proporzione e telefono verticale/orizzontale; HEIF, JPEG, RAW e ProRAW da Foto e da File; chiudere l'app a metà e riaprire; creare, modificare, duplicare, eliminare un preset; mandarne uno a un altro telefono e riaprirlo; esportare nei tre formati e controllare dati e colori in Foto; ProRAW a 48 MP (tempo, memoria, calore); Cornice; poi Fotocamera, DIRECT, Video e Galleria come prima.
+
+## Fase 7 – aggiornamento metadati (ramo `fase-7-metadata-update`, da `fase-7-photo-studio-pro`)
+
+**Pannello ⓘ** accanto alle informazioni della foto: formato (distingue ProRAW, RAW Bayer, HEIC, JPEG, TIFF), risoluzione, dimensione, profilo colore, dispositivo, obiettivo, focale, ISO, tempo, ƒ, data, posizione, IPTC e tutti gli altri EXIF. In champagne la legenda dei dati letti dall'originale; ciò che nel file non c'è è scritto «Non disponibile». Nessun valore è stimato.
+
+**Conservazione.** All'importazione l'originale è copiato byte per byte, quindi con tutti i suoi dati. La ricetta non li tocca. Ogni copia esportata viene **riletta**: se manca un dato si prova ad aggiungerlo senza ricomprimere, e se manca ancora lo Studio dice quale.
+
+**Posizione.** Scelta esplicita: «Rimuovi posizione» (di serie) o «Includi posizione». Rimuovere toglie le coordinate e i nomi dei luoghi scritti nell'IPTC. Se dopo la scrittura la posizione fosse ancora nel file, la copia viene eliminata e l'esportazione segnala l'errore.
+
+**Correzione.** Le foto unite dalla fotocamera (HDR, focus, notte) uscivano senza dati di scatto: ora tengono quelli dello scatto di riferimento.
+
+| Dato | JPEG | HEIF | TIFF |
+|---|---|---|---|
+| EXIF, fotocamera, obiettivo, data | previsto | previsto | previsto |
+| GPS | previsto | previsto | previsto |
+| IPTC | previsto | previsto, da confermare | previsto |
+| Note riservate Apple, dati DNG | no | no | no |
+
+«Previsto» = scritto e controllato dal codice, ma **non ancora provato con il motore Apple**: lo dicono le righe `MOTORE` del log Codemagic.
+
+**Limiti**
+- La fotocamera di LUMIO **non registra la posizione**: servirebbe il permesso alla localizzazione. Il GPS si conserva solo se il file lo contiene.
+- Se nel selettore di Foto si disattiva «Posizione», iOS la toglie prima che LUMIO legga il file.
+- Una posizione aggiunta o cambiata a mano nell'app Foto sta nella libreria, non nel file: non si vede.
+- RAW e ProRAW: matrici colore, profili DNG e note Apple restano solo nell'originale. LUMIO non scrive file RAW.
+- Il profilo colore di un RAW può risultare «Non disponibile»: è corretto, si assegna allo sviluppo.
+

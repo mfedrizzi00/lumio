@@ -110,7 +110,12 @@ struct ExportSettings: Equatable, Codable {
 // Metadati della copia: si tengono quelli dello scatto, si tolgono quelli che dopo
 // lo sviluppo sarebbero falsi (orientamento, dimensioni, note del produttore, dati RAW)
 enum ExportMetadata {
-    static func make(from all: [String: Any], width: Int, height: Int, settings: ExportSettings) -> [String: Any] {
+    // nell'IPTC il luogo può essere scritto anche a parole: senza posizione si toglie pure quello
+    static let placeKeys = ["City", "SubLocation", "Province/State", "Country/PrimaryLocationCode",
+                            "Country/PrimaryLocationName", "ContentLocationCode", "ContentLocationName"]
+
+    static func make(from all: [String: Any], width: Int, height: Int, settings: ExportSettings,
+                     software: String = "LUMIO Photo Studio Pro") -> [String: Any] {
         var out: [String: Any] = ["Orientation": 1]
         var tiff: [String: Any] = [:], exif: [String: Any] = [:]
         if settings.keepMetadata {
@@ -118,13 +123,16 @@ enum ExportMetadata {
             for key in ["Compression", "PhotometricInterpretation", "TileWidth", "TileLength", "XResolution",
                         "YResolution", "ResolutionUnit"] { tiff[key] = nil }
             exif = all["{Exif}"] as? [String: Any] ?? [:]
-            for key in ["MakerNote", "ColorSpace", "ComponentsConfiguration", "CompressedBitsPerPixel"] { exif[key] = nil }
-            if let iptc = all["{IPTC}"] { out["{IPTC}"] = iptc }
+            for key in ["MakerNote", "ColorSpace", "ComponentsConfiguration", "CompressedBitsPerPixel", "SubjectArea"] { exif[key] = nil }
+            if var iptc = all["{IPTC}"] as? [String: Any] {
+                if !settings.keepLocation { for key in placeKeys { iptc[key] = nil } }
+                if !iptc.isEmpty { out["{IPTC}"] = iptc }
+            }
             if let aux = all["{ExifAux}"] { out["{ExifAux}"] = aux }
             if settings.keepLocation, let gps = all["{GPS}"] { out["{GPS}"] = gps }
         }
         tiff["Orientation"] = 1
-        tiff["Software"] = "LUMIO Photo Studio Pro"
+        tiff["Software"] = software
         exif["PixelXDimension"] = width
         exif["PixelYDimension"] = height
         out["{TIFF}"] = tiff

@@ -53,6 +53,15 @@ final class StudioModel: ObservableObject {
         return String(format: "%@%d × %d · %.0f MP", source.isRaw ? "RAW dal sensore · " : "", source.width, source.height, mega)
     }
 
+    // tutto quello che dice il file originale
+    var info: PhotoInfo? {
+        guard let source else { return nil }
+        return PhotoInfo(properties: source.properties, typeID: source.typeID, isRaw: source.isRaw,
+                         width: source.width, height: source.height, bytes: source.data.count)
+    }
+
+    var hasLocation: Bool { source.map { MetadataCheck.hasLocation($0.properties) } ?? false }
+
     // proporzioni della foto dopo le rotazioni di 90°
     var canvas: Double {
         guard let source else { return 1 }
@@ -385,7 +394,7 @@ final class StudioModel: ObservableObject {
         busy = true
         message = "Sviluppo a piena risoluzione…"
         let recipe = self.recipe, frame = self.frame, info = metadata
-        let result = await Task.detached(priority: .userInitiated) { () -> (url: URL, kept: Bool)? in
+        let result = await Task.detached(priority: .userInitiated) { () -> (url: URL, missing: [String])? in
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-esporta")
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -397,12 +406,12 @@ final class StudioModel: ObservableObject {
                       let framed = FrameRenderer.render(photo, style: frame, metadata: info) else { return nil }
                 image = CIImage(cgImage: framed)
             }
-            guard let kept = try? DevelopEngine.write(image, properties: source.properties, settings: settings, to: url) else { return nil }
-            return (url, kept)
+            guard let missing = try? DevelopEngine.write(image, properties: source.properties, settings: settings, to: url) else { return nil }
+            return (url, missing)
         }.value
         busy = false
         if let result {
-            message = result.kept ? "" : "Il telefono ha rifiutato i dati di scatto: copia creata senza"
+            message = result.missing.isEmpty ? "" : "Nella copia mancano: " + result.missing.joined(separator: ", ")
         } else {
             message = "Esportazione non riuscita: prova un altro formato o dimensioni più piccole"
         }
@@ -419,7 +428,8 @@ final class StudioModel: ObservableObject {
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
             }
-            message = "Copia salvata in Foto. L'originale non è cambiato"
+            // se nella copia manca qualche dato, l'avviso resta visibile
+            message = ["Copia salvata in Foto. L'originale non è cambiato", message].filter { !$0.isEmpty }.joined(separator: ". ")
             Haptics.success()
         } catch {
             message = "Salvataggio in Foto non riuscito"
