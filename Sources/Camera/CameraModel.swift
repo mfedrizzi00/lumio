@@ -153,6 +153,7 @@ final class CameraModel: NSObject, ObservableObject {
 
     func start() {
         level.start()
+        Locator.shared.start()
         startMeter()
         startAudioMeter()
         coach.onResult = { [weak self] result in
@@ -211,6 +212,7 @@ final class CameraModel: NSObject, ObservableObject {
         meter?.invalidate()
         audioMeter?.invalidate()
         level.stop()
+        Locator.shared.stop()
         countdownRun += 1
         countdown = 0
         coach.cancelRequests()

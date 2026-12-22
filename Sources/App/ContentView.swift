@@ -6,7 +6,7 @@ enum Screen: Equatable {
 
 struct ContentView: View {
     @State private var screen = Screen.home
-    @State private var editing: Data?      // foto da aprire nello Studio, dalla Galleria o da Focus Fusion
+    @State private var editing: StudioEntry?      // foto da aprire nello Studio, dalla Galleria o da Focus Fusion
     @State private var origin = Screen.home // dove si torna chiudendo lo Studio
     @ObservedObject private var library = PresetLibrary.shared
 
@@ -22,20 +22,20 @@ struct ContentView: View {
                 case .coach:
                     CameraScreen(startGuided: true) { go(.home) }
                 case .editor:
-                    EditorView(data: editing) {
+                    EditorView(entry: editing) {
                         editing = nil
                         go(origin)
                         origin = .home
                     }
                 case .gallery:
-                    GalleryView(onClose: { go(.home) }, onEdit: { data in
-                        editing = data
+                    LibraryView(onClose: { go(.home) }, onEdit: { entry in
+                        editing = entry
                         origin = .gallery
                         go(.editor)
                     })
                 case .fusion:
                     FusionView(onClose: { go(.home) }, onEdit: { data in
-                        editing = data
+                        editing = StudioEntry(data: data)
                         go(.editor)
                     })
                 }

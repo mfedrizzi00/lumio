@@ -18,8 +18,9 @@ targets:
         CFBundleDisplayName: LUMIO
         NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
         NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
+        NSLocationWhenInUseUsageDescription: LUMIO scrive nelle foto il luogo dello scatto, solo se lo accendi dalla Libreria.
         NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
-        NSPhotoLibraryUsageDescription: LUMIO legge la libreria per riprodurre i tuoi video e per aprire gli originali nello Studio.
+        NSPhotoLibraryUsageDescription: LUMIO legge la libreria per mostrare le tue foto e i tuoi video e per aprire gli originali nello Studio.
         UILaunchScreen: {}
         # le foto non ancora salvate si vedono anche nell'app File
         UIFileSharingEnabled: true

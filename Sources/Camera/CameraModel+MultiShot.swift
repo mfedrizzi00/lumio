@@ -63,7 +63,7 @@ extension CameraModel {
             self.fusionStatus = "Unisco le foto..."
             let shots = frames
             let result = await Task.detached { Fusion.merge(shots, kind: kind) }.value
-            await self.finish(result: result, originals: shots)
+            await self.finish(result: result, originals: shots, kind: kind == .hdr ? .hdr : .focus)
         }
     }
 
@@ -101,7 +101,7 @@ extension CameraModel {
             self.fusionStatus = "Riduco il rumore..."
             let shots = frames
             let result = await Task.detached { Fusion.average(shots) }.value
-            await self.finish(result: result, originals: shots)
+            await self.finish(result: result, originals: shots, kind: .merged)
         }
     }
 
@@ -205,6 +205,7 @@ extension CameraModel {
                 settings.photoQualityPrioritization = .speed
                 let shot = SeriesDelegate { frames in continuation.resume(returning: frames.first) }
                 self.oneShots = [shot]
+                Locator.shared.tag(settings)
                 self.orientPhoto()
                 self.output.capturePhoto(with: settings, delegate: shot)
             }
@@ -233,25 +234,21 @@ extension CameraModel {
                 }
                 let shot = SeriesDelegate { frames in continuation.resume(returning: frames) }
                 self.oneShots = [shot]
+                Locator.shared.tag(settings)
                 self.orientPhoto()
                 self.output.capturePhoto(with: settings, delegate: shot)
             }
         }
     }
 
-    private func metadata(of data: Data) -> [String: Any] {
-        CIImage(data: data)?.properties ?? [:]
-    }
-
     // Tutto passa dalla copia di sicurezza; restituisce quanti sono arrivati in Foto
-    private func store(_ frames: [Data], inGallery: Bool = false, metadata known: [String: Any]? = nil) async -> Int {
+    private func store(_ frames: [Data], inGallery: Bool = false, kind: RecordKind = .original) async -> Int {
         var files: [URL] = []
         for data in frames {
             let file = vault.keep(data, raw: false)
             if let file { files.append(file) }
             if inGallery {
-                ShotStore.add(data: data, metadata: known ?? metadata(of: data),
-                              id: file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString)
+                ShotStore.add(data: data, id: file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString, kind: kind)
             }
         }
         var saved = 0
@@ -262,9 +259,9 @@ extension CameraModel {
     }
 
     // Se l'unione riesce si salva solo il risultato; gli originali servono solo se fallisce
-    @MainActor private func finish(result: Data?, originals: [Data]) async {
+    @MainActor private func finish(result: Data?, originals: [Data], kind: RecordKind) async {
         if let result {
-            let saved = await store([result], inGallery: true, metadata: metadata(of: originals[0]))
+            let saved = await store([result], inGallery: true, kind: kind)
             fusionStatus = ""
             show(saved == 1 ? "Foto unita salvata in Foto" : "La foto è al sicuro, riprovo il salvataggio")
         } else {

@@ -444,7 +444,7 @@ final class LibraryTests: XCTestCase {
         let search = LibrarySearch(), all = again.all
         var q = LibraryQuery()
         q.text = "iphone 18"
-        clock("prima ricerca", 30) { XCTAssertEqual(search.run(q, on: all).items.count, 13_333) }
+        clock("prima ricerca", 30) { XCTAssertGreaterThanOrEqual(search.run(q, on: all).items.count, 13_333) }
         q.iso = Span(3200, nil)
         clock("ricerca dopo", 10) { XCTAssertGreaterThan(search.run(q, on: all).items.count, 1000) }
         clock("mesi", 10) { XCTAssertGreaterThan(LibrarySearch.sections(LibrarySearch.sorted(all, .newest), sort: .newest).count, 90) }

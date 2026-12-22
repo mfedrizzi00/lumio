@@ -33,6 +33,7 @@ final class StudioModel: ObservableObject {
     @Published var adapts = true { didSet { if adapts != oldValue, let applied { apply(applied, strength: strength) } } }
 
     private(set) var source: StudioSource?
+    private var record: String?             // la voce della Libreria da cui si è partiti
     private var base: (key: StudioSource.RawKey, image: CIImage)?
     private var neutral: CIImage?           // la foto senza regolazioni, per il confronto
     private var beforeShape: Recipe?        // con quale ritaglio è disegnato il "prima"
@@ -75,7 +76,19 @@ final class StudioModel: ObservableObject {
         projects = await Task.detached { Self.store.all() }.value
     }
 
-    func open(data: Data) async {
+    // Dalla Libreria: se c'è già un progetto si riprendono le modifiche, senza rileggere la foto da Foto
+    func open(_ entry: StudioEntry) async {
+        if let id = entry.project, let p = await Task.detached(operation: { Self.store.load(id).flatMap { Self.store.intact($0) ? $0 : nil } }).value {
+            await open(p, record: entry.record)
+        } else if let data = entry.data {
+            await open(data: data, record: entry.record)
+        } else {
+            message = "Non riesco ad aprire questa foto"
+        }
+    }
+
+    func open(data: Data, record: String? = nil) async {
+        self.record = record
         busy = true
         message = "Apro la foto…"
         let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
@@ -91,7 +104,8 @@ final class StudioModel: ObservableObject {
         await finishOpening(result)
     }
 
-    func open(_ chosen: StudioProject) async {
+    func open(_ chosen: StudioProject, record: String? = nil) async {
+        self.record = record
         busy = true
         message = "Apro la foto…"
         let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
@@ -116,6 +130,9 @@ final class StudioModel: ObservableObject {
             loading = true
             project = p
             source = s
+            // aperta dalla raccolta dello Studio: si cerca la sua voce in Libreria
+            if record == nil { record = Library.store.all.first { $0.project == p.id }?.id }
+            Library.link(record: record, project: p)
             recipe = p.recipe
             frame = p.frame
             history = EditHistory(Edit(recipe: p.recipe, frame: p.frame))
@@ -151,6 +168,13 @@ final class StudioModel: ObservableObject {
     func close() {
         commit()
         saveNow()
+        if var p = project {
+            // un punto della cronologia per ogni volta che si chiude con qualcosa di cambiato
+            p.keepVersion(date: Date())
+            if p != project { p = (try? Self.store.save(p, date: p.modified)) ?? p }
+            Library.link(record: record, project: p)
+        }
+        record = nil
         project = nil
         source = nil
         base = nil
@@ -164,7 +188,10 @@ final class StudioModel: ObservableObject {
     }
 
     func delete(_ p: StudioProject) async {
-        await Task.detached { Self.store.delete(p) }.value
+        await Task.detached {
+            Self.store.delete(p)
+            Library.forget(project: p.id)
+        }.value
         await refresh()
     }
 
@@ -274,7 +301,10 @@ final class StudioModel: ObservableObject {
         p.recipe = recipe
         p.frame = frame
         do {
+            let edited = project?.isEdited
             project = try Self.store.save(p)
+            // se l'app si chiude qui, la Libreria sa già che la foto è modificata
+            if let project, project.isEdited != edited { Library.link(record: record, project: project) }
         } catch {
             message = "Non riesco a salvare le modifiche: memoria piena?"
             return
@@ -425,8 +455,15 @@ final class StudioModel: ObservableObject {
             return
         }
         do {
+            var asset: String?
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, fileURL: url, options: nil)
+                asset = request.placeholderForCreatedAsset?.localIdentifier
+            }
+            // la copia compare in Libreria, distinta dall'originale e collegata a lui
+            if let asset, let data = try? Data(contentsOf: url) {
+                ShotStore.add(saved: data, asset: asset, name: url.lastPathComponent, kind: .export, origin: .studio, parent: record)
             }
             // se nella copia manca qualche dato, l'avviso resta visibile
             message = ["Copia salvata in Foto. L'originale non è cambiato", message].filter { !$0.isEmpty }.joined(separator: ". ")
@@ -437,6 +474,41 @@ final class StudioModel: ObservableObject {
     }
 
     func say(_ text: String) { message = text }
+}
+
+// Che cosa aprire nello Studio, e da quale voce della Libreria arriva
+struct StudioEntry {
+    var data: Data?
+    var project: String?
+    var record: String?
+}
+
+// Disegna un progetto senza aprire lo Studio: per vederlo in Libreria
+enum StudioRender {
+    static func picture(_ p: StudioProject, side: Double = 2400) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let source = try? StudioSource(data: StudioModel.store.original(p)), let base = source.base(p.recipe, longSide: side),
+                  let image = DevelopEngine.image(DevelopEngine.develop(base, p.recipe, raw: source.isRaw, fine: true), context: DevelopEngine.export)
+            else { return nil }
+            let framed = p.frame.enabled ? FrameRenderer.render(image, style: p.frame, metadata: PhotoMetadata(properties: source.properties)) : nil
+            DevelopEngine.export.clearCaches()
+            return framed ?? image
+        }.value
+    }
+
+    // cambia lo stato salvato di un progetto, tenendo la cronologia
+    static func change(_ id: String, _ work: @escaping (inout StudioProject) -> Void) async -> StudioProject? {
+        await Task.detached { () -> StudioProject? in
+            guard var p = StudioModel.store.load(id) else { return nil }
+            work(&p)
+            guard let saved = try? StudioModel.store.save(p) else { return nil }
+            if let image = await picture(saved, side: 500) {
+                try? DevelopEngine.export.writeJPEGRepresentation(of: CIImage(cgImage: image), to: StudioModel.store.thumbnailURL(saved),
+                                                                  colorSpace: DevelopEngine.p3, options: [:])
+            }
+            return saved
+        }.value
+    }
 }
 
 // MARK: archivio dei preset

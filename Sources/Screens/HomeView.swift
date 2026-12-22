@@ -19,7 +19,7 @@ struct HomeView: View {
                 divider
                 tile("square.3.layers.3d", "Fusion", .fusion)
                 divider
-                tile("square.grid.2x2", "Galleria", .gallery)
+                tile("square.grid.2x2", "Libreria", .gallery)
             }
             .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
         }
@@ -28,7 +28,12 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(.white)
-        .onAppear { photo = ShotStore.load().first.flatMap { ShotStore.image($0) } }
+        .task {
+            // l'ultimo scatto con LUMIO, letto fuori dall'interfaccia
+            photo = await Task.detached { () -> UIImage? in
+                Library.store.all.filter { $0.preview }.max { $0.added < $1.added }.flatMap { ShotStore.preview($0.id) }
+            }.value
+        }
     }
 
     // L'ultimo scatto fa da copertina alla fotocamera

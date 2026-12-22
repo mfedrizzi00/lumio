@@ -448,6 +448,7 @@ final class SequenceCamera: NSObject, SequenceDevice, @unchecked Sendable {
             s.photoQualityPrioritization = .speed
         }
         if format != .raw && steps == nil { s.maxPhotoDimensions = output.maxPhotoDimensions }
+        Locator.shared.tag(s)
         return s
     }
 

@@ -403,8 +403,15 @@ final class FusionModel: ObservableObject {
             return false
         }
         do {
+            var asset: String?
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, fileURL: url, options: nil)
+                asset = request.placeholderForCreatedAsset?.localIdentifier
+            }
+            // il risultato compare in Libreria, con la sua origine
+            if let asset, let data = try? Data(contentsOf: url) {
+                ShotStore.add(saved: data, asset: asset, name: url.lastPathComponent, kind: kind == .hdr ? .hdr : .focus, origin: .fusion)
             }
             message = [automatic ? "Salvata in Foto: solo la foto finale" : "Salvata in Foto. Gli scatti originali non sono cambiati", message].filter { !$0.isEmpty }.joined(separator: ". ")
             Haptics.success()

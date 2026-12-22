@@ -46,16 +46,21 @@ final class PhotoVault {
         if status == .authorized || status == .limited {
             let type: PHAssetResourceType = url.pathExtension == "mov" ? .video : .photo
             var asset: String?
+            let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
+            let name = PhotoRecord.fileName(date: made, id: url.deletingPathExtension().lastPathComponent) + "." + url.pathExtension
             do {
                 try await PHPhotoLibrary.shared().performChanges {
                     let request = PHAssetCreationRequest.forAsset()
-                    request.addResource(with: type, fileURL: url, options: nil)
+                    // un nome leggibile in Foto e quando la foto viene esportata
+                    let options = PHAssetResourceCreationOptions()
+                    options.originalFilename = name
+                    request.addResource(with: type, fileURL: url, options: options)
                     asset = request.placeholderForCreatedAsset?.localIdentifier
                 }
                 saved = true
                 // la Galleria sa quale foto o video dell'app Foto corrisponde allo scatto
                 if let asset {
-                    ShotStore.link(url.deletingPathExtension().lastPathComponent, asset: asset)
+                    ShotStore.link(url.deletingPathExtension().lastPathComponent, asset: asset, name: name)
                 }
             } catch {}
         }
@@ -64,6 +69,9 @@ final class PhotoVault {
         await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
         return saved
     }
+
+    // scatti non ancora arrivati in Foto: l'unica copia è qui
+    var waiting: Set<String> { Set(store.files().map { $0.deletingPathExtension().lastPathComponent }) }
 
     // Riprova con gli scatti rimasti indietro; restituisce quanti sono stati recuperati
     func retryPending() async -> Int {

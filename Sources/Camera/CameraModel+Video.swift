@@ -76,6 +76,7 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
                 self.movie.maxRecordedFileSize = limit
             }
             self.pendingSummary = summary
+            self.movie.metadata = Locator.shared.videoMetadata
             self.movie.startRecording(to: self.vault.newVideoURL(), recordingDelegate: self)
         }
     }

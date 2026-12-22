@@ -5,13 +5,13 @@ import UniformTypeIdentifiers
 // Photo Studio Pro: raccolta dei progetti e ambiente di sviluppo
 struct EditorView: View {
     let onClose: () -> Void
-    private let initial: Data?
+    private let initial: StudioEntry?
     @StateObject private var model = StudioModel()
     @ObservedObject private var library = PresetLibrary.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    init(data: Data? = nil, onClose: @escaping () -> Void) {
-        initial = data
+    init(entry: StudioEntry? = nil, onClose: @escaping () -> Void) {
+        initial = entry
         self.onClose = onClose
     }
 
@@ -29,7 +29,7 @@ struct EditorView: View {
         .preferredColorScheme(.dark)
         .task {
             // dalla fotocamera o dalla Galleria si apre subito la foto
-            if let initial, !model.isOpen { await model.open(data: initial) }
+            if let initial, !model.isOpen { await model.open(initial) }
             await model.refresh()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -132,7 +132,8 @@ private struct StudioHome: View {
             var data = await PhotoOriginals.loadIfAllowed(assetID: new.itemIdentifier)
             if data == nil { data = try? await new.loadTransferable(type: Data.self) }
             guard let data else { return model.say("Non riesco ad aprire questa foto") }
-            await model.open(data: data)
+            // se la foto è già in Libreria si collega alla sua voce
+            await model.open(data: data, record: new.itemIdentifier.flatMap { Library.store.record(asset: $0)?.id })
         }
     }
 
