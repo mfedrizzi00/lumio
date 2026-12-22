@@ -11,10 +11,10 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Camera` | sessione, comandi, scatto, video, profili, scatti multipli, livella |
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
-| `Sources/Studio` | editor e cornice |
+| `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
 | `Sources/Gallery` | galleria |
 | `Sources/Fusion` | HDR e focus stacking |
-| `Sources/Storage` | copia di sicurezza degli scatti |
+| `Sources/Storage` | copia di sicurezza degli scatti, lettura degli originali da Foto |
 | `Sources/Design` | colori, marchio, vetro |
 | `Tests` | test della logica pura |
 
@@ -303,3 +303,61 @@ Il riquadro bianco sta sull'oggetto vero, quello champagne è l'arrivo. Gli ango
 
 ### Da provare su iPhone
 Scrivania con più oggetti; oggetto singolo; persona; animale; paesaggio; poca luce; parete vuota (deve dare un consiglio); coprire il soggetto un secondo e scoprirlo; telefono in orizzontale nei due versi (frecce giuste); cambio di obiettivo al «Bloccato…»; ghiere, ƒ, RAW e Video; calore dopo qualche minuto.
+
+## Fase 7 – Photo Studio Pro (ramo `fase-7-photo-studio-pro`, da `direct-recognition-fix`)
+
+### Com'era
+Un solo file con 10 cursori, 4 preset nel codice e nessun salvataggio: chiudendo si perdeva tutto. Il RAW era aperto come una foto qualunque, la copia senza cornice non riportava i dati di scatto e la Galleria non sapeva ritrovare l'originale. `Editor.swift` è stato sostituito; la Cornice è riusata senza cambi.
+
+### Com'è fatto
+| Parte | File |
+|---|---|
+| Ricetta (solo numeri), curve, HSL, annulla/ripeti | `Core/Recipe.swift` |
+| Matematica di luce e colore, tabella 3D per la GPU | `Core/ColorMath.swift` |
+| Ritaglio, raddrizzamento, prospettiva, dimensioni e metadati di uscita | `Core/StudioGeometry.swift` |
+| Preset: regole, file `.lumiopreset`, archivio, raccolte | `Core/Presets.swift` |
+| Progetti: originale intatto + ricetta | `Core/StudioProjects.swift` |
+| Sviluppo con Core Image e motore RAW di Apple | `Studio/DevelopEngine.swift` |
+| Interfaccia | `Studio/EditorView.swift`, `ColorPanels.swift`, `PresetPanel.swift`, `ExportSheet.swift` |
+
+**Strumenti.** Luce: esposizione (EV reali), contrasto, alte luci, ombre, bianchi, neri. Colore: temperatura, tinta, vividezza, saturazione, HSL su 8 colori, curve RGB e per canale. Effetti: vignettatura e ampiezza, grana e dimensione, sfumatura (neri sollevati, effetto pellicola). Dettaglio: nitidezza e raggio, texture, chiarezza, riduzione rumore. Geometria: ritaglio, rotazione, riflesso, raddrizzamento, prospettiva. Un cursore alla volta, con valore, passi − e +, Azzera.
+
+**Non distruttivo.** L'originale è copiato byte per byte in `Documenti/studio` e reso di sola lettura. La ricetta si salva da sola 0,8 s dopo l'ultima modifica e quando l'app va in secondo piano. Ogni anteprima ed esportazione riparte dall'originale: nessuna perdita accumulata. La stessa foto riapre lo stesso progetto. Gli originali occupano spazio: si vede in fondo all'elenco, si elimina tenendo premuto.
+
+**Preset.** Nome, descrizione, copertina, raccolta, modifica, aggiornamento, duplicazione, intensità 0–100%. Non contengono ritaglio, raddrizzamento e cornice. «Si adatta alla luce della foto» confronta la luminosità mediana delle due foto e corregge l'esposizione di metà della differenza, al massimo 1 EV. Temperatura e tinta sono relative allo scatto, quindi valgono per RAW e JPEG.
+
+**File `.lumiopreset`.** JSON con `format`, `version`, `minimumReader`, `presets`. In importazione: tipo, dimensione, versione, numeri fuori limite corretti, regolazioni sconosciute saltate e segnalate, copertine non valide tolte. Un formato futuro si legge solo se dichiara di essere compatibile. Mai sovrascritto un preset esistente.
+
+**RAW e ProRAW.** `CIRAWFilter` sviluppa i dati del sensore; il JPEG incorporato non è mai usato. Se iOS non sa leggere il file, lo Studio lo dice.
+
+| Regolazione | Nel RAW |
+|---|---|
+| Esposizione, temperatura, tinta | sui dati del sensore |
+| Tutte le altre | dopo lo sviluppo, sull'immagine RGB |
+
+Conseguenza: per recuperare luci bruciate in un RAW si abbassa l'**esposizione**; «Alte luci» scurisce i toni chiari già sviluppati.
+
+**Esportazione.** JPEG, HEIF (10 bit, 8 se il telefono non riesce), TIFF 16 bit; qualità, lato lungo, Display P3 o sRGB, dati di scatto, posizione GPS spenta di serie. Mai ingrandita. Con la cornice l'immagine passa a 8 bit sRGB.
+
+**Galleria.** «Sviluppa in Studio» apre l'originale da Foto. Vale per gli scatti fatti da questa versione in poi: prima il collegamento non veniva salvato.
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **132 test, 0 fallimenti** (35 nuovi) |
+| Colore su foto vere, con la stessa formula della GPU | passato, e controllato a occhio su 3 foto e 20 regolazioni |
+| Tabella 3D contro formula | con una ricetta pesante, errore medio sotto 1 su 255 in esportazione |
+| Core Image, RAW, formati, metadati, 44 MP | **scritti, non eseguiti**: `StudioMacImageTests` parte alla fine della build Codemagic, solo informativo. Righe `MOTORE` nel log |
+| `prova.dng` | file valido per LibRaw; con il motore Apple da provare |
+| Controllo di sintassi | passato |
+| Compilazione iOS completa | **non eseguita** |
+| Prova su iPhone | **non eseguita** |
+
+### Limiti
+- Alte luci e ombre agiscono sui toni di tutta la foto, non zona per zona come in Lightroom. Per ridare corpo si usa Chiarezza.
+- L'anteprima è di 2000 pixel: ingrandendo molto non si vede ogni pixel dell'originale.
+- Le foto HDR si sviluppano in gamma standard: la mappa HDR non passa nella copia.
+- Niente maschere, pennelli o rimozione oggetti.
+
+### Da provare su iPhone
+Ogni cursore; HSL e curve; ritaglio con ogni proporzione e telefono verticale/orizzontale; HEIF, JPEG, RAW e ProRAW da Foto e da File; chiudere l'app a metà e riaprire; creare, modificare, duplicare, eliminare un preset; mandarne uno a un altro telefono e riaprirlo; esportare nei tre formati e controllare dati e colori in Foto; ProRAW a 48 MP (tempo, memoria, calore); Cornice; poi Fotocamera, DIRECT, Video e Galleria come prima.
