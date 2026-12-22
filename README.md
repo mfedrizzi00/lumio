@@ -498,3 +498,72 @@ Restano data, fotocamera e parametri dello scatto di riferimento. Si aggiungono 
 7. Fotografie esistenti, Fotocamera, DIRECT, Video, Studio e Galleria come prima.
 
 Le soglie di movimento e di nitidezza sono state tarate senza iPhone: è probabile che vadano ritoccate dopo le prime prove.
+
+## Fase 9 – Library Pro (ramo `fase-9-library-pro`, da `fase-8-auto-capture`)
+
+La Galleria diventa **Libreria**: Foto, Album, Mappa. Tutto sul telefono, nessun cloud.
+
+### Com'era e perché si è cambiato
+| Prima | Problema | Adesso |
+|---|---|---|
+| `index.json` con una riga di testo per foto | niente ricerca per ISO, data, obiettivo | ogni voce ha i dati letti dal file |
+| ogni modifica riscriveva tutto l'elenco | lento con migliaia di foto | un diario: una stella è una riga in più |
+| esportazioni e fusioni salvate fuori dalla Galleria | non si ritrovavano | sono voci distinte, con origine |
+| cronologia persa chiudendo lo Studio | non si tornava indietro | fino a 40 punti per foto |
+| coordinate mai scritte | mappa vuota per gli scatti di LUMIO | facoltative, spente di serie |
+
+La vecchia Galleria viene letta alla prima apertura e lasciata dov'è.
+
+### Architettura
+| Parte | File |
+|---|---|
+| Voce, lettura dei metadati, GPS, date | `Core/LibraryRecord.swift` |
+| Archivio: istantanea, diario, copia precedente, album | `Core/LibraryStore.swift` |
+| Ricerca, ordinamento, mesi, gruppi della mappa | `Core/LibraryQuery.swift` |
+| Cronologia delle modifiche | `Core/StudioProjects.swift` (`RecipeVersion`) |
+| Miniature, copie ridotte, nuove voci | `Library/ShotStore.swift` |
+| Foto: importazione, dati, eliminazione, esportazione | `Library/PhotosLink.swift`, `Storage/PhotoOriginals.swift` |
+| Interfaccia | `Library/LibraryView.swift`, `PhotoViewer.swift`, `AlbumsView.swift`, `LibrarySearchSheet.swift`, `LibraryMapView.swift` |
+| Posizione | `Storage/Locator.swift` |
+
+### Regole
+- **Originali:** stanno in Foto e si leggono soltanto. Una foto modificata resta **una voce**, con la sua ricetta. Focus Stacking, HDR, unioni ed esportazioni sono voci separate.
+- **Importare da Foto** non copia nulla: si tiene il riferimento. Da File la foto entra in Foto, una volta sola.
+- **Dati mancanti:** non si stimano. Se una ricerca chiede un dato che la foto non ha, la foto è esclusa e viene contata.
+- **Eliminare:** «Togli dalla Libreria» lascia l'originale in Foto; «Elimina anche da Foto» lo sposta in Eliminati di recente, con la conferma di iOS. Uno scatto non ancora arrivato in Foto non si può eliminare: è l'unica copia.
+- **Chiusura improvvisa:** la riga a metà si scarta e il resto resta. Se l'archivio si rovina si riparte dalla copia precedente più il diario.
+
+### Privacy della mappa
+- Le coordinate si leggono e si raggruppano sul telefono. LUMIO non le invia.
+- Il disegno della mappa arriva da Apple, che riceve la **zona guardata**. Cercando una località riceve il **testo scritto**. L'app lo dice prima di aprire la mappa.
+- I nomi dei luoghi non si ricavano da soli, perché servirebbe inviare le coordinate: li dà l'utente, o sono già scritti nella foto (IPTC).
+- Condividendo un originale con la posizione, l'app avvisa.
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **197 test, 0 fallimenti** (24 nuovi) |
+| Archivio con 20.000 foto finte, su Linux in debug | apertura 0,4 s · prima ricerca 0,5 s · successive 0,05 s · una stella sotto 1 ms · mappa 0,04 s |
+| Diario interrotto, archivio rovinato, compattazione a metà | recuperati |
+| Dati, GPS, RAW e ProRAW, video, album, eliminazione, cronologia | provati nella logica, con metadati costruiti |
+| Sintassi di tutti i file | controllata; **non** equivale alla compilazione |
+| Compilazione iOS completa | **non eseguita** |
+| Foto, mappa, posizione, scorrimento, video su iPhone | **non provati** |
+
+### Limiti
+- Vecchi scatti di LUMIO: i dati completi arrivano dando accesso a Foto. Quelli mai collegati a Foto restano con la riga di testo.
+- Foto solo in iCloud: la Libreria non le scarica per leggere i dati. Data, misure e posizione ci sono lo stesso; ISO e obiettivo arrivano quando l'originale è sul telefono.
+- La dimensione del file arriva da un'informazione di Foto che iOS può non dare: in quel caso manca.
+- Le foto ritoccate nell'app Foto di Apple si vedono nella versione originale.
+- Con accesso «limitato» si vedono solo le foto autorizzate.
+
+### Da provare su iPhone
+1. Aprire la Libreria: le foto di prima devono esserci tutte.
+2. Scattare HEIF, RAW, ProRAW, DIRECT e un video: devono comparire con l'etichetta giusta.
+3. Modificare una foto, chiudere, riaprirla dalla Libreria: «Riprendi», confronto, cronologia, ripristino.
+4. Esportare dallo Studio e salvare un HDR e un Focus Stacking: tre voci distinte, con ⓘ corretto.
+5. «Tutte le foto e i video di Foto»: scorrimento, salto tra i mesi, memoria e calore con migliaia di foto.
+6. Accendere «Scrivi dove scatto», scattare all'aperto, guardare la mappa. Poi spegnerlo: la foto dopo non deve avere coordinate.
+7. Eliminare nei due modi e controllare in Foto. Esportare un album.
+8. Chiudere l'app di colpo durante un'importazione e riaprirla.
+9. Fotocamera, DIRECT, Video, Studio e Fusion come prima.
