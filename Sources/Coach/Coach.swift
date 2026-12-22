@@ -15,17 +15,22 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var sceneConfidence = 0.0
     var onObservation: ((CoachSight) -> Void)?
     var onDirector: ((DirectorSample) -> Void)?
+    var onSubjectName: ((String) -> Void)?
     private var directorOn = false
     private var command = LockCommand.none
+    private var turn = Turn.none
+    private enum LockCommand { case none, lock(Box, refine: Bool), unlock }
+    // LUMIO DIRECT, solo sulla coda dei fotogrammi. Le posizioni sono in coordinate dritte
     private var locked = false
-    private enum LockCommand { case none, lock(Box), unlock }
-    // solo sulla coda dei fotogrammi
     private var tracking: VNDetectedObjectObservation?
-    private var trackedSource = SubjectSource.salient
-    private var seededAt = Date.distantPast
+    private var sequence = VNSequenceRequestHandler()
+    private var signature: [Double] = []
+    private var lastSeen = Box(x: 0, y: 0, width: 0, height: 0)
+    private var lastSeenAt = Date.distantPast
     private var lastTrack = Date.distantPast
-    private var directorScene = DirectorSample()
-    private let sequence = VNSequenceRequestHandler()
+    private var lastScan = Date.distantPast
+    private var lastCheck = Date.distantPast
+    private var doubts = 0
     private var reduced = false
     private var lastOverlay = Date.distantPast
     private var lastScene = Date.distantPast
@@ -46,7 +51,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.unlock()
     }
 
-    // LUMIO DIRECT: segue il soggetto solo finché serve
+    // LUMIO DIRECT: accende l'analisi. Spento non costa nulla
     func setDirector(_ on: Bool) {
         lock.lock()
         directorOn = on
@@ -54,10 +59,18 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.unlock()
     }
 
-    // Dopo l'analisi: si segue solo questo soggetto e non si cerca più altro
-    func lockTracking(_ box: Box) {
+    // Dopo l'analisi si segue solo questo soggetto (coordinate dritte). `refine`: dopo un cambio di
+    // obiettivo si cerca prima il soggetto vero vicino alla posizione attesa
+    func lockTracking(_ box: Box, refine: Bool = false) {
         lock.lock()
-        command = .lock(box)
+        command = .lock(box, refine: refine)
+        lock.unlock()
+    }
+
+    // telefono in verticale o in orizzontale: Vision riconosce molto meglio un'immagine dritta
+    func setTurn(_ new: Turn) {
+        lock.lock()
+        turn = new
         lock.unlock()
     }
 
@@ -115,44 +128,36 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let (showZebra, showPeaking, showHistogram) = (zebra, peaking, histogram)
         let (runAnalysis, slow, measure) = (analysis, reduced, detail)
         let directing = directorOn
+        let turned = turn
         let todo = command
         command = .none
         lock.unlock()
         switch todo {
-        case .lock(let box):
-            tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(box))
+        case .lock(let box, let refine):
             locked = true
+            follow(box, pixels, turned, refine: refine)
         case .unlock:
-            tracking = nil
             locked = false
+            tracking = nil
+            signature = []
         case .none:
             break
         }
-        // finita l'analisi non si cercano più corpi, animali e oggetti: si risparmia calore
-        let follow = directing && !locked
-        if directing { track(pixels, slow: slow) } else if tracking != nil { tracking = nil }
+        if directing && locked { track(pixels, turned, slow: slow) }
+        if directing && !locked { scan(pixels, turned, slow: slow) }
         if (showZebra != .off || showPeaking != .off || showHistogram)
             && Date().timeIntervalSince(lastOverlay) > (slow ? 0.3 : 0.1) {
             lastOverlay = Date()
             analyze(pixels, zebra: showZebra, peaking: showPeaking, histogram: showHistogram)
         }
-        guard runAnalysis, Date().timeIntervalSince(last) > (slow ? 2 : 0.6) else { return }
+        // mentre DIRECT analizza, il resto del Coach aspetta; durante la guida rallenta: meno calore
+        if directing && !locked { return }
+        guard runAnalysis, Date().timeIntervalSince(last) > (slow ? 2 : directing ? 1.2 : 0.6) else { return }
         last = Date()
 
         let faces = VNDetectFaceRectanglesRequest()
         let saliency = VNGenerateAttentionBasedSaliencyImageRequest()
-        // corpi e animali servono solo a LUMIO DIRECT
-        let bodies = VNDetectHumanRectanglesRequest()
-        let animals = VNRecognizeAnimalsRequest()
-        let objects = VNGenerateObjectnessBasedSaliencyImageRequest()
-        var requests: [VNRequest] = [faces, saliency]
-        if follow {
-            requests.append(bodies)
-            if scene == "Animali" { requests.append(animals) }
-            // gli oggetti in più costano: solo con il telefono fresco
-            if !slow { requests.append(objects) }
-        }
-        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform(requests)
+        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([faces, saliency])
 
         let face = faces.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
         let salient = saliency.results?.first?.salientObjects?.first?.boundingBox
@@ -166,28 +171,6 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var name = face != nil ? "Ritratto" : scene
         if light < 0.15 { name = "Notte" }
         onResult?(CoachResult(subject: center, brightness: light, hasFace: face != nil, scene: name))
-        if follow {
-            var found: [SceneElement] = []
-            for item in faces.results ?? [] {
-                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .face,
-                                          confidence: Double(item.confidence)))
-            }
-            for item in bodies.results ?? [] {
-                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .person,
-                                          confidence: Double(item.confidence)))
-            }
-            for item in animals.results ?? [] {
-                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .animal,
-                                          confidence: Double(item.labels.first?.confidence ?? 0.5)))
-            }
-            let salientObjects = (saliency.results?.first?.salientObjects ?? [])
-                + (objects.results?.first?.salientObjects ?? [])
-            for item in salientObjects {
-                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .object,
-                                          confidence: Double(max(item.confidence, 0.5))))
-            }
-            seed(found, scene: name, confidence: face != nil ? 0.9 : sceneConfidence, brightness: light)
-        }
 
         guard measure, let grid = FrameSampler.grid(pixels) else {
             previousGrid = nil
@@ -203,58 +186,167 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                                    movement: movement))
     }
 
-    // Il soggetto principale e gli elementi secondari (vedi Elements.pick)
-    private func seed(_ found: [SceneElement], scene: String, confidence: Double, brightness: Double) {
-        guard let (main, others) = Elements.pick(found) else {
-            directorScene = DirectorSample(scene: scene, sceneConfidence: confidence, brightness: brightness)
-            tracking = nil
-            onDirector?(directorScene)
-            return
-        }
-        let source = Elements.source(main.kind)
-        directorScene = DirectorSample(subject: main.box, source: source, others: others, scene: scene,
-                                       sceneConfidence: confidence, brightness: brightness)
-        // si riparte da una nuova rilevazione solo ogni tanto o se cambia il tipo di soggetto:
-        // tra una e l'altra il soggetto lo segue il tracciamento, più veloce e più stabile
-        let renew = tracking == nil || trackedSource != source || Date().timeIntervalSince(seededAt) > 2
-        if renew {
-            tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(main.box))
-            trackedSource = source
-            seededAt = Date()
-            onDirector?(directorScene)
-        }
-        // altrimenti il soggetto resta quello del tracciamento; gli elementi secondari
-        // si aggiornano a ogni rilevazione e arrivano con il prossimo fotogramma seguito
+    // MARK: LUMIO DIRECT
+
+    // Il fotogramma ridotto e raddrizzato: da qui in poi le coordinate sono quelle di chi fotografa
+    private func upright(_ pixels: CVPixelBuffer, _ turned: Turn) -> CGImage? {
+        let way: CGImagePropertyOrientation = turned == .left ? .left : turned == .right ? .right : .up
+        let source = CIImage(cvPixelBuffer: pixels).oriented(way)
+        let scale = min(1, 1024 / max(source.extent.width, source.extent.height))
+        let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        return imageContext.createCGImage(small, from: small.extent.integral)
     }
 
-    // Segue il soggetto fotogramma dopo fotogramma
-    private func track(_ pixels: CVPixelBuffer, slow: Bool) {
-        guard Date().timeIntervalSince(lastTrack) > (slow ? 0.35 : 0.12) else { return }
-        guard let seen = tracking else {
-            // soggetto perso con la guida in corso: lo si dice, così la guida sa quanto è passato
-            if locked {
-                lastTrack = Date()
-                var lost = directorScene
-                lost.subject = nil
-                lost.others = []
-                onDirector?(lost)
-            }
-            return
+    // Una rilevazione completa: ogni voce trovata è un voto vero, niente copie
+    private func scan(_ pixels: CVPixelBuffer, _ turned: Turn, slow: Bool) {
+        guard Date().timeIntervalSince(lastScan) > (slow ? 0.7 : 0.3) else { return }
+        lastScan = Date()
+        guard let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) else { return }
+        let reader = SceneReader(grid.turned(turned))
+        let found = elements(in: image, reader: reader, light: slow)
+        // il nome della scena serve solo a scegliere lo stile della composizione
+        if Date().timeIntervalSince(lastScene) > 1 {
+            lastScene = Date()
+            scene = classify(image)
         }
+        onDirector?(DirectorSample(scene: scene, sceneConfidence: sceneConfidence, brightness: reader.reading.mean,
+                                   elements: found, reading: reader.reading))
+    }
+
+    // Tutto quello che si può inquadrare, da rilevatori diversi. Nessuno di questi deve
+    // riconoscere *cosa* è l'oggetto. `light`: solo i più leggeri, se il telefono è caldo
+    private func elements(in image: CGImage, reader: SceneReader, light: Bool) -> [SceneElement] {
+        let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
+        // uno alla volta: se un rilevatore fallisce, gli altri valgono lo stesso
+        func run<R: VNRequest>(_ request: R) -> R {
+            try? handler.perform([request])
+            return request
+        }
+        var found: [SceneElement] = []
+        func add(_ box: Box, _ kind: ElementKind, _ confidence: Double) {
+            found.append(SceneElement(box: box, kind: kind, confidence: confidence,
+                                      contrast: reader.contrast(of: box), light: reader.light(of: box)))
+        }
+        for item in run(VNDetectFaceRectanglesRequest()).results ?? [] {
+            add(FrameSampler.topLeft(item.boundingBox), .face, Double(item.confidence))
+        }
+        let people = VNDetectHumanRectanglesRequest()
+        people.upperBodyOnly = false
+        for item in run(people).results ?? [] {
+            add(FrameSampler.topLeft(item.boundingBox), .person, Double(item.confidence))
+        }
+        for item in run(VNRecognizeAnimalsRequest()).results ?? [] {
+            add(FrameSampler.topLeft(item.boundingBox), .animal, Double(item.confidence))
+        }
+        for item in run(VNGenerateObjectnessBasedSaliencyImageRequest()).results?.first?.salientObjects ?? [] {
+            add(FrameSampler.topLeft(item.boundingBox), .object, max(0.5, Double(item.confidence)))
+        }
+        for item in run(VNGenerateAttentionBasedSaliencyImageRequest()).results?.first?.salientObjects ?? [] {
+            add(FrameSampler.topLeft(item.boundingBox), .region, max(0.5, Double(item.confidence)))
+        }
+        if !light, let mask = run(VNGenerateForegroundInstanceMaskRequest()).results?.first?.instanceMask {
+            // oggetti staccati dallo sfondo, qualunque cosa siano
+            for box in FrameSampler.instances(mask) { add(box, .object, 0.8) }
+        }
+        for region in reader.reading.regions { add(region.box, .region, 0.6) }
+        return Elements.merge(found)
+    }
+
+    // Comincia a seguire un soggetto. Un gestore nuovo ogni volta: Vision ha un numero massimo di
+    // tracciatori per gestore, e riusandolo sempre lo stesso a un certo punto non seguiva più niente
+    private func follow(_ wanted: Box, _ pixels: CVPixelBuffer, _ turned: Turn, refine: Bool) {
+        var box = wanted
+        let reader = FrameSampler.grid(pixels).map { SceneReader($0.turned(turned)) }
+        if refine, !signature.isEmpty, let reader, let image = upright(pixels, turned) {
+            let seen = elements(in: image, reader: reader, light: true)
+            if let real = Reacquire.best(seen, last: wanted, signature: signature, seconds: 0,
+                                         signatureOf: { reader.signature(of: $0) }) { box = real }
+        }
+        start(box, turned)
+        let first = signature.isEmpty
+        if let reader { signature = reader.signature(of: box) }
+        if first { giveName(box, pixels, turned) }
+    }
+
+    private func start(_ box: Box, _ turned: Turn) {
+        // il tracciatore rifiuta riquadri minuscoli o fuori dall'immagine
+        let w = min(max(box.width, 0.04), 1), h = min(max(box.height, 0.04), 1)
+        let safe = Box(x: min(max(box.midX - w / 2, 0), 1 - w), y: min(max(box.midY - h / 2, 0), 1 - h),
+                       width: w, height: h)
+        sequence = VNSequenceRequestHandler()
+        tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(turned.screen(safe)))
+        lastSeen = safe
+        lastSeenAt = Date()
+        lastCheck = Date()
+        doubts = 0
+    }
+
+    // Segue il soggetto; se lo perde lo cerca, e dice sempre alla guida se c'è o no
+    private func track(_ pixels: CVPixelBuffer, _ turned: Turn, slow: Bool) {
+        guard Date().timeIntervalSince(lastTrack) > (slow ? 0.25 : 0.08) else { return }
         lastTrack = Date()
-        let request = VNTrackObjectRequest(detectedObjectObservation: seen)
-        request.trackingLevel = .fast
-        try? sequence.perform([request], on: pixels, orientation: .up)
-        guard let result = request.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 else {
+        if let seen = tracking {
+            let request = VNTrackObjectRequest(detectedObjectObservation: seen)
+            request.trackingLevel = .fast
+            try? sequence.perform([request], on: pixels, orientation: .up)
+            if let result = request.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 {
+                let box = turned.upright(FrameSampler.topLeft(result.boundingBox))
+                if stillTheSame(box, pixels, turned) {
+                    tracking = result
+                    lastSeen = box
+                    lastSeenAt = Date()
+                    onDirector?(DirectorSample(subject: box))
+                    return
+                }
+            }
             tracking = nil
-            return
         }
-        tracking = result
-        var sample = directorScene
-        sample.subject = FrameSampler.topLeft(result.boundingBox)
-        sample.source = trackedSource
-        if locked { sample.others = [] }
-        onDirector?(sample)
+        // perso: si cerca tra quello che si vede ora, senza correre
+        if Date().timeIntervalSince(lastScan) > (slow ? 0.7 : 0.35),
+           let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) {
+            lastScan = Date()
+            let reader = SceneReader(grid.turned(turned))
+            let seen = elements(in: image, reader: reader, light: slow)
+            if let box = Reacquire.best(seen, last: lastSeen, signature: signature,
+                                        seconds: Date().timeIntervalSince(lastSeenAt),
+                                        signatureOf: { reader.signature(of: $0) }) {
+                start(box, turned)
+                onDirector?(DirectorSample(subject: box))
+                return
+            }
+        }
+        onDirector?(DirectorSample())
+    }
+
+    // Una volta al secondo: il riquadro è ancora sul soggetto o è scivolato sullo sfondo?
+    private func stillTheSame(_ box: Box, _ pixels: CVPixelBuffer, _ turned: Turn) -> Bool {
+        guard Date().timeIntervalSince(lastCheck) > 1, !signature.isEmpty,
+              let grid = FrameSampler.grid(pixels) else { return true }
+        lastCheck = Date()
+        let now = SceneReader(grid.turned(turned)).signature(of: box)
+        if SceneReader.similarity(signature, now) < 0.4 {
+            doubts += 1
+            return doubts < 2
+        }
+        doubts = 0
+        // la luce cambia piano: l'impronta la segue
+        signature = zip(signature, now).map { $0 * 0.8 + $1 * 0.2 }
+        return true
+    }
+
+    // Prova a dare un nome al soggetto scelto. Solo un'etichetta: se non è sicuro non dice niente
+    private func giveName(_ box: Box, _ pixels: CVPixelBuffer, _ turned: Turn) {
+        guard let image = upright(pixels, turned) else { return }
+        let request = VNClassifyImageRequest()
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let area = FrameSampler.visionRect(box).insetBy(dx: -0.03, dy: -0.03).intersection(whole)
+        guard !area.isNull, area.width > 0.05, area.height > 0.05 else { return }
+        request.regionOfInterest = area
+        try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+        let sure = (request.results ?? []).filter {
+            $0.confidence > 0.3 && $0.hasMinimumRecall(0.01, forPrecision: 0.9)
+        }
+        if let text = SubjectName.from(sure.map { ($0.identifier, Double($0.confidence)) }) { onSubjectName?(text) }
     }
 
     // Zebra, ombre chiuse, focus peaking e istogramma RGB dai fotogrammi dell'anteprima
@@ -332,8 +424,16 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     private func classify(_ pixels: CVPixelBuffer) -> String {
+        classify(VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up))
+    }
+
+    private func classify(_ image: CGImage) -> String {
+        classify(VNImageRequestHandler(cgImage: image, orientation: .up))
+    }
+
+    private func classify(_ handler: VNImageRequestHandler) -> String {
         let request = VNClassifyImageRequest()
-        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([request])
+        try? handler.perform([request])
         let results = (request.results ?? []).filter { $0.confidence > 0.3 }
         let found = results.map { $0.identifier }
         sceneConfidence = 0
@@ -342,7 +442,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             ("Cibo", ["food", "fruit", "vegetable"]),
             ("Animali", ["animal", "dog", "cat", "bird"]),
             ("Piante", ["flower", "plant", "tree", "foliage"]),
-            ("Edifici", ["structure", "building", "architecture", "monument", "church", "tower", "bridge", "skyscraper"]),
+            ("Edifici", ["building", "architecture", "monument", "church", "tower", "bridge", "skyscraper"]),
             ("Paesaggio", ["mountain", "sky", "beach", "water_body", "land", "hill", "field"])
         ]
         guard let group = groups.first(where: { group in group.1.contains { found.contains($0) } }) else { return "" }

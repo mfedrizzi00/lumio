@@ -234,6 +234,12 @@ struct DirectSession {
 
     private mutating func analyze(_ input: DirectorInput, _ env: DirectEnv) {
         // il tempo parte dalla prima lettura: la fotocamera può metterci un attimo ad avviarsi
+        // se il telefono viene girato a metà analisi si ricomincia: le posizioni di prima non valgono più
+        if input.turn != view.turn {
+            samples = []
+            shaky = 0
+            started = nil
+        }
         let begun = started ?? input.now
         started = begun
         samples.append(input.sample)
@@ -255,7 +261,7 @@ struct DirectSession {
     // C) niente di utilizzabile: si dice perché e cosa fare
     private mutating func decide(_ input: DirectorInput, _ env: DirectEnv) {
         let ranked = SubjectRanker.rank(samples)
-        let stable = ranked.filter { $0.presence >= 0.55 && $0.samples.count >= 2 }
+        let stable = ranked.filter { $0.presence >= 0.6 && $0.samples.count >= 2 }
         let precise = stable.filter { $0.kind != .region }
         let pool = precise.isEmpty ? stable : precise
         let horizon = Self.commonHorizon(samples)
@@ -288,6 +294,7 @@ struct DirectSession {
         if let horizon, basis == .scene || best.kind == .landscape {
             window = Self.level(window, horizon: horizon, keeping: best.pick.box)
         }
+        window = Self.contain(window, best.pick.box)
         lock(basis, best.pick, best.kind, window, best.shot, pool.count, input, env, light)
     }
 
@@ -403,6 +410,16 @@ struct DirectSession {
         let scale = max(1, max(main.box.width, main.box.height) / 0.9)
         let w = Box(x: main.box.midX - ax * scale, y: main.box.midY - ay * scale, width: scale, height: scale)
         return Composition(window: w, anchor: DirectPoint(x: ax, y: ay), included: 0, score: 0.5)
+    }
+
+    // Un soggetto grande messo su un terzo uscirebbe dal bordo: si sposta quanto basta per tenerlo intero
+    private static func contain(_ w: Box, _ box: Box) -> Box {
+        let scale = max(w.width, max(box.width, box.height) / 0.94)
+        func start(_ from: Double, _ low: Double, _ size: Double) -> Double {
+            min(max(from, low + size - 0.97 * scale), low - 0.03 * scale)
+        }
+        let x = w.midX - scale / 2, y = w.midY - scale / 2
+        return Box(x: start(x, box.x, box.width), y: start(y, box.y, box.height), width: scale, height: scale)
     }
 
     // Alza o abbassa l'inquadratura perché l'orizzonte cada su un terzo, senza tagliare il soggetto

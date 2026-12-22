@@ -5,8 +5,9 @@ extension Color {
     static let directReady = Color(red: 0.25, green: 0.85, blue: 0.45)
 }
 
-// LUMIO DIRECT sul mirino: riquadro grande = come deve diventare il soggetto (fisso durante la guida),
-// riquadro piccolo = dove si trova ora, linea tratteggiata = il percorso.
+// LUMIO DIRECT sul mirino: riquadro bianco = il soggetto, dove si trova davvero;
+// riquadro champagne = dove deve arrivare; linea tratteggiata = il percorso.
+// Se alla fine cambierà lo zoom, gli angoli chiari mostrano la parte che resterà nella foto.
 // Si ridisegna da solo, senza toccare il resto della schermata
 struct LumioDirectOverlay: View {
     @ObservedObject var director: DirectorModel
@@ -18,23 +19,13 @@ struct LumioDirectOverlay: View {
             let size = geo.size
             ZStack {
                 Group {
-                    ForEach(Array(view.elements.enumerated()), id: \.offset) { _, box in
-                        // elementi trovati durante l'analisi: appena visibili
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(Color.white.opacity(0.3), lineWidth: 0.75)
-                            .frame(width: Self.rect(box, size).width, height: Self.rect(box, size).height)
-                            .position(x: Self.rect(box, size).midX, y: Self.rect(box, size).midY)
-                    }
                     switch view.stage {
-                    case .analyzing:
-                        if let subject = view.subject {
-                            let r = Self.rect(subject, size)
-                            RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
-                                .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
-                        }
                     case .guiding, .ready:
-                        if let subject = view.subject, let target = view.target {
+                        if let frame = view.frame, !view.searching {
+                            FrameCorners().stroke(Color.white.opacity(0.45), lineWidth: 1)
+                                .frame(width: frame.width * size.width, height: frame.height * size.height)
+                        }
+                        if let subject = view.subject, let target = view.target, !view.searching {
                             guide(subject: subject, target: target, ready: view.stage == .ready, size: size)
                         }
                     default:
@@ -44,8 +35,8 @@ struct LumioDirectOverlay: View {
                 .allowsHitTesting(false)
                 VStack(spacing: 6) {
                     pill(view)
-                    if !director.lensNote.isEmpty && (view.stage == .guiding || view.stage == .ready) {
-                        Text(director.lensNote).font(.caption2).foregroundStyle(.white.opacity(0.75))
+                    if !caption.isEmpty && view.stage == .guiding {
+                        Text(caption).font(.caption2).foregroundStyle(.white.opacity(0.75))
                             .allowsHitTesting(false)
                     }
                     Spacer()
@@ -56,6 +47,11 @@ struct LumioDirectOverlay: View {
             }
             .animation(.easeOut(duration: 0.18), value: view)
         }
+    }
+
+    // una riga piccola: cosa sto inquadrando e, se serve, perché cambierà obiettivo
+    private var caption: String {
+        [director.title, director.lensNote].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func guide(subject: Box, target: Box, ready: Bool, size: CGSize) -> some View {
@@ -102,9 +98,14 @@ struct LumioDirectOverlay: View {
             .padding(.horizontal, 14).padding(.vertical, 8).glass()
             .allowsHitTesting(false)
         case .guiding:
-            if let move = view.move {
+            if view.searching {
+                Text(view.message).font(.footnote.weight(.medium)).foregroundStyle(Color.gold)
+                    .padding(.horizontal, 12).padding(.vertical, 6).glass()
+                    .allowsHitTesting(false)
+            } else if let move = view.move {
                 HStack(spacing: 6) {
-                    Image(systemName: move.symbol)
+                    // telefono in orizzontale: la freccia indica comunque la direzione vera
+                    Image(systemName: move.symbol).rotationEffect(.degrees(view.turn.iconDegrees))
                     Text(move.short)
                 }
                 .font(.footnote.weight(.medium)).foregroundStyle(Color.gold)
@@ -124,8 +125,9 @@ struct LumioDirectOverlay: View {
             .allowsHitTesting(false)
         case .failed, .lost:
             VStack(spacing: 3) {
-                Text(view.message).font(.footnote)
-                Text("Tocca il pulsante per analizzare di nuovo").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                Text(view.message).font(.footnote.weight(.medium))
+                Text(view.tip).font(.caption).foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
             }
             .foregroundStyle(Color.gold)
             .padding(.horizontal, 14).padding(.vertical, 8).glass()
@@ -163,6 +165,21 @@ struct LumioDirectOverlay: View {
                                          y: min(max(raw.midY, 12), size.height - 12) - 12, width: 24, height: 24) : inside
         let w = max(base.width, 14), h = max(base.height, 14)
         return CGRect(x: base.midX - w / 2, y: base.midY - h / 2, width: w, height: h)
+    }
+}
+
+// Solo i quattro angoli di un rettangolo
+struct FrameCorners: Shape {
+    func path(in r: CGRect) -> Path {
+        let arm = min(r.width, r.height) * 0.12
+        var path = Path()
+        for (x, y, dx, dy) in [(r.minX, r.minY, arm, arm), (r.maxX, r.minY, -arm, arm),
+                               (r.minX, r.maxY, arm, -arm), (r.maxX, r.maxY, -arm, -arm)] {
+            path.move(to: CGPoint(x: x + dx, y: y))
+            path.addLine(to: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x, y: y + dy))
+        }
+        return path
     }
 }
 

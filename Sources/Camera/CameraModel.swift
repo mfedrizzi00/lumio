@@ -175,6 +175,12 @@ final class CameraModel: NSObject, ObservableObject {
         coach.onDirector = { [weak self] sample in
             DispatchQueue.main.async { self?.directorSample(sample) }
         }
+        coach.onSubjectName = { [weak self] text in
+            DispatchQueue.main.async {
+                guard let self, self.director.session.isActive else { return }
+                self.director.title = text
+            }
+        }
         refreshDirector()
         coach.onObservation = { [weak self] seen in
             DispatchQueue.main.async { self?.observe(seen) }

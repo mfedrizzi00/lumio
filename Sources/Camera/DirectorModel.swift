@@ -12,10 +12,13 @@ final class DirectorModel: ObservableObject {
     @Published var view = DirectView()
     @Published var lensNote = ""
     @Published var lensLabel = ""
+    @Published var title = ""      // cosa sto inquadrando: "Monitor", "Soggetto", "Paesaggio"...
     @Published var warning: DirectWarning?
     var session = DirectSession()
     var checking = false          // ricontrollo prima dello scatto in corso
     var seenUserZoom = Date.distantPast
+    var turn = Turn.none
+    var light = 0.5              // luce della scena durante l'analisi
 
     func reset() {
         session.stop()
@@ -23,6 +26,7 @@ final class DirectorModel: ObservableObject {
         if view != DirectView() { view = DirectView() }
         if !lensNote.isEmpty { lensNote = "" }
         if !lensLabel.isEmpty { lensLabel = "" }
+        if !title.isEmpty { title = "" }
         if warning != nil { warning = nil }
     }
 }

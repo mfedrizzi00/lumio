@@ -11,7 +11,6 @@ enum SubjectSource: String, Equatable {
 struct DirectorSample: Equatable {
     var subject: Box?
     var source = SubjectSource.salient
-    var others: [SceneElement] = []   // elementi secondari visti nella scena
     var scene = ""              // nome dato da Coach: "Paesaggio", "Animali", "Edifici"...
     var sceneConfidence = 0.0   // 0...1
     var brightness = 0.5
