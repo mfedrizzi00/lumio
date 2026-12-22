@@ -3,8 +3,30 @@ import Foundation
 // Un progetto = l'originale, copiato byte per byte e mai più toccato, più la ricetta.
 // Si salva da solo; alla riapertura si riparte dalla ricetta, sempre dall'originale
 
+// Un momento della cronologia: solo numeri, nessuna copia della foto
+struct RecipeVersion: Codable, Equatable, Identifiable {
+    var id = UUID().uuidString
+    var date: Date
+    var recipe: Recipe
+    var frame: FrameStyle
+
+    // cosa c'è di diverso rispetto a prima, a parole
+    static func summary(_ new: RecipeVersion, after old: RecipeVersion?) -> String {
+        let a = old?.recipe ?? Recipe(), b = new.recipe, oldFrame = old?.frame ?? FrameStyle()
+        if b.isNeutral && !new.frame.enabled { return "Originale" }
+        var parts = Param.allCases.filter { a[$0] != b[$0] }.map { "\($0.title) \($0.text(b[$0]))" }
+        if a.hues != b.hues { parts.append("HSL") }
+        if a.curves != b.curves { parts.append("Curve") }
+        if a.crop != b.crop || a.turns != b.turns || a.flipped != b.flipped { parts.append("Ritaglio") }
+        if oldFrame != new.frame { parts.append("Cornice") }
+        if parts.isEmpty { return "Nessuna differenza" }
+        return parts.count > 4 ? parts.prefix(4).joined(separator: ", ") + " e altre \(parts.count - 4)" : parts.joined(separator: ", ")
+    }
+}
+
 struct StudioProject: Codable, Equatable, Identifiable {
     static let version = 1
+    static let maxVersions = 40
     var id: String
     var original: String            // nome del file originale nella cartella del progetto
     var recipe = Recipe()
@@ -14,6 +36,7 @@ struct StudioProject: Codable, Equatable, Identifiable {
     var bytes: Int                  // dimensione e impronta: per accorgersi se l'originale è cambiato
     var fingerprint: String
     var version = StudioProject.version
+    var versions: [RecipeVersion]?      // cronologia, dalla più vecchia. nil nei progetti di prima
 
     init(id: String, original: String, date: Date, bytes: Int, fingerprint: String) {
         self.id = id
@@ -35,7 +58,31 @@ struct StudioProject: Codable, Equatable, Identifiable {
         bytes = try c.decode(Int.self, forKey: .bytes)
         fingerprint = try c.decode(String.self, forKey: .fingerprint)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        versions = (try? c.decodeIfPresent([RecipeVersion].self, forKey: .versions)) ?? nil
     }
+
+    // Segna lo stato di adesso, se è cambiato dall'ultima volta
+    mutating func keepVersion(date: Date) {
+        var list = versions ?? []
+        if let last = list.last {
+            guard last.recipe != recipe || last.frame != frame else { return }
+        } else {
+            guard isEdited else { return }
+        }
+        list.append(RecipeVersion(date: PhotoRecord.whole(date), recipe: recipe, frame: frame))
+        if list.count > Self.maxVersions { list.removeFirst(list.count - Self.maxVersions) }
+        versions = list
+    }
+
+    // Torna a un momento della cronologia. Lo stato di adesso ci finisce dentro: si può sempre tornare avanti
+    mutating func restore(recipe: Recipe, frame: FrameStyle, date: Date) {
+        keepVersion(date: date)
+        self.recipe = recipe
+        self.frame = frame
+        keepVersion(date: date)
+    }
+
+    mutating func restoreOriginal(date: Date) { restore(recipe: Recipe(), frame: FrameStyle(), date: date) }
 
     var isEdited: Bool { !recipe.isNeutral || frame.enabled }
 }
