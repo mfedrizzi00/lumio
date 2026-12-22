@@ -388,3 +388,11 @@ Ogni cursore; HSL e curve; ritaglio con ogni proporzione e telefono verticale/or
 - RAW e ProRAW: matrici colore, profili DNG e note Apple restano solo nell'originale. LUMIO non scrive file RAW.
 - Il profilo colore di un RAW può risultare «Non disponibile»: è corretto, si assegna allo sviluppo.
 
+| Verifica | Stato |
+|---|---|
+| `swift test` su Linux | **138 test, 0 fallimenti** (6 nuovi su metadati, GPS, RAW e privacy) |
+| Scrittura e rilettura reale in JPEG, HEIF, TIFF | scritta in `StudioMacImageTests`, **non eseguita** |
+| Compilazione iOS completa | **non eseguita** |
+| Prova su iPhone | **non eseguita** |
+
+Da provare su iPhone: ⓘ su una foto HEIC, una ProRAW e una ricevuta via chat (molti dati mancanti); esportare nei tre formati una foto della fotocamera Apple con posizione, prima togliendola e poi includendola, e controllare in Foto; ⓘ su un HDR scattato con LUMIO.
