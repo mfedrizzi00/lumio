@@ -154,6 +154,27 @@ final class StudioMacImageTests: XCTestCase {
         }
     }
 
+    // dal file alla fusione e ritorno, con i dati di scatto; e l'allineamento nostro contro quello di Vision
+    func testFusionFilesRoundTrip() throws {
+        let data = try jpeg("coffee")
+        let read = try FusionFiles.read(data, longSide: nil)
+        XCTAssertEqual(read.image.width, 720)
+        let again = try XCTUnwrap(FusionFiles.floats(FusionFiles.image(read.image)))
+        let worst = zip(again.data, read.image.data).map { abs($0 - $1) }.max() ?? 1
+        XCTAssertLessThan(worst, 0.004)
+        for format in ExportFormat.allCases {
+            var s = ExportSettings()
+            s.format = format
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("fusione-prova.\(format.fileExtension)")
+            let missing = try FusionFiles.write(read.image, properties: read.source.properties, settings: s, to: url)
+            print("MOTORE fusione \(format.rawValue): errore di andata e ritorno \(worst), mancano \(missing)")
+            XCTAssertEqual(missing, [])
+        }
+        let raw = try FusionFiles.read(Data(contentsOf: Self.folder.appendingPathComponent("prova.dng")), longSide: nil)
+        XCTAssertTrue(raw.source.isRaw)
+        print("MOTORE fusione RAW: \(raw.image.width) × \(raw.image.height), luce \(FrameFacts.brightness(raw.image))")
+    }
+
     func testHighResolutionTime() throws {
         let source = try StudioSource(data: jpeg("coffee", scale: 32))     // 5760 × 7680, 44 MP
         var r = LumioPreset.starters[4].recipe

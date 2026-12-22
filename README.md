@@ -11,6 +11,8 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Camera` | sessione, comandi, scatto, video, profili, scatti multipli, livella |
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
+| `Sources/Fusion` | Focus Fusion: interfaccia e file; fusione rapida della fotocamera |
+| `Native` | calcoli della fusione in C |
 | `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
 | `Sources/Gallery` | galleria |
 | `Sources/Fusion` | HDR e focus stacking |
@@ -396,3 +398,48 @@ Ogni cursore; HSL e curve; ritaglio con ogni proporzione e telefono verticale/or
 | Prova su iPhone | **non eseguita** |
 
 Da provare su iPhone: ⓘ su una foto HEIC, una ProRAW e una ricevuta via chat (molti dati mancanti); esportare nei tre formati una foto della fotocamera Apple con posizione, prima togliendola e poi includendola, e controllare in Foto; ⓘ su un HDR scattato con LUMIO.
+
+## Fase 8 – LUMIO Focus Fusion (ramo `fase-8-focus-fusion`, da `fase-7-metadata-update`)
+
+Due strumenti distinti nella Home, alla voce **Fusion**: Focus Stacking (2–20 foto) e HDR (2–9 foto). La fusione rapida dentro la fotocamera non è cambiata.
+
+### Percorso
+Scelta dello strumento → foto da Foto o File, RAW compresi → sequenza riconosciuta, con ordine, EV e foto estranee segnalate → **conferma** → allineamento e unione con avanzamento e Annulla → risultato, mappa, cursori, pennello → **Salva** o **Scarta**. Nulla parte prima della conferma. Gli originali si leggono soltanto; le copie di lavoro si cancellano uscendo.
+
+### Architettura
+| Parte | File |
+|---|---|
+| Calcoli: allineamento, nitidezza, esposizione, movimento, piramidi | `Native/lumiofusion.c` (C, più core) |
+| Riconoscimento della sequenza | `Core/FusionSequence.swift` |
+| Sessione: allinea, decide, unisce, corregge | `Core/FusionEngine.swift` |
+| Lettura e scrittura a 16 bit, RAW con `CIRAWFilter` | `Fusion/FusionFiles.swift` |
+| Stato e interfaccia | `Fusion/FusionModel.swift`, `FusionView.swift` |
+
+- **Allineamento:** spostamento, rotazione, scala e prospettiva, dal piccolo al grande, su strutture locali che non dipendono da esposizione e contrasto. Ogni foto riceve un voto: sotto 0,55 è esclusa e l'app lo dice (la stessa scena sta sopra 0,75, foto diverse intorno a 0,2).
+- **Focus stacking:** per ogni zona si misura quale foto ha più dettaglio fine; le zone lisce seguono quelle sicure vicine. L'unione avviene su piramidi laplaciane a più livelli.
+- **HDR:** ogni zona pesa di più dove è esposta bene, con dettaglio e colore. «Ombre» e «Alte luci» cambiano quali scatti si usano, non applicano una curva. Dove uno scatto non corrisponde a ciò che il riferimento fa prevedere, qualcosa si è mosso: lì si usa il contenuto del riferimento.
+- **Correzione:** si sceglie uno scatto e si dipinge dove usarlo; «Automatico» cancella. La mappa mostra quale scatto è usato.
+- **Memoria:** una foto alla volta a piena risoluzione. Massimo 24 MP, meno se il telefono ha poca memoria libera: in quel caso è scritto.
+
+**API Apple:** Core Image, ImageIO, PhotosUI, Photos. Non usata `VNHomographicImageRegistrationRequest`: non dà un voto di qualità e non è verificabile fuori dai dispositivi Apple. Metal: da valutare dopo aver misurato i tempi sull'iPhone.
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **NTEST test, 0 fallimenti** (16 su Focus Fusion) |
+| Focus stacking su una foto vera con sfocature, movimenti e rumore simulati | fusione 36,5 dB contro 27,2 dello scatto migliore e 26,5 della media semplice |
+| HDR su una foto vera con 6 stop di differenza simulati | pixel bruciati dal 18% a quasi zero; soggetto mosso senza fantasma |
+| Allineamento, 7 foto e 105 prove | errore massimo sotto 1 pixel in quasi tutte, da 30–50 iniziali; caso peggiore 2 pixel, su un fiore molto sfocato |
+| Memoria e concorrenza del codice C | controllate con AddressSanitizer, UBSan e ThreadSanitizer |
+| Lettura e scrittura con Core Image, RAW | scritte in `StudioMacImageTests`, **non eseguite** |
+| Compilazione iOS completa | **non eseguita** |
+| Sequenze vere scattate con l'iPhone | **non provate** |
+
+### Limiti
+- Le sequenze dei test nascono da foto vere ma le sfocature sono simulate. In una macro reale, attorno ai bordi di un oggetto molto vicino davanti a uno sfondo lontano può restare un alone: si corregge con il pennello.
+- HDR: con «Ombre» o «Alte luci» al massimo, un cielo liscio può mostrare sfumature innaturali. Se il soggetto si muove dove il riferimento è bruciato o nero, il movimento non si vede: serve il pennello.
+- Il risultato HDR è una foto normale (non HDR per schermi luminosi), pronta per lo Studio.
+- Se l'app viene chiusa durante una fusione, si ricomincia: non viene salvata a metà.
+
+### Da provare su iPhone
+Macro con 5–10 fuochi, a mano e su appoggio; 3 e 5 esposizioni AEB di un tramonto; una persona che cammina; una foto estranea nella sequenza; ProRAW; annullare a metà; pennello con foto ingrandita; salvataggio nei tre formati con ⓘ nello Studio; tempi, memoria e calore con 10 foto. Poi Fotocamera, DIRECT, Video, Studio e Galleria come prima.

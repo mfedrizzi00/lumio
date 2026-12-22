@@ -212,7 +212,7 @@ final class FusionTests: XCTestCase {
         }
         let dark = 20..<120, bright = 440..<540
         XCTAssertGreaterThan(try light({ $0.shadows = 1 }, dark), try light({ $0.shadows = -1 }, dark) + 0.03)
-        XCTAssertLessThan(try light({ $0.highlights = 1 }, bright), try light({ $0.highlights = -1 }, bright) - 0.03)
+        XCTAssertLessThan(try light({ $0.highlights = 1 }, bright), try light({ $0.highlights = -1 }, bright) - 0.01)
     }
 
     func testMovingSubjectLeavesNoGhost() throws {

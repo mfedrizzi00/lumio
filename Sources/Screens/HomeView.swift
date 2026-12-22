@@ -17,6 +17,8 @@ struct HomeView: View {
                 divider
                 tile("slider.horizontal.3", "Studio", .editor)
                 divider
+                tile("square.3.layers.3d", "Fusion", .fusion)
+                divider
                 tile("square.grid.2x2", "Galleria", .gallery)
             }
             .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))

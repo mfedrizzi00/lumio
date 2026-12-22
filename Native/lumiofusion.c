@@ -558,7 +558,7 @@ void lf_exposure_weights(const float *frames, int n, int w, int h, int reference
     float unit = (w > h ? w : h) / 1000.0f;
     // zone chiare e scure della scena, non del singolo pixel
     lf_gray(frames + c * 3 * reference, (int)c, base);
-    lf_blur(base, base, w, h, fmaxf(2, 14 * unit));
+    lf_blur(base, base, w, h, fmaxf(3, 40 * unit));
     for (int k = 0; k < n; k++) {
         const float *f = frames + c * 3 * k;
         float *out = weights + c * k;
@@ -567,7 +567,7 @@ void lf_exposure_weights(const float *frames, int n, int w, int h, int reference
             size_t i = (size_t)y * w + x;
             const float *p = f + i * 3;
             float hi = fmaxf(p[0], fmaxf(p[1], p[2])), lo = fminf(p[0], fminf(p[1], p[2]));
-            float target = 0.5f - 0.2f * highlights * step3(0.45f, 0.85f, base[i]) + 0.2f * shadows * (1 - step3(0.12f, 0.5f, base[i]));
+            float target = 0.5f - 0.24f * highlights * step3(0.15f, 1.0f, base[i]) + 0.24f * shadows * (1 - step3(0.05f, 0.7f, base[i]));
             float e = (g[i] - target) / 0.2f;
             float expose = expf(-0.5f * e * e);
             // un canale bruciato o vuoto non porta informazione

@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum Screen: Equatable {
-    case home, camera, coach, editor, gallery
+    case home, camera, coach, editor, gallery, fusion
 }
 
 struct ContentView: View {
     @State private var screen = Screen.home
-    @State private var editing: Data?      // foto da aprire nello Studio, dalla Galleria
+    @State private var editing: Data?      // foto da aprire nello Studio, dalla Galleria o da Focus Fusion
+    @State private var origin = Screen.home // dove si torna chiudendo lo Studio
     @ObservedObject private var library = PresetLibrary.shared
 
     var body: some View {
@@ -22,12 +23,18 @@ struct ContentView: View {
                     CameraScreen(startGuided: true) { go(.home) }
                 case .editor:
                     EditorView(data: editing) {
-                        let back: Screen = editing == nil ? .home : .gallery
                         editing = nil
-                        go(back)
+                        go(origin)
+                        origin = .home
                     }
                 case .gallery:
                     GalleryView(onClose: { go(.home) }, onEdit: { data in
+                        editing = data
+                        origin = .gallery
+                        go(.editor)
+                    })
+                case .fusion:
+                    FusionView(onClose: { go(.home) }, onEdit: { data in
                         editing = data
                         go(.editor)
                     })
