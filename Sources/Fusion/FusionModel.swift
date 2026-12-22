@@ -136,7 +136,7 @@ final class FusionModel: ObservableObject {
         cancel = mine
         let read = await Task.detached(priority: .userInitiated) { () -> [Item?] in
             zip(result.files, result.records).map { file, record in
-                autoreleasepool {
+                autoreleasepool { () -> Item? in
                     guard let data = try? Data(contentsOf: file), let read = try? FusionFiles.read(data, longSide: 600) else { return nil }
                     return Self.item(UUID(), file, read, record)
                 }

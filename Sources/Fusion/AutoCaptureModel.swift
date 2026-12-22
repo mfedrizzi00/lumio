@@ -30,6 +30,7 @@ final class AutoCaptureModel: ObservableObject {
         guard !running else { return }
         opened += 1
         let mine = opened
+        isOpen = true
         ready = false
         guard await AVPermission.camera() else {
             message = "Consenti la fotocamera in Impostazioni"
@@ -39,14 +40,13 @@ final class AutoCaptureModel: ObservableObject {
         let ok = await camera.open(wanted)
         // chiusa o cambiata mentre si apriva
         guard mine == opened else {
-            if opened < 0 || !isOpen { camera.close() }
+            if !isOpen { camera.close() }
             return
         }
         guard ok else {
             message = "Questo obiettivo non è disponibile adesso"
             return
         }
-        isOpen = true
         lens = wanted
         formats = await camera.formats()
         if !formats.contains(format) { format = formats.first ?? .heif }
@@ -134,8 +134,8 @@ final class AutoCaptureModel: ObservableObject {
         guard ready, !running, available(kind) else { return }
         // spazio per tutti gli scatti: i RAW pesano
         let each = format == .heif || format == .jpeg ? 6_000_000 : 40_000_000
-        let space = (try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage ?? .max
+        let disk = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        let space = disk?.volumeAvailableCapacityForImportantUsage ?? Int64.max
         guard space > Int64(each * kind.maxFrames + 200_000_000), let session = try? WorkArea.shared.open(WorkSession.capture) else {
             message = CaptureError.diskFull.text
             return
@@ -155,7 +155,7 @@ final class AutoCaptureModel: ObservableObject {
         }
         let focus = self.focus, hdr = self.hdr
         task = Task {
-            let result: Result<SequenceResult, Error>
+            var result: Result<SequenceResult, Error> = .failure(CaptureError.cancelled)
             do { result = .success(try await runner.run(kind, focus: focus, hdr: hdr)) } catch { result = .failure(error) }
             running = false
             task = nil

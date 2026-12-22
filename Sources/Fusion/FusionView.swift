@@ -72,7 +72,7 @@ struct FusionView: View {
         }
     }
 
-    private var framing: Bool { shooting && model.stage == .empty && phase == .active }
+    private var framing: Bool { shooting && model.stage == .empty && phase != .background }
 
     private func back() {
         switch model.stage {

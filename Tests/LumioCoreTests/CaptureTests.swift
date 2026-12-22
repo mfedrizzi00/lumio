@@ -491,16 +491,26 @@ final class CaptureTests: XCTestCase {
         }
         let s = try FusionSession(kind: .focus, images: images, order: Array(images.indices), reference: images.count / 2)
         XCTAssertTrue(s.rejected.isEmpty)
-        let out = try s.preview(s.plan(FusionSettings())).gray
+        let out = try s.preview(s.plan(FusionSettings()))
         let truth = FakeCamera.levels[0]
-        func error(_ g: [Float]) -> Double {
-            var sum = 0.0
-            for y in 10..<390 { for x in 10..<590 { let d = Double(g[y * 600 + x] - truth[y * 600 + x]); sum += d * d } }
-            return -10 * log10(sum / Double(380 * 580))
+        // la scena nitida, letta negli stessi punti del ritaglio
+        func error(_ f: FloatImage) -> Double {
+            let g = f.gray, sx = s.crop.width * 600 / Double(f.width), sy = s.crop.height * 400 / Double(f.height)
+            var sum = 0.0, count = 0.0
+            for y in 10..<(f.height - 10) {
+                for x in 10..<(f.width - 10) {
+                    let u = (Double(x) + 0.5) * sx + s.crop.x * 600 - 0.5, v = (Double(y) + 0.5) * sy + s.crop.y * 400 - 0.5
+                    let a = Int(u), b = Int(v), p = Float(u - Double(a)), q = Float(v - Double(b)), i = b * 600 + a
+                    let t = (truth[i] * (1 - p) + truth[i + 1] * p) * (1 - q) + (truth[i + 600] * (1 - p) + truth[i + 601] * p) * q
+                    let d = Double(g[y * f.width + x] - t)
+                    sum += d * d
+                    count += 1
+                }
+            }
+            return -10 * log10(sum / count)
         }
-        guard out.count == truth.count else { return }      // ritaglio diverso: confronto non valido
-        let best = images.map { error($0.gray) }.max()!
-        print("SEQUENZA completa: scatto migliore \(best) dB, fusione \(error(out)) dB")
+        let best = (0..<s.frames.count).map { error(s.aligned($0)) }.max()!
+        print("SEQUENZA completa: \(s.frames.count) scatti, migliore \(best) dB, fusione \(error(out)) dB")
         XCTAssertGreaterThan(error(out), best + 5)
     }
 }
