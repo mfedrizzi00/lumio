@@ -41,8 +41,8 @@ extension CameraScreen {
             .overlay {
                 if guideOn && camera.directorOn && !camera.isVideo && !magnifying {
                     LumioDirectOverlay(director: camera.director,
-                                       lensTitle: camera.lens.title(tele: Double(camera.teleZoom)),
-                                       cancelAuto: { camera.cancelAutoShot() })
+                                       restart: { camera.restartDirect() },
+                                       shootAnyway: { camera.shootAnyway() })
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
@@ -214,10 +214,9 @@ extension CameraScreen {
                                endExercise: { exercise = nil })
                 }
                 if guideOn && !camera.isVideo {
-                    LumioDirectControls(directOn: camera.directorOn, autoOn: camera.directorAuto,
-                                        panelOn: showCoachPanel,
+                    LumioDirectControls(directOn: camera.directorOn, panelOn: showCoachPanel,
                                         toggleDirect: { camera.directorOn.toggle() },
-                                        toggleAuto: { camera.directorAuto.toggle() },
+                                        restart: { camera.restartDirect() },
                                         togglePanel: { withAnimation(.lumio) { showCoachPanel.toggle() } })
                 }
                 lensBar

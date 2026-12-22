@@ -1,88 +1,160 @@
 import AVFoundation
 import UIKit
 
-// LUMIO DIRECT. Usa l'analisi del Coach (viso, corpo, animali, oggetti, scena, tracciamento),
-// la livella e le fotocamere che l'iPhone ha davvero
+// LUMIO DIRECT – ANALYZE & SHOOT. Usa l'analisi del Coach (viso, corpo, animali, oggetti, scena,
+// tracciamento), la livella e le fotocamere che l'iPhone ha davvero.
+// Fasi: ANALYZE (una volta) → GUIDE (piano bloccato) → READY → CAPTURE (solo se premi tu)
 extension CameraModel {
     // attivo solo in AI Coach, in foto e se l'utente lo vuole
     func refreshDirector() {
         let active = directorOn && coachMode && !isVideo
-        coach.setDirector(active)
-        if !active { director.reset() }
+        if active && !directActive {
+            directActive = true
+            restartDirect()
+        } else if !active && directActive {
+            directActive = false
+            coach.setDirector(false)
+            director.reset()
+        }
     }
 
-    func cancelAutoShot() {
-        director.shooter.cancel()
-        if director.count != nil { director.count = nil }
+    // Nuova analisi (la prima, o richiesta quando la scena cambia)
+    func restartDirect() {
+        guard directorOn, coachMode, !isVideo else { return }
+        coach.setDirector(true)
+        director.warning = nil
+        director.lensNote = ""
+        director.lensLabel = ""
+        director.checking = false
+        director.session.begin(now: Date().timeIntervalSinceReferenceDate)
+        director.view = director.session.view
     }
+
+    private var manualControls: Bool { !values.isEmpty || aperture != nil || macroOn }
 
     @MainActor func directorSample(_ sample: DirectorSample) {
         guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0 else { return }
-        let now = Date().timeIntervalSinceReferenceDate
-        let input = DirectorInput(sample: sample,
-                                  tilt: level.levelVisible ? Advice.tilt(level.roll) : nil,
-                                  shake: level.shake,
-                                  finding: report.first.map { $0.title },
-                                  now: now)
-        let before = director.frame.phase
-        let frame = director.tracker.update(input)
-        if frame != director.frame { director.frame = frame }
-        if frame.phase == .perfect && before != .perfect {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let stage = director.session.view.stage
+        guard stage == .analyzing || director.session.isActive else { return }
+        // se l'utente cambia obiettivo, quella è la scelta
+        if userZoomAt > director.seenUserZoom, Date().timeIntervalSince(userZoomAt) > 0.6 {
+            director.seenUserZoom = userZoomAt
+            if director.session.isActive { director.session.acceptLens(Lens.best(for: zoom, tele: teleZoom)) }
         }
-        let shake = level.shake
-        let light = sample.brightness
+        let input = DirectorInput(sample: sample, tilt: level.levelVisible ? Advice.tilt(level.roll) : nil,
+                                  heading: level.heading, now: Date().timeIntervalSinceReferenceDate)
+        let steady = level.shake < 0.15
+        let hold = manualControls || Date().timeIntervalSince(userZoomAt) < 10
+        let current = (lens, Double(zoom), lensOptions)
         // fuoco e distanza si leggono sulla coda della fotocamera
         queue.async {
             let adjusting = self.device?.isAdjustingFocus ?? true
             // posizione della messa a fuoco: valori bassi = soggetto vicino (stima, non è una misura in metri)
             let near = (self.device?.lensPosition ?? 1) < 0.35
             DispatchQueue.main.async {
-                self.directorStep(frame, now: now, shake: shake, light: light, adjusting: adjusting, near: near)
+                let env = DirectEnv(lens: current.0, zoom: current.1, options: current.2, near: near,
+                                    userHold: hold, focusSettled: !adjusting, steady: steady)
+                self.directorStep(input, env)
             }
         }
     }
 
-    // Scatto automatico e scelta dell'obiettivo
-    @MainActor private func directorStep(_ frame: DirectorFrame, now: Double, shake: Double, light: Double,
-                                         adjusting: Bool, near: Bool) {
-        guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0 else { return }
-        // composizione giusta, soggetto sicuro, telefono fermo, fuoco a posto, luce sufficiente
-        let ready = frame.phase == .perfect && frame.confident && shake < 0.15 && !adjusting && light >= 0.12
-        let fire = director.shooter.update(enabled: directorAuto, ready: ready, now: now)
-        let left = director.shooter.secondsLeft(now: now)
-        if left != director.count {
-            director.count = left
-            if left != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    @MainActor private func directorStep(_ input: DirectorInput, _ env: DirectEnv) {
+        guard directorOn, coachMode, !isVideo, fusionStatus.isEmpty else { return }
+        let before = director.session.view.stage
+        let view = director.session.update(input, env: env)
+        if view != director.view { director.view = view }
+        switch (before, view.stage) {
+        case (.analyzing, .guiding):
+            // decisione presa: da qui si segue solo questo soggetto
+            if let box = input.sample.subject { coach.lockTracking(box) }
+            if let plan = director.session.plan {
+                director.lensLabel = plan.lens.title(tele: Double(teleZoom))
+                director.lensNote = plan.lensReason
+            }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case (.analyzing, .failed), (.guiding, .lost), (.ready, .lost):
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case (.guiding, .ready):
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        default:
+            break
         }
-        if fire {
-            director.count = nil
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            shoot()
-            return
+        // READY: si seleziona l'obiettivo deciso durante l'analisi (una sola volta)
+        if view.stage == .ready, let plan = director.session.plan, !director.session.lensApplied {
+            if plan.lens == env.lens { director.session.lensSwitched() } else { switchToPlannedLens(view) }
         }
-        // durante il conto l'obiettivo non cambia
-        guard director.shooter.phase != .counting, frame.phase != .searching, let window = frame.window,
-              now - director.lastLensCheck > 0.5 else { return }
-        director.lastLensCheck = now
-        chooseLens(window: window, kind: frame.kind, brightness: light, near: near, now: now)
+        if view.stage == .ready && view.shootable && director.warning != nil { director.warning = nil }
     }
 
-    // L'obiettivo cambia da solo, ma solo con un motivo concreto (vedi LensGovernor)
-    // e mai se stai usando i controlli manuali o il selettore ƒ
-    @MainActor private func chooseLens(window: Box, kind: SceneKind, brightness: Double, near: Bool, now: Double) {
-        let manualControls = !values.isEmpty || aperture != nil || macroOn
-        let userHold = manualControls || Date().timeIntervalSince(userZoomAt) < 10
-        guard let advice = director.governor.evaluate(
-            current: lens, zoom: Double(zoom), scale: window.width, kind: kind, brightness: brightness,
-            near: near, options: lensOptions, userHold: userHold, now: now) else { return }
-        director.lensNote = advice.reason
-        // la geometria del mirino cambia: si riparte da zero
-        director.tracker.reset()
-        coach.resetTracking()
-        setZoom(advice.lens.baseZoom(tele: teleZoom), byUser: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            if self.director.lensNote == advice.reason { self.director.lensNote = "" }
+    // Cambio di obiettivo senza perdere la composizione: il soggetto è già mostrato come lo
+    // vedrà il nuovo obiettivo, quindi si rimette lì il tracciamento appena l'immagine si assesta
+    @MainActor private func switchToPlannedLens(_ view: DirectView) {
+        guard let plan = director.session.plan else { return }
+        director.session.lensSwitched()
+        director.session.pause(until: Date().timeIntervalSinceReferenceDate + 0.9)
+        setZoom(plan.lens.baseZoom(tele: teleZoom), byUser: false)
+        if let expected = view.subject {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.coach.lockTracking(expected) }
         }
+    }
+
+    // MARK: CAPTURE
+
+    // true = LUMIO DIRECT gestisce lo scatto (ricontrollo); false = si scatta come sempre
+    func directGate() -> Bool {
+        guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0,
+              director.session.isActive else { return false }
+        if director.checking { return true }
+        director.checking = true
+        Task { @MainActor in
+            let problem = await self.directPrecheck()
+            self.director.checking = false
+            if let problem {
+                self.director.warning = DirectWarning(text: problem)
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            } else {
+                self.director.warning = nil
+                self.captureNow()
+            }
+        }
+        return true
+    }
+
+    // Dopo la pressione: composizione, obiettivo, fuoco e stabilità. nil = tutto a posto
+    @MainActor private func directPrecheck() async -> String? {
+        let start = Date()
+        var problem = "Non sei ancora in posizione"
+        while Date().timeIntervalSince(start) < 1.6 {
+            guard director.session.isActive, let plan = director.session.plan else {
+                return "Il soggetto non è più inquadrato"
+            }
+            let view = director.view
+            if lens != plan.lens {
+                // l'obiettivo giusto non è ancora selezionato
+                if !director.session.lensApplied { switchToPlannedLens(view) }
+                problem = "Obiettivo non ancora selezionato"
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                continue
+            }
+            if view.stage == .ready && view.shootable { return nil }
+            if view.stage != .ready {
+                problem = "Non sei ancora in posizione" + (view.move.map { ": " + $0.text } ?? "")
+            } else if view.message == "Tieni fermo" {
+                problem = "Il telefono non è abbastanza fermo"
+            } else if view.message == "Metto a fuoco…" {
+                problem = "Messa a fuoco in corso"
+            } else {
+                problem = "Obiettivo non ancora selezionato"
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        return problem
+    }
+
+    // "Scatta comunque" dopo un avviso
+    func shootAnyway() {
+        director.warning = nil
+        captureNow()
     }
 }

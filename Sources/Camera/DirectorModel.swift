@@ -1,23 +1,28 @@
 import Combine
 import Foundation
 
-// Stato di Smart Frame. È separato da CameraModel: così i suoi aggiornamenti veloci
+// Avviso prima dello scatto: qualcosa non è a posto
+struct DirectWarning: Equatable {
+    var text: String
+}
+
+// Stato di LUMIO DIRECT. È separato da CameraModel: così i suoi aggiornamenti veloci
 // ridisegnano solo il riquadro e la barra, non tutta la schermata
 final class DirectorModel: ObservableObject {
-    @Published var frame = DirectorFrame.idle
+    @Published var view = DirectView()
     @Published var lensNote = ""
-    @Published var count: Int?          // conto alla rovescia dello scatto automatico
-    var shooter = AutoShooter()
-    var tracker = DirectorTracker()
-    var governor = LensGovernor()
-    var lastLensCheck = 0.0
+    @Published var lensLabel = ""
+    @Published var warning: DirectWarning?
+    var session = DirectSession()
+    var checking = false          // ricontrollo prima dello scatto in corso
+    var seenUserZoom = Date.distantPast
 
     func reset() {
-        tracker.reset()
-        governor.reset()
-        shooter.reset()
-        if count != nil { count = nil }
-        if frame != .idle { frame = .idle }
+        session.stop()
+        checking = false
+        if view != DirectView() { view = DirectView() }
         if !lensNote.isEmpty { lensNote = "" }
+        if !lensLabel.isEmpty { lensLabel = "" }
+        if warning != nil { warning = nil }
     }
 }

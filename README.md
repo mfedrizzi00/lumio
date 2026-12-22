@@ -174,49 +174,43 @@ Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto de
 - Apertura variabile continua (dial ƒ).
 - Disponibilità reale di Foundation Models (serve iOS 27, Apple Intelligence attiva, italiano).
 
-## LUMIO DIRECT (ramo `fase-5-direct`, parte da `fase-5-smart-frame`)
+## LUMIO DIRECT – ANALYZE & SHOOT (ramo `fase-5-direct-3`, parte da `fase-5-direct`)
 
-Nome ufficiale della guida di inquadratura (prima "Smart Frame"). Vive **solo dentro "AI Coach"**, solo in foto. Nella fotocamera principale non c'è nulla. Niente schede permanenti: il mirino resta protagonista e i consigli del Coach si aprono solo con il tasto lampadina.
+Cambio di logica rispetto alla versione precedente, che analizzava di continuo e cambiava idea. Ora: **una analisi, una decisione, una guida che non cambia, scatto solo quando premi tu.** Vive solo dentro "AI Coach", solo in foto. La fotocamera principale non ha nulla.
 
-### Architettura
-| Livello | File | Cosa fa |
-|---|---|---|
-| Analisi (Vision) | `Coach/Coach.swift` | Ogni 0,6 s (2 s a telefono caldo) trova **tutti** i volti, le persone, gli animali (se la scena è "Animali") e le zone salienti (attenzione + oggetti, solo a telefono fresco). Tra una rilevazione e l'altra il soggetto principale è seguito con `VNTrackObjectRequest` (circa 8 volte al secondo). |
-| Scena | `Core/DirectCompose.swift` `Elements` | Sceglie il soggetto principale (viso > persona/animale > oggetto), scarta doppioni e riquadri minuscoli, tiene al massimo 4 elementi secondari. |
-| Composizione | `Core/DirectCompose.swift` `Composer` | Genera candidati (solo il soggetto, soggetto + 1 o 2 elementi vicini) e li valuta: soggetto intero e con aria, grandezza adatta al tipo di foto, linee dei terzi (il centro vale solo per ritratti, edifici e dettagli), occhi sul terzo alto, elementi tagliati dal bordo, primo piano che copre il soggetto, zoom minimo. Sceglie il migliore e non cambia per differenze piccole. |
-| Guida | `Core/LumioDirect.swift` | Tipo di foto, finestra consigliata, riquadro bersaglio, mossa da fare (una alla volta, stabile 0,7 s), stato "perfetto" con isteresi. |
-| Obiettivo | `Core/LumioDirect.swift` `LensGovernor` | Sceglie 0,5×/1×/tele solo se esistono sull'iPhone, con motivo concreto e durevole. |
-| Scatto automatico | `Core/DirectCompose.swift` `AutoShooter` | Macchina a stati: attesa → conto → scatto → blocco finché lasci la posizione. |
-| Camera | `Camera/CameraModel+Director.swift` | Collega tutto: fuoco, stabilità, luce, zoom, scatto. |
-| Interfaccia | `Screens/LumioDirectViews.swift` | Riquadri sottili, linea tratteggiata, una riga di testo, conto alla rovescia. |
+### Cosa è cambiato (analisi del codice precedente)
+| Prima | Ora |
+|---|---|
+| `DirectorTracker` ricalcolava finestra e composizione a ogni lettura (smussata, ma sempre mobile) | `DirectSession` (`Core/DirectSession.swift`): decide **una volta** e congela il piano |
+| `LensGovernor` valutava l'obiettivo di continuo | `LensPlanner.choose` decide l'obiettivo **una volta**, nell'analisi; si seleziona al READY |
+| La rilevazione completa si rifaceva ogni 2 s e poteva cambiare soggetto | Dopo l'analisi il Coach segue **solo** il soggetto scelto (`Coach.lockTracking`) e smette di cercare corpi, animali, oggetti (meno calore) |
+| Scatto automatico con conto alla rovescia | **Rimosso.** Non scatta mai senza la tua pressione |
+| Pannello con testi e tassello obiettivo | Due riquadri, una riga di testo, tre piccoli interruttori |
 
-### Cosa vedi
-- **Riquadro grande** (champagne, verde quando è giusto): come deve diventare il soggetto sullo schermo (posizione e grandezza).
-- **Riquadro piccolo** (bianco): dove si trova ora il soggetto. **Linea tratteggiata** tra i due: il percorso. Quando coincidono, resta solo il riquadro verde.
-- **Elementi secondari**: riquadri bianchissimi appena visibili. Il principale è quello con la guida.
-- **Una riga** in alto: la mossa (Destra, Sinistra, Avvicinati, Allontanati, Inclina su/giù, Alza, Abbassa, Ruota a sinistra/destra) oppure "Puoi scattare" con l'obiettivo in uso. Tratteggiato = soggetto non sicuro ("Buona" invece di "Puoi scattare").
-- **Tre interruttori** sotto il mirino: Direct, scatto automatico, consigli del Coach.
+Non toccati: Fotocamera Pro, Video Pro, selettore ƒ variabile, Cornice, modalità manuale.
 
-### Scatto automatico (spento di serie, lo accendi tu)
-Scatta solo se, per almeno 1 secondo di fila: inquadratura "perfetta", soggetto riconosciuto con sicurezza (viso, persona, animale, oppure scena chiara), telefono fermo (rotazione < 0,15 rad/s), fuoco non in movimento, luce sufficiente. Poi conto da 3 con numero grande. **Si annulla** toccando il numero, premendo l'otturatore (scatto a mano), muovendo il telefono (pausa oltre 0,5 s), spegnendo Direct o lo scatto automatico. Dopo uno scatto o un annullo non riparte finché non lasci la posizione. Se non è sicuro, non scatta.
+### Le quattro fasi
+1. **ANALYZE** (3 s dalla prima lettura): il Coach legge volti, persone, animali, oggetti e scena. La sessione sceglie il soggetto (viso se compare nel 40% delle letture, altrimenti il tipo più frequente, posizione mediana), tiene gli elementi secondari presenti nel 40% delle letture, sceglie il tipo di foto, prova più composizioni (`Composer`) e decide la **posizione e grandezza volute** del soggetto sullo schermo e l'**obiettivo**. Durante l'analisi si vedono solo riquadri tenui e una barretta di avanzamento: nessuna mossa.
+   - Se non c'è un buon risultato lo dice e ti lascia ripetere: "Non vedo un soggetto chiaro", "La scena si muove troppo: tieni fermo", "Non riconosco un soggetto o una scena chiari", "Non trovo una composizione migliore di questa". Tasto "Ripeti l'analisi".
+2. **GUIDE**: il riquadro grande (champagne) è fisso, il riquadro piccolo bianco è il soggetto ora, la linea tratteggiata li collega. Una riga dice la mossa (Destra, Sinistra, Avvicinati, Allontanati, Inclina su/giù, Alza, Abbassa, Ruota a sinistra/destra); cambia solo se resta uguale 0,7 s. Piano, composizione e obiettivo **non cambiano** finché non ripeti l'analisi. Se la scena cambia radicalmente (soggetto perso per più di 1,5 s, o ti sei girato di oltre 40°) lo dice e chiede una nuova analisi.
+   - La guida tiene già conto dell'obiettivo scelto: il soggetto è mostrato come lo vedrebbe quell'obiettivo (ingrandimento attorno al centro), così non devi "avvicinarti" per qualcosa che il tele risolve.
+3. **READY**: riquadro verde. L'obiettivo deciso si seleziona una volta sola (la composizione non si perde: dopo il cambio il tracciamento riparte dalla posizione attesa). Si controllano fuoco e stabilità: "Metto a fuoco…", "Tieni fermo", "Seleziono l'obiettivo…", poi "Pronto a scattare" con l'obiettivo in uso.
+4. **CAPTURE**: scatta solo quando premi. Alla pressione ricontrolla composizione, obiettivo, fuoco e stabilità (aspetta fino a 1,6 s che si assestino). Se tutto è a posto scatta; altrimenti **avvisa prima** ("Non sei ancora in posizione: Spostati a destra", "Il telefono non è abbastanza fermo", "Messa a fuoco in corso", "Obiettivo non ancora selezionato") con due scelte: "Scatta comunque" o "Continua".
 
-### Obiettivo automatico
-Cambia solo se l'obiettivo attuale richiederebbe un ritaglio oltre 2× o sotto 0,8×, il motivo dura 1,2 s, dopo un cambio aspetta 4 s. Non usa l'ultra-grandangolo per ritratti e animali, né ultra/tele con poca luce, né il tele con soggetto vicino. **Non interviene** se stai usando ghiere manuali (EV, ISO, tempo, fuoco, WB), il selettore ƒ, la macro, o se hai cambiato zoom da meno di 10 s. Mai durante il conto dello scatto automatico.
+### Manuale sempre disponibile
+- L'interruttore a mirino spegne Direct: lo scatto è subito quello normale (anche con Direct acceso, durante l'analisi o dopo "perso/cambiata" lo scatto è normale).
+- Se usi ghiere manuali (EV, ISO, tempo, fuoco, WB), il selettore ƒ o la macro, o hai cambiato zoom da meno di 10 s, Direct **non cambia obiettivo** (resta quello attuale). Se scegli tu un altro obiettivo durante la guida, la tua scelta diventa il piano.
 
 ### Limiti dichiarati (nessuna capacità simulata)
-- **Alberi, montagne, cielo, edifici**: Vision li riconosce solo come *tipo di scena* (etichetta), non come riquadri. I riquadri vengono da volti, persone, animali e zone salienti. Una montagna o un albero compaiono come riquadro solo se Vision li ritiene "salienti".
-- **Primo piano / sfondo**: senza mappa di profondità è una **stima per posizione** (elemento grande e più basso del soggetto = primo piano). Serve solo a evitare composizioni in cui copre il soggetto.
-- **Distanza**: mai misurata in metri. La stima si basa sulla grandezza nel mirino e, per il tele, sulla posizione del fuoco (soglia 0,35 non calibrata).
-- Gli elementi secondari si aggiornano a ogni rilevazione (0,6 s), il soggetto principale invece è seguito di continuo.
-- "Spostati" e "Inclina" non si distinguono dall'immagine: per le persone Alza/Abbassa, altrimenti Inclina. La direzione di "Ruota" è dedotta dal segno della livella (da verificare sul telefono).
-- Il tracciamento può perdere il soggetto se si muove molto: torna a "Cerco il soggetto" e riparte dalla rilevazione.
-- Con Direct acceso la freccia verso i terzi e i consigli di composizione del Coach non compaiono (li sostituisce Direct); spento, tornano.
-- Fusioni (HDR, focus stacking, notte): si salva solo la foto unita; gli originali solo se l'unione fallisce. Invariato.
+- Alberi, montagne, cielo, edifici: Vision li dà solo come *tipo di scena*, non come riquadri. I riquadri vengono da volti, persone, animali e zone salienti.
+- Primo piano / sfondo: stima per posizione, non profondità. Distanza: mai misurata in metri (per il tele si usa la posizione del fuoco, soglia 0,35 non calibrata).
+- Il tracciamento (`VNTrackObjectRequest`) può perdere il soggetto se si muove molto: dopo 1,5 s Direct lo dice e chiede una nuova analisi.
+- "Spostati" e "Inclina" non si distinguono dall'immagine: per le persone Alza/Abbassa, altrimenti Inclina. Il verso di "Ruota" è dedotto dal segno della livella (da verificare).
+- Dopo il cambio di obiettivo l'immagine si assesta: per 0,9 s la guida non giudica. Il tracciamento riparte da dove il soggetto dovrebbe essere: con il tele, un soggetto piccolo può risultare difficile da riagganciare (da provare).
+- Con Direct acceso la freccia verso i terzi e i consigli di composizione del Coach non compaiono (li sostituisce Direct).
 
 ### Verifiche
-- **Eseguite**: test automatici su Linux (vedi risultato nell'ultima riga di questa sezione), controllo di sintassi di tutti i file Swift, revisione manuale del codice iOS.
-- **Non eseguite**: compilazione iOS completa con Xcode (il runner Mac di GitHub non parte) e prove sul telefono. Punti a rischio di compilazione: `Coach.swift` (Vision: `VNTrackObjectRequest`, `VNSequenceRequestHandler`, `VNRecognizeAnimalsRequest`, `VNGenerateObjectnessBasedSaliencyImageRequest`), `CameraModel+Director.swift`, `LumioDirectViews.swift` (simboli SF `camera.shutter.button`, `rotate.left`, `arrow.up.to.line`).
-- **Prestazioni** (non misurate sul telefono, da verificare): il lavoro Vision pesante gira ogni 0,6 s sulla coda dei fotogrammi, mai sul thread dell'interfaccia; il tracciamento ogni 0,12 s; con il telefono caldo gli intervalli diventano 2 s e 0,35 s e gli oggetti extra si fermano. Il resto è aritmetica su pochi riquadri.
-- **Da provare sull'iPhone**: fluidità del mirino, calore dopo 5-10 minuti, riquadro che segue il soggetto, conto e scatto automatico (anche l'annullo), frasi di guida (specie "Ruota"), che l'obiettivo non oscilli, che le ghiere manuali e il selettore ƒ restino liberi.
-
-**Risultato test (22 dicembre 2026): `swift test` su Linux, 79 test, 0 errori** (62 precedenti + 17 nuovi: scelta del soggetto, composizione, riquadri, scatto automatico). Compilazione iOS: non eseguita.
+- **Eseguite**: test automatici su Linux (risultato in fondo), controllo di sintassi di tutti i file Swift, revisione manuale del codice iOS.
+- **Non eseguite**: compilazione iOS con Xcode (il runner Mac di GitHub non parte) e prove su iPhone. Punti a rischio di compilazione: `Coach.swift` (Vision: `VNTrackObjectRequest`, `VNSequenceRequestHandler`, `VNRecognizeAnimalsRequest`, `VNGenerateObjectnessBasedSaliencyImageRequest`), `CameraModel+Director.swift`, `LumioDirectViews.swift` (simboli SF `rotate.left`, `arrow.up.to.line`, `plus.magnifyingglass`).
+- **Prestazioni** (da misurare sul telefono): rilevazione pesante ogni 0,6 s solo nei 3 s di analisi; dopo, solo tracciamento (circa 8 al secondo, 3 a telefono caldo) e aritmetica su un riquadro.
+- **Da provare sull'iPhone**: analisi che non cambia idea; riquadro verde che non sfarfalla; cambio di obiettivo al READY senza perdere il soggetto; avviso prima dello scatto e "Scatta comunque"; "Ripeti l'analisi" dopo scena cambiata; che ghiere e selettore ƒ restino liberi; fluidità e calore dopo 5-10 minuti.

@@ -2,9 +2,13 @@ import AVFoundation
 import UIKit
 
 extension CameraModel: AVCapturePhotoCaptureDelegate {
+    // Con LUMIO DIRECT in guida lo scatto passa prima da un ricontrollo; altrimenti scatta subito
     func capture() {
-        // lo scatto a mano ha sempre la precedenza sul conto automatico
-        cancelAutoShot()
+        if directGate() { return }
+        captureNow()
+    }
+
+    func captureNow() {
         guard fusionStatus.isEmpty else { return }
         if isVideo && recording {
             toggleRecording()

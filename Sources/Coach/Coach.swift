@@ -16,7 +16,9 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onObservation: ((CoachSight) -> Void)?
     var onDirector: ((DirectorSample) -> Void)?
     private var directorOn = false
-    private var directorReset = false
+    private var command = LockCommand.none
+    private var locked = false
+    private enum LockCommand { case none, lock(Box), unlock }
     // solo sulla coda dei fotogrammi
     private var tracking: VNDetectedObjectObservation?
     private var trackedSource = SubjectSource.salient
@@ -44,17 +46,18 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.unlock()
     }
 
-    // Smart Frame: segue il soggetto solo finché serve
+    // LUMIO DIRECT: segue il soggetto solo finché serve
     func setDirector(_ on: Bool) {
         lock.lock()
         directorOn = on
-        directorReset = true
+        command = .unlock
         lock.unlock()
     }
 
-    func resetTracking() {
+    // Dopo l'analisi: si segue solo questo soggetto e non si cerca più altro
+    func lockTracking(_ box: Box) {
         lock.lock()
-        directorReset = true
+        command = .lock(box)
         lock.unlock()
     }
 
@@ -111,13 +114,23 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         let (showZebra, showPeaking, showHistogram) = (zebra, peaking, histogram)
         let (runAnalysis, slow, measure) = (analysis, reduced, detail)
-        let follow = directorOn
-        if directorReset {
-            directorReset = false
-            tracking = nil
-        }
+        let directing = directorOn
+        let todo = command
+        command = .none
         lock.unlock()
-        if follow { track(pixels, slow: slow) } else if tracking != nil { tracking = nil }
+        switch todo {
+        case .lock(let box):
+            tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(box))
+            locked = true
+        case .unlock:
+            tracking = nil
+            locked = false
+        case .none:
+            break
+        }
+        // finita l'analisi non si cercano più corpi, animali e oggetti: si risparmia calore
+        let follow = directing && !locked
+        if directing { track(pixels, slow: slow) } else if tracking != nil { tracking = nil }
         if (showZebra != .off || showPeaking != .off || showHistogram)
             && Date().timeIntervalSince(lastOverlay) > (slow ? 0.3 : 0.1) {
             lastOverlay = Date()
@@ -128,7 +141,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         let faces = VNDetectFaceRectanglesRequest()
         let saliency = VNGenerateAttentionBasedSaliencyImageRequest()
-        // corpi e animali servono solo a Smart Frame
+        // corpi e animali servono solo a LUMIO DIRECT
         let bodies = VNDetectHumanRectanglesRequest()
         let animals = VNRecognizeAnimalsRequest()
         let objects = VNGenerateObjectnessBasedSaliencyImageRequest()
@@ -216,7 +229,18 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     // Segue il soggetto fotogramma dopo fotogramma
     private func track(_ pixels: CVPixelBuffer, slow: Bool) {
-        guard let seen = tracking, Date().timeIntervalSince(lastTrack) > (slow ? 0.35 : 0.12) else { return }
+        guard Date().timeIntervalSince(lastTrack) > (slow ? 0.35 : 0.12) else { return }
+        guard let seen = tracking else {
+            // soggetto perso con la guida in corso: lo si dice, così la guida sa quanto è passato
+            if locked {
+                lastTrack = Date()
+                var lost = directorScene
+                lost.subject = nil
+                lost.others = []
+                onDirector?(lost)
+            }
+            return
+        }
         lastTrack = Date()
         let request = VNTrackObjectRequest(detectedObjectObservation: seen)
         request.trackingLevel = .fast
@@ -229,6 +253,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var sample = directorScene
         sample.subject = FrameSampler.topLeft(result.boundingBox)
         sample.source = trackedSource
+        if locked { sample.others = [] }
         onDirector?(sample)
     }
 

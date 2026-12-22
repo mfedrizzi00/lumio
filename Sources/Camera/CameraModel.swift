@@ -73,26 +73,20 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var isVideo = false {
         didSet { if isVideo != oldValue { refreshDirector() } }
     }
-    // Smart Frame – Auto Director: acceso di serie, si spegne in qualsiasi momento
+    // LUMIO DIRECT: acceso di serie, si spegne in qualsiasi momento
     @Published var directorOn = true {
         didSet {
             UserDefaults.standard.set(directorOn, forKey: "director")
             refreshDirector()
         }
     }
-    // true solo quando si è entrati da "AI Coach": Smart Frame esiste solo lì
+    // true solo quando si è entrati da "AI Coach": LUMIO DIRECT esiste solo lì
     var coachMode = false {
         didSet { if coachMode != oldValue { refreshDirector() } }
     }
-    // scatto automatico di LUMIO DIRECT: spento finché non lo accendi
-    @Published var directorAuto = false {
-        didSet {
-            UserDefaults.standard.set(directorAuto, forKey: "directorAuto")
-            if !directorAuto { cancelAutoShot() }
-        }
-    }
     @Published var lensOptions = LensOptions()
     let director = DirectorModel()
+    var directActive = false
     var userZoomAt = Date.distantPast
     @Published var recording = false
     @Published var seconds = 0
@@ -145,7 +139,6 @@ final class CameraModel: NSObject, ObservableObject {
         format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
         timer = saved.integer(forKey: "timer")
         directorOn = saved.object(forKey: "director") as? Bool ?? true
-        directorAuto = saved.bool(forKey: "directorAuto")
         flash = saved.bool(forKey: "flash")
         videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
         videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc

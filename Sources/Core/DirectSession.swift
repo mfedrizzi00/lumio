@@ -150,6 +150,8 @@ struct DirectSession {
     // MARK: ANALYZE
 
     private mutating func analyze(_ input: DirectorInput, _ env: DirectEnv) {
+        // il tempo parte dalla prima lettura: la fotocamera può metterci un attimo ad avviarsi
+        if ticks == 0 { started = input.now }
         ticks += 1
         if input.sample.subject != nil { samples.append(input.sample) }
         view.subject = input.sample.subject

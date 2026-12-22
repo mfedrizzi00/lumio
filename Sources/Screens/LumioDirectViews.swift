@@ -5,49 +5,61 @@ extension Color {
     static let directReady = Color(red: 0.25, green: 0.85, blue: 0.45)
 }
 
-// LUMIO DIRECT sul mirino: riquadro grande = come deve diventare il soggetto,
+// LUMIO DIRECT sul mirino: riquadro grande = come deve diventare il soggetto (fisso durante la guida),
 // riquadro piccolo = dove si trova ora, linea tratteggiata = il percorso.
 // Si ridisegna da solo, senza toccare il resto della schermata
 struct LumioDirectOverlay: View {
     @ObservedObject var director: DirectorModel
-    let lensTitle: String
-    let cancelAuto: () -> Void
+    let restart: () -> Void
+    let shootAnyway: () -> Void
 
     var body: some View {
         GeometryReader { geo in
-            let frame = director.frame
+            let view = director.view
             let size = geo.size
             ZStack {
                 Group {
-                    ForEach(Array(frame.others.enumerated()), id: \.offset) { _, box in
-                        // elementi secondari: appena visibili
+                    ForEach(Array(view.elements.enumerated()), id: \.offset) { _, box in
+                        // elementi trovati durante l'analisi: appena visibili
                         RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
+                            .strokeBorder(Color.white.opacity(0.3), lineWidth: 0.75)
                             .frame(width: Self.rect(box, size).width, height: Self.rect(box, size).height)
                             .position(x: Self.rect(box, size).midX, y: Self.rect(box, size).midY)
                     }
-                    if frame.phase != .searching, let subject = frame.subject, let target = frame.target {
-                        guide(subject: subject, target: target, ready: frame.phase == .perfect,
-                              uncertain: frame.uncertain, size: size)
+                    switch view.stage {
+                    case .analyzing:
+                        if let subject = view.subject {
+                            let r = Self.rect(subject, size)
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
+                                .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
+                        }
+                    case .guiding, .ready:
+                        if let subject = view.subject, let target = view.target {
+                            guide(subject: subject, target: target, ready: view.stage == .ready, size: size)
+                        }
+                    default:
+                        EmptyView()
                     }
-                    VStack(spacing: 6) {
-                        pill(frame)
-                        Spacer()
-                    }
-                    .padding(.top, 10)
-                    .frame(maxWidth: .infinity)
                 }
                 .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.18), value: frame)
-                if let count = director.count {
-                    countdown(count)
+                VStack(spacing: 6) {
+                    pill(view)
+                    if !director.lensNote.isEmpty && (view.stage == .guiding || view.stage == .ready) {
+                        Text(director.lensNote).font(.caption2).foregroundStyle(.white.opacity(0.75))
+                            .allowsHitTesting(false)
+                    }
+                    Spacer()
+                    if let warning = director.warning { warningBar(warning) }
                 }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
             }
+            .animation(.easeOut(duration: 0.18), value: view)
         }
-        .accessibilityElement(children: .contain)
     }
 
-    private func guide(subject: Box, target: Box, ready: Bool, uncertain: Bool, size: CGSize) -> some View {
+    private func guide(subject: Box, target: Box, ready: Bool, size: CGSize) -> some View {
         let colour = ready ? Color.directReady : Color.gold
         let small = Self.rect(subject, size)
         let big = Self.rect(target, size)
@@ -62,7 +74,7 @@ struct LumioDirectOverlay: View {
             }
             // dove deve arrivare il soggetto
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(colour, style: StrokeStyle(lineWidth: ready ? 2 : 1.25, dash: uncertain ? [7, 5] : []))
+                .strokeBorder(colour, lineWidth: ready ? 2 : 1.25)
                 .frame(width: big.width, height: big.height)
                 .position(x: big.midX, y: big.midY)
                 .shadow(color: colour.opacity(ready ? 0.6 : 0.25), radius: ready ? 8 : 3)
@@ -76,51 +88,68 @@ struct LumioDirectOverlay: View {
         }
     }
 
-    // una riga sola: la mossa da fare, oppure "pronto"
-    @ViewBuilder private func pill(_ frame: DirectorFrame) -> some View {
-        switch frame.phase {
-        case .perfect:
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                Text(frame.uncertain ? "Buona" : "Puoi scattare")
-                Text(lensTitle).foregroundStyle(.white.opacity(0.7))
+    // una riga sola: cosa sta facendo o cosa fare
+    @ViewBuilder private func pill(_ view: DirectView) -> some View {
+        switch view.stage {
+        case .analyzing:
+            VStack(spacing: 5) {
+                Text(view.message).font(.footnote.weight(.medium))
+                Capsule().fill(Color.white.opacity(0.2)).frame(width: 90, height: 3)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.gold).frame(width: 90 * view.progress, height: 3)
+                    }
             }
-            .font(.footnote.weight(.medium)).foregroundStyle(Color.directReady)
-            .padding(.horizontal, 12).padding(.vertical, 6).glass()
+            .foregroundStyle(Color.gold)
+            .padding(.horizontal, 14).padding(.vertical, 8).glass()
+            .allowsHitTesting(false)
         case .guiding:
-            if let move = frame.move {
+            if let move = view.move {
                 HStack(spacing: 6) {
                     Image(systemName: move.symbol)
                     Text(move.short)
                 }
                 .font(.footnote.weight(.medium)).foregroundStyle(Color.gold)
                 .padding(.horizontal, 12).padding(.vertical, 6).glass()
+                .allowsHitTesting(false)
             }
-        case .searching:
-            if let move = frame.move {
-                Label(move.short, systemImage: move.symbol)
-                    .font(.footnote).foregroundStyle(Color.gold)
-                    .padding(.horizontal, 12).padding(.vertical, 6).glass()
+        case .ready:
+            HStack(spacing: 6) {
+                Image(systemName: view.shootable ? "checkmark.circle.fill" : "circle.dotted")
+                Text(view.message)
+                if view.shootable && !director.lensLabel.isEmpty {
+                    Text(director.lensLabel).foregroundStyle(.white.opacity(0.7))
+                }
             }
-        }
-        if !director.lensNote.isEmpty {
-            Text(director.lensNote).font(.caption2).foregroundStyle(.white.opacity(0.75))
+            .font(.footnote.weight(.medium)).foregroundStyle(Color.directReady)
+            .padding(.horizontal, 12).padding(.vertical, 6).glass()
+            .allowsHitTesting(false)
+        case .failed, .lost:
+            VStack(spacing: 6) {
+                Text(view.message).font(.footnote)
+                Button(action: restart) {
+                    Label("Ripeti l'analisi", systemImage: "arrow.clockwise").font(.footnote.weight(.medium))
+                }
+            }
+            .foregroundStyle(Color.gold)
+            .padding(.horizontal, 14).padding(.vertical, 8).glass()
+        case .off:
+            EmptyView()
         }
     }
 
-    // conto alla rovescia: toccando si annulla e si torna allo scatto manuale
-    private func countdown(_ count: Int) -> some View {
-        Button(action: cancelAuto) {
-            VStack(spacing: 4) {
-                Text("\(count)").font(.system(size: 72, weight: .ultraLight)).contentTransition(.numericText())
-                Text("Tocca per annullare").font(.caption2).foregroundStyle(.white.opacity(0.75))
+    // qualcosa non va: si dice prima di scattare
+    private func warningBar(_ warning: DirectWarning) -> some View {
+        VStack(spacing: 6) {
+            Text(warning.text).font(.footnote)
+            HStack(spacing: 14) {
+                Button("Scatta comunque", action: shootAnyway)
+                Button("Continua") { director.warning = nil }
             }
-            .foregroundStyle(Color.directReady)
-            .padding(20)
-            .contentShape(Rectangle())
+            .font(.footnote.weight(.medium))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Scatto automatico tra \(count). Tocca per annullare")
+        .foregroundStyle(Color.amber)
+        .padding(.horizontal, 14).padding(.vertical, 8).glass()
+        .padding(.bottom, 56)
     }
 
     // Il riquadro dentro il mirino, con una misura minima per restare visibile
@@ -136,22 +165,19 @@ struct LumioDirectOverlay: View {
     }
 }
 
-// Tre piccoli interruttori, senza testo: Direct, scatto automatico, consigli del Coach
+// Tre piccoli interruttori, senza testo: Direct, nuova analisi, consigli del Coach
 struct LumioDirectControls: View {
     let directOn: Bool
-    let autoOn: Bool
     let panelOn: Bool
     let toggleDirect: () -> Void
-    let toggleAuto: () -> Void
+    let restart: () -> Void
     let togglePanel: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
-            IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT" : "Accendi LUMIO DIRECT",
+            IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT: modalità manuale" : "Accendi LUMIO DIRECT",
                        on: directOn, action: toggleDirect)
-            IconButton(symbol: "camera.shutter.button",
-                       label: autoOn ? "Spegni lo scatto automatico" : "Accendi lo scatto automatico",
-                       on: autoOn, action: toggleAuto)
+            IconButton(symbol: "arrow.clockwise", label: "Ripeti l'analisi", action: restart)
                 .disabled(!directOn)
                 .opacity(directOn ? 1 : 0.3)
             IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
