@@ -214,3 +214,5 @@ Non toccati: Fotocamera Pro, Video Pro, selettore ƒ variabile, Cornice, modalit
 - **Non eseguite**: compilazione iOS con Xcode (il runner Mac di GitHub non parte) e prove su iPhone. Punti a rischio di compilazione: `Coach.swift` (Vision: `VNTrackObjectRequest`, `VNSequenceRequestHandler`, `VNRecognizeAnimalsRequest`, `VNGenerateObjectnessBasedSaliencyImageRequest`), `CameraModel+Director.swift`, `LumioDirectViews.swift` (simboli SF `rotate.left`, `arrow.up.to.line`, `plus.magnifyingglass`).
 - **Prestazioni** (da misurare sul telefono): rilevazione pesante ogni 0,6 s solo nei 3 s di analisi; dopo, solo tracciamento (circa 8 al secondo, 3 a telefono caldo) e aritmetica su un riquadro.
 - **Da provare sull'iPhone**: analisi che non cambia idea; riquadro verde che non sfarfalla; cambio di obiettivo al READY senza perdere il soggetto; avviso prima dello scatto e "Scatta comunque"; "Ripeti l'analisi" dopo scena cambiata; che ghiere e selettore ƒ restino liberi; fluidità e calore dopo 5-10 minuti.
+
+**Risultato test (22 dicembre 2026): `swift test` su Linux, 77 test, 0 errori** (sessione Analyze/Guide/Ready, obiettivo, composizione). Compilazione iOS: non eseguita.
