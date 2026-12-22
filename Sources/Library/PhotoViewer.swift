@@ -1,4 +1,5 @@
 import AVKit
+import ImageIO
 import SwiftUI
 
 // Una foto alla volta, a tutto schermo. Si scorre, si ingrandisce, si organizza
@@ -40,6 +41,31 @@ struct PhotoViewer: View {
     }
 
     var body: some View {
+        stage
+        .sheet(item: $sheet) { s in
+            if let r = record {
+                if s == .info { RecordInfo(record: r) } else { HistorySheet(record: r) }
+            }
+        }
+        .sheet(item: $shared) { ShareFiles(urls: $0.urls) }
+        .sheet(isPresented: $toAlbum) { AlbumPicker(model: model, items: record.map { [$0] } ?? []) { toAlbum = false } }
+        .modifier(DeleteDialog(model: model, plan: $doomed) { removed() })
+        .modifier(ShareDialog(items: $toShare) { list in model.share(list) { shared = SharedFiles(urls: $0) } })
+        .confirmationDialog("Ripristinare l'originale?", isPresented: $askRestore, titleVisibility: .visible) {
+            Button("Ripristina", role: .destructive) { restore() }
+        } message: {
+            Text("Si tolgono tutte le regolazioni. Quelle di adesso restano nella cronologia e puoi riprenderle")
+        }
+        .alert("Nome del luogo", isPresented: $placing) {
+            TextField("Per esempio: Vigna di sopra", text: $placeName)
+            Button("Salva") { if let r = record { model.place([r], placeName) } }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Resta nella Libreria e serve per cercare. La foto non cambia")
+        }
+    }
+
+    private var stage: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             pages.ignoresSafeArea()
@@ -64,27 +90,6 @@ struct PhotoViewer: View {
         .statusBarHidden(bare)
         .onReceive(NotificationCenter.default.publisher(for: LibraryStore.changed).receive(on: DispatchQueue.main)) { _ in refresh += 1 }
         .onChange(of: current) { _, _ in comparing = false }
-        .sheet(item: $sheet) { s in
-            if let r = record {
-                if s == .info { RecordInfo(record: r) } else { HistorySheet(record: r) }
-            }
-        }
-        .sheet(item: $shared) { ShareFiles(urls: $0.urls) }
-        .sheet(isPresented: $toAlbum) { AlbumPicker(model: model, items: record.map { [$0] } ?? []) { toAlbum = false } }
-        .modifier(DeleteDialog(model: model, plan: $doomed) { removed() })
-        .modifier(ShareDialog(items: $toShare) { list in model.share(list) { shared = SharedFiles(urls: $0) } })
-        .confirmationDialog("Ripristinare l'originale?", isPresented: $askRestore, titleVisibility: .visible) {
-            Button("Ripristina", role: .destructive) { restore() }
-        } message: {
-            Text("Si tolgono tutte le regolazioni. Quelle di adesso restano nella cronologia e puoi riprenderle")
-        }
-        .alert("Nome del luogo", isPresented: $placing) {
-            TextField("Per esempio: Vigna di sopra", text: $placeName)
-            Button("Salva") { if let r = record { model.place([r], placeName) } }
-            Button("Annulla", role: .cancel) {}
-        } message: {
-            Text("Resta nella Libreria e serve per cercare. La foto non cambia")
-        }
     }
 
     // dopo l'eliminazione si passa alla vicina
@@ -315,7 +320,7 @@ struct ZoomableImage: UIViewRepresentable {
             addGestureRecognizer(one)
         }
 
-        required init?(coder: NSCoder) { nil }
+        required init?(coder: NSCoder) { fatalError("solo da codice") }
 
         func show(_ image: UIImage) {
             guard picture.image !== image else { return }

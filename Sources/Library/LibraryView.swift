@@ -33,23 +33,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if !model.work.isEmpty { working }
-            if !model.note.isEmpty { noteBar }
-            switch tab {
-            case .photos: photos
-            case .albums:
-                AlbumsView(model: model, onOpen: { a in
-                    var q = LibraryQuery()
-                    q.album = a.id
-                    model.query = q
-                    tab = .photos
-                }, onShare: { shared = SharedFiles(urls: $0) })
-            case .map: LibraryMapView(model: model) { id, ids in opened = Opened(id: id, ids: ids) }
-            }
-            if model.selecting { actions } else { tabs }
-        }
+        content
         .foregroundStyle(.white)
         .tint(Color.gold)
         .background(Color.ink.ignoresSafeArea())
@@ -78,6 +62,26 @@ struct LibraryView: View {
         }
         .modifier(DeleteDialog(model: model, plan: $doomed) {})
         .modifier(ShareDialog(items: $toShare) { list in model.share(list) { shared = SharedFiles(urls: $0) } })
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            header
+            if !model.work.isEmpty { working }
+            if !model.note.isEmpty { noteBar }
+            switch tab {
+            case .photos: photos
+            case .albums:
+                AlbumsView(model: model, onOpen: { a in
+                    var q = LibraryQuery()
+                    q.album = a.id
+                    model.query = q
+                    tab = .photos
+                }, onShare: { shared = SharedFiles(urls: $0) })
+            case .map: LibraryMapView(model: model) { id, ids in opened = Opened(id: id, ids: ids) }
+            }
+            if model.selecting { actions } else { tabs }
+        }
     }
 
     // MARK: testata

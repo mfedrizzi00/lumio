@@ -1,3 +1,4 @@
+import CoreLocation
 import MapKit
 import SwiftUI
 
@@ -53,7 +54,7 @@ struct LibraryMapView: View {
                     Button {
                         Haptics.tap()
                         if c.items.count == 1 { onOpen(c.id, [c.id]) } else { group = c }
-                    } label: { MapPin(cluster: c) }
+                    } label: { PhotoPin(cluster: c) }
                     .buttonStyle(PressStyle())
                 }
             }
@@ -194,7 +195,7 @@ private struct PlaceChip: View {
     }
 }
 
-private struct MapPin: View {
+private struct PhotoPin: View {
     let cluster: MapCluster
     @State private var image: UIImage?
 

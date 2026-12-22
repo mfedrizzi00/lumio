@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreLocation
 
 // Il luogo dello scatto. Spento di serie: si accende solo dalla Libreria. Resta scritto nel file, sul telefono

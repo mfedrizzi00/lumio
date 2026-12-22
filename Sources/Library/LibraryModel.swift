@@ -31,6 +31,7 @@ final class LibraryModel: ObservableObject {
     private var stale = false
     private var typing: Task<Void, Never>?
     private var completing: Task<Void, Never>?
+    private var again = false                   // sono arrivate altre foto mentre si leggeva
     private var job: Task<Void, Never>?
 
     init() {
@@ -188,7 +189,7 @@ final class LibraryModel: ObservableObject {
 
     // MARK: importazione ed esportazione
 
-    private func run(_ title: String, _ action: @escaping () async -> Void) {
+    private func run(_ title: String, _ action: @MainActor @escaping () async -> Void) {
         guard job == nil else { return }
         work = title
         job = Task {
@@ -268,13 +269,19 @@ final class LibraryModel: ObservableObject {
 
     // Dati di scatto mancanti, in sottofondo finché la Libreria è aperta
     func complete() {
-        guard completing == nil else { return }
+        guard completing == nil else {
+            again = true
+            return
+        }
+        again = false
         completing = Task {
             await PhotosLink.complete { [weak self] done, all in
                 self?.reading = done < all ? "Leggo i dati di scatto: \(done) di \(all)" : ""
             }
             reading = ""
+            guard !Task.isCancelled else { return }     // chiusa: chi riapre ne avvia un'altra
             completing = nil
+            if again { complete() }
         }
     }
 }
