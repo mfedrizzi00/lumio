@@ -63,8 +63,9 @@ struct WorkSession: Equatable {
 
     // gli scatti, senza la firma
     var files: [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent != WorkArea.marker }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        // dai nomi, non dagli URL: iOS e macOS li restituiscono con /private davanti e non sarebbero uguali a quelli di `add`
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0 != WorkArea.marker }.sorted().map { folder.appendingPathComponent($0) }
     }
 
     var exists: Bool { FileManager.default.fileExists(atPath: folder.path) }

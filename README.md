@@ -478,6 +478,7 @@ Restano data, fotocamera e parametri dello scatto di riferimento. Si aggiungono 
 | Tipo | Stato |
 |---|---|
 | `swift test` su Linux | **173 test, 0 fallimenti** (19 nuovi) |
+| `swift test` sul Mac di Codemagic | 172 su 173: falliva un confronto di percorsi (`/var` e `/private/var`), corretto e **da rieseguire** |
 | Sequenza fuoco con fotocamera finta davanti a una foto vera, scena da 0,20 a 0,80 | 14 scatti da 0,21 a 0,79; fusione 34,4 dB contro 26,3 dello scatto migliore |
 | Sequenza HDR, stessa prova | −3, −1,5, 0, +2, +4 EV; fuoco e ISO costanti |
 | Annullo, mosso, soggetto o luce che cambiano, calore, interruzione, scatto fallito, obiettivo bloccato | si ferma, cancella gli scatti, ridà gli automatismi |
