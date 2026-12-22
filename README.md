@@ -14,7 +14,7 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Fusion` | Focus Fusion: interfaccia e file; fusione rapida della fotocamera |
 | `Native` | calcoli della fusione in C |
 | `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
-| `Sources/Gallery` | galleria |
+| `Sources/Library` | libreria: foto, album, ricerca, mappa (Fase 9) |
 | `Sources/Fusion` | HDR e focus stacking |
 | `Sources/Storage` | copia di sicurezza degli scatti, lettura degli originali da Foto |
 | `Sources/Design` | colori, marchio, vetro |
