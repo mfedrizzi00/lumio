@@ -216,3 +216,42 @@ Non toccati: Fotocamera Pro, Video Pro, selettore ƒ variabile, Cornice, modalit
 - **Da provare sull'iPhone**: analisi che non cambia idea; riquadro verde che non sfarfalla; cambio di obiettivo al READY senza perdere il soggetto; avviso prima dello scatto e "Scatta comunque"; "Ripeti l'analisi" dopo scena cambiata; che ghiere e selettore ƒ restino liberi; fluidità e calore dopo 5-10 minuti.
 
 **Risultato test (22 dicembre 2026): `swift test` su Linux, 77 test, 0 errori** (sessione Analyze/Guide/Ready, obiettivo, composizione). Compilazione iOS: non eseguita.
+
+## LUMIO DIRECT – Fase 6 «Pearl» (ramo `fase-6-direct-pearl`, da `fase-5-direct-3`)
+
+**Riferimento.** Pearl Camera: Camera Coach. Dalla scheda App Store si osserva solo il flusso: si punta il telefono e si tocca il pulsante, il coach individua il soggetto migliore, indica dove puntare e in che direzione muoversi, e *«quando la mira è giusta lo scatto si blocca e l'obiettivo zooma»*. Il funzionamento interno non è documentato e non è stato copiato: questa è un'implementazione nostra, costruita su quel flusso.
+
+### Perché la versione precedente era incerta (analisi del codice)
+1. **L'analisi partiva da sola** appena si entrava in AI Coach, mentre l'utente muoveva ancora il telefono: leggeva una scena in movimento e poteva bocciarla o sceglierla a caso.
+2. **Il soggetto era il «primo per priorità»** (viso > corpo > oggetto, poi il più grande) letto lettura per lettura; la scelta finale era il tipo più frequente, senza confrontare i candidati.
+3. **Il riquadro da seguire non era quello scelto:** dopo la decisione si agganciava l'ultimo soggetto della lettura, non quello deciso.
+4. Nessun modo di rifare l'analisi se non un tasto piccolo dentro un messaggio.
+
+### Cosa cambia
+| Prima | Ora |
+|---|---|
+| analisi automatica | **pulsante centrale di analisi**: niente parte finché non lo tocchi (nessun calore, nessun consiglio) |
+| primo/priorità per tipo | **classifica per interesse** (`SubjectRanker`): presenza stabile (≥60% delle letture), tipo, grandezza, centralità, fiducia. Un oggetto che compare a tratti o un riquadro piccolo al bordo non vince |
+| si seguiva l'ultima lettura | si segue **proprio il soggetto scelto** (`plan.subject`) |
+| «Ripeti» dentro un messaggio | lo stesso pulsante: analizza → annulla durante l'analisi → riavvia durante la guida |
+| «Seleziono l'obiettivo…» | **«Bloccato…»** → «Metto a fuoco…» → «Pronto a scattare» |
+
+Flusso: **tocchi** → analisi ~3 s (anello di avanzamento, nessun suggerimento) → **guida** (riquadro grande fisso = dove deve stare il soggetto, riquadro piccolo = dov'è, linea tratteggiata, una sola mossa) → **blocco** (riquadro verde, composizione ferma, obiettivo scelto una volta, fuoco e stabilità) → **scatti tu**; dopo la pressione ricontrollo composizione, obiettivo, fuoco e stabilità e, se qualcosa non va, avviso con «Scatta comunque» / «Continua». Lo scatto manuale resta sempre: con Direct spento, in analisi o dopo «scena cambiata» il pulsante scatta come sempre.
+
+Interfaccia: sotto il mirino solo tre tasti (Direct on/off · pulsante di analisi · consigli). Nessuna scheda; i consigli del Coach si aprono solo se li chiedi.
+
+### Architettura (invariata nel resto dell'app)
+`Coach` (Vision) → `DirectorSample` → `DirectSession` (Core, logica pura) → `DirectView` → overlay SwiftUI. Nuovo: `SubjectRanker` in `Sources/Core/DirectCompose.swift`. Pro (ISO, tempo, WB, EV, ƒ), RAW/ProRAW, Video Pro, tutti gli obiettivi: non toccati. Con controlli manuali, ƒ o macro attivi, o zoom cambiato da meno di 10 s, Direct **non cambia obiettivo**.
+
+### Possibile / non possibile
+- **Possibile (fatto):** viso, corpo, animali e oggetti salienti con riquadri; tipo di scena; tracciamento del soggetto scelto; scelta tra 0,5×/1×/tele; blocco; ricontrollo prima dello scatto.
+- **Non fatto:** alberi, montagne, edifici come riquadri (solo come tipo di scena); distanza reale (non misurata: «vicino» è una stima dal fuoco); un modello estetico addestrato che dica *quale* soggetto è «bello» (la classifica è una regola, non un giudizio appreso); sapere cosa farà un soggetto in movimento. Per questi servirebbe un modello dedicato (Core ML) o il sensore LiDAR.
+
+### Apertura variabile (ƒ) – verifica
+Il codice della ƒ variabile è **presente e invariato** rispetto alla fase 4 verificata: ghiera «ƒ variabile» sotto il mirino e chip in Strumenti. Compare **solo** se l'app è compilata con Xcode 27 (`#if compiler(>=6.4)`) **e** l'obiettivo ha il diaframma variabile (iOS 27). Altrimenti spariva in silenzio: ora in Strumenti compare la scritta con il motivo. `codemagic.yaml` usa `xcode: latest`: se la build non è con Xcode 27, la ƒ non si vede. Non verificato su iPhone.
+
+### Verifiche
+- `swift test` su Linux (GitHub Actions, job `test`): **82 test, 0 fallimenti**. Nuovi: soggetto più interessante (non il primo), candidato instabile ignorato, soggetto scelto passato al tracciamento, classifica, nulla parte prima del tocco.
+- Controllo di sintassi Swift (tree-sitter) passato.
+- **Compilazione iOS/Xcode: NON eseguita** (il runner Mac di GitHub non parte). **Prova su iPhone: NON eseguita.**
+- Da verificare su iPhone: che l'analisi parta solo dal tocco; che il soggetto scelto sia quello giusto in scene con più elementi; che il riquadro verde non sfarfalli; il cambio obiettivo al blocco (il tracciamento può perdere soggetti piccoli dopo il tele); «Scatta comunque»; ghiere e ƒ liberi; calore dopo qualche minuto. Punti a rischio di compilazione: `Coach.swift` (Vision), `CameraModel+Director.swift`, `LumioDirectViews.swift`.
