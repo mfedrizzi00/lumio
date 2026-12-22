@@ -21,6 +21,7 @@ struct CameraScreen: View {
     @State var focusAnchor = UnitPoint.center
     @AppStorage("magnify") var magnify = true
     @State var showLessons = false
+    @State var showCoachPanel = false   // i consigli del Coach si aprono solo su richiesta
     @State var exercise: Lesson?
     @Namespace var modeLine
 
@@ -76,6 +77,7 @@ struct CameraScreen: View {
         }
         .onChange(of: guideOn) { _, on in
             camera.coachMode = on
+            if !on { showCoachPanel = false }
             camera.setAnalysis(on)
         }
         .onChange(of: guideOn) { _, on in camera.setCoachDetail(on) }

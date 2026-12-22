@@ -1,118 +1,163 @@
 import SwiftUI
 
 extension Color {
-    // giallo mentre si guida, verde quando l'inquadratura è giusta
-    static let frameYellow = Color(red: 1.0, green: 0.82, blue: 0.1)
-    static let frameGreen = Color(red: 0.25, green: 0.85, blue: 0.45)
+    // champagne mentre si guida, verde quando si può scattare
+    static let directReady = Color(red: 0.25, green: 0.85, blue: 0.45)
 }
 
-// Il riquadro sul mirino: la parte di scena da tenere. Si ridisegna da solo, senza toccare il resto
+// LUMIO DIRECT sul mirino: riquadro grande = come deve diventare il soggetto,
+// riquadro piccolo = dove si trova ora, linea tratteggiata = il percorso.
+// Si ridisegna da solo, senza toccare il resto della schermata
 struct LumioDirectOverlay: View {
     @ObservedObject var director: DirectorModel
+    let lensTitle: String
+    let cancelAuto: () -> Void
 
     var body: some View {
         GeometryReader { geo in
             let frame = director.frame
-            if let window = frame.window, frame.phase != .searching {
-                let size = geo.size
-                let rect = Self.visible(window, in: size)
-                let perfect = frame.phase == .perfect
-                let colour = perfect ? Color.frameGreen : Color.frameYellow
-                let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-                ZStack {
-                    if !perfect {
-                        // dal centro del mirino al riquadro: dove va portato il telefono
-                        Path { path in
-                            path.move(to: centre)
-                            path.addLine(to: CGPoint(x: rect.midX, y: rect.midY))
-                        }
-                        .stroke(colour.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                        Image(systemName: "plus").font(.system(size: 18, weight: .light))
-                            .foregroundStyle(colour).position(centre)
+            let size = geo.size
+            ZStack {
+                Group {
+                    ForEach(Array(frame.others.enumerated()), id: \.offset) { _, box in
+                        // elementi secondari: appena visibili
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
+                            .frame(width: Self.rect(box, size).width, height: Self.rect(box, size).height)
+                            .position(x: Self.rect(box, size).midX, y: Self.rect(box, size).midY)
                     }
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(colour, style: StrokeStyle(lineWidth: perfect ? 3.5 : 3,
-                                                                 dash: frame.uncertain ? [9, 6] : []))
-                        .shadow(color: colour.opacity(0.5), radius: 8)
-                        .frame(width: rect.width, height: rect.height)
-                        .position(x: rect.midX, y: rect.midY)
-                    Circle().fill(colour).frame(width: 14, height: 14)
-                        .position(x: rect.maxX, y: rect.maxY)
-                    if perfect {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 26)).foregroundStyle(colour)
-                            .position(x: rect.midX, y: rect.minY + 24)
+                    if frame.phase != .searching, let subject = frame.subject, let target = frame.target {
+                        guide(subject: subject, target: target, ready: frame.phase == .perfect,
+                              uncertain: frame.uncertain, size: size)
                     }
+                    VStack(spacing: 6) {
+                        pill(frame)
+                        Spacer()
+                    }
+                    .padding(.top, 10)
+                    .frame(maxWidth: .infinity)
                 }
-                .animation(.easeOut(duration: 0.2), value: frame)
+                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.18), value: frame)
+                if let count = director.count {
+                    countdown(count)
+                }
             }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .contain)
     }
 
-    // La parte del riquadro che sta dentro il mirino, sempre visibile anche se la finestra esce
-    static func visible(_ window: Box, in size: CGSize) -> CGRect {
-        let view = CGRect(origin: .zero, size: size)
-        let raw = CGRect(x: window.x * size.width, y: window.y * size.height,
-                         width: window.width * size.width, height: window.height * size.height)
-        let inside = raw.intersection(view)
-        if inside.isNull || inside.width < 40 || inside.height < 40 {
-            let x = min(max(raw.midX, 30), size.width - 30)
-            let y = min(max(raw.midY, 30), size.height - 30)
-            return CGRect(x: x - 30, y: y - 30, width: 60, height: 60)
+    private func guide(subject: Box, target: Box, ready: Bool, uncertain: Bool, size: CGSize) -> some View {
+        let colour = ready ? Color.directReady : Color.gold
+        let small = Self.rect(subject, size)
+        let big = Self.rect(target, size)
+        return ZStack {
+            if !ready {
+                Path { path in
+                    path.move(to: CGPoint(x: small.midX, y: small.midY))
+                    path.addLine(to: CGPoint(x: big.midX, y: big.midY))
+                }
+                .stroke(colour.opacity(0.8), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [4, 4]))
+                Circle().fill(colour).frame(width: 6, height: 6).position(x: big.midX, y: big.midY)
+            }
+            // dove deve arrivare il soggetto
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(colour, style: StrokeStyle(lineWidth: ready ? 2 : 1.25, dash: uncertain ? [7, 5] : []))
+                .frame(width: big.width, height: big.height)
+                .position(x: big.midX, y: big.midY)
+                .shadow(color: colour.opacity(ready ? 0.6 : 0.25), radius: ready ? 8 : 3)
+            // dove si trova ora
+            if !ready {
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(Color.white.opacity(0.85), lineWidth: 1)
+                    .frame(width: small.width, height: small.height)
+                    .position(x: small.midX, y: small.midY)
+            }
         }
-        return inside.insetBy(dx: 5, dy: 5)
+    }
+
+    // una riga sola: la mossa da fare, oppure "pronto"
+    @ViewBuilder private func pill(_ frame: DirectorFrame) -> some View {
+        switch frame.phase {
+        case .perfect:
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                Text(frame.uncertain ? "Buona" : "Puoi scattare")
+                Text(lensTitle).foregroundStyle(.white.opacity(0.7))
+            }
+            .font(.footnote.weight(.medium)).foregroundStyle(Color.directReady)
+            .padding(.horizontal, 12).padding(.vertical, 6).glass()
+        case .guiding:
+            if let move = frame.move {
+                HStack(spacing: 6) {
+                    Image(systemName: move.symbol)
+                    Text(move.short)
+                }
+                .font(.footnote.weight(.medium)).foregroundStyle(Color.gold)
+                .padding(.horizontal, 12).padding(.vertical, 6).glass()
+            }
+        case .searching:
+            if let move = frame.move {
+                Label(move.short, systemImage: move.symbol)
+                    .font(.footnote).foregroundStyle(Color.gold)
+                    .padding(.horizontal, 12).padding(.vertical, 6).glass()
+            }
+        }
+        if !director.lensNote.isEmpty {
+            Text(director.lensNote).font(.caption2).foregroundStyle(.white.opacity(0.75))
+        }
+    }
+
+    // conto alla rovescia: toccando si annulla e si torna allo scatto manuale
+    private func countdown(_ count: Int) -> some View {
+        Button(action: cancelAuto) {
+            VStack(spacing: 4) {
+                Text("\(count)").font(.system(size: 72, weight: .ultraLight)).contentTransition(.numericText())
+                Text("Tocca per annullare").font(.caption2).foregroundStyle(.white.opacity(0.75))
+            }
+            .foregroundStyle(Color.directReady)
+            .padding(20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scatto automatico tra \(count). Tocca per annullare")
+    }
+
+    // Il riquadro dentro il mirino, con una misura minima per restare visibile
+    static func rect(_ box: Box, _ size: CGSize) -> CGRect {
+        let raw = CGRect(x: box.x * size.width, y: box.y * size.height,
+                         width: box.width * size.width, height: box.height * size.height)
+        let view = CGRect(origin: .zero, size: size)
+        let inside = raw.intersection(view)
+        let base = inside.isNull ? CGRect(x: min(max(raw.midX, 12), size.width - 12) - 12,
+                                         y: min(max(raw.midY, 12), size.height - 12) - 12, width: 24, height: 24) : inside
+        let w = max(base.width, 14), h = max(base.height, 14)
+        return CGRect(x: base.midX - w / 2, y: base.midY - h / 2, width: w, height: h)
     }
 }
 
-// Messaggio, obiettivo in uso e interruttore Auto Director / manuale
-struct DirectorBar: View {
-    @ObservedObject var director: DirectorModel
-    let on: Bool
-    let lensTitle: String
-    let toggle: () -> Void
+// Tre piccoli interruttori, senza testo: Direct, scatto automatico, consigli del Coach
+struct LumioDirectControls: View {
+    let directOn: Bool
+    let autoOn: Bool
+    let panelOn: Bool
+    let toggleDirect: () -> Void
+    let toggleAuto: () -> Void
+    let togglePanel: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            IconButton(symbol: "viewfinder", label: on ? "Spegni Auto Director" : "Accendi Auto Director", on: on) {
-                toggle()
-            }
-            if on {
-                status
-            } else {
-                Text("Auto Director spento: scegli tu obiettivo e inquadratura")
-                    .font(.caption).foregroundStyle(Color.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        HStack(spacing: 4) {
+            IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT" : "Accendi LUMIO DIRECT",
+                       on: directOn, action: toggleDirect)
+            IconButton(symbol: "camera.shutter.button",
+                       label: autoOn ? "Spegni lo scatto automatico" : "Accendi lo scatto automatico",
+                       on: autoOn, action: toggleAuto)
+                .disabled(!directOn)
+                .opacity(directOn ? 1 : 0.3)
+            IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
+                       on: panelOn, action: togglePanel)
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .glass(cornerRadius: 22)
-        .animation(.lumio, value: director.frame.phase)
-    }
-
-    @ViewBuilder private var status: some View {
-        let frame = director.frame
-        VStack(alignment: .leading, spacing: 2) {
-            switch frame.phase {
-            case .perfect:
-                Text(frame.message).font(.subheadline.bold()).foregroundStyle(Color.frameGreen)
-                Text("Obiettivo: \(lensTitle) · \(frame.kind.title)").font(.caption)
-                Text(frame.tip).font(.caption).foregroundStyle(Color.gold)
-                    .fixedSize(horizontal: false, vertical: true)
-            case .guiding:
-                Text(frame.message).font(.subheadline.bold()).foregroundStyle(Color.frameYellow)
-                Text("\(frame.kind.title)\(frame.uncertain ? " (non sicuro)" : "") · \(lensTitle)")
-                    .font(.caption).foregroundStyle(Color.muted)
-            case .searching:
-                Text(frame.message).font(.caption).foregroundStyle(Color.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !director.lensNote.isEmpty {
-                Label(director.lensNote, systemImage: "camera.aperture")
-                    .font(.caption).foregroundStyle(Color.gold)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(2)
+        .background(.black.opacity(0.35), in: Capsule())
     }
 }

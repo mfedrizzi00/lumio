@@ -3,6 +3,8 @@ import UIKit
 
 extension CameraModel: AVCapturePhotoCaptureDelegate {
     func capture() {
+        // lo scatto a mano ha sempre la precedenza sul conto automatico
+        cancelAutoShot()
         guard fusionStatus.isEmpty else { return }
         if isVideo && recording {
             toggleRecording()
@@ -28,7 +30,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tick(seconds - 1, run: run) }
     }
 
-    private func shoot() {
+    func shoot() {
         let format = self.effectiveFormat
         let flash = self.flash
         queue.async {

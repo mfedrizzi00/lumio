@@ -84,6 +84,13 @@ final class CameraModel: NSObject, ObservableObject {
     var coachMode = false {
         didSet { if coachMode != oldValue { refreshDirector() } }
     }
+    // scatto automatico di LUMIO DIRECT: spento finché non lo accendi
+    @Published var directorAuto = false {
+        didSet {
+            UserDefaults.standard.set(directorAuto, forKey: "directorAuto")
+            if !directorAuto { cancelAutoShot() }
+        }
+    }
     @Published var lensOptions = LensOptions()
     let director = DirectorModel()
     var userZoomAt = Date.distantPast
@@ -138,6 +145,7 @@ final class CameraModel: NSObject, ObservableObject {
         format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
         timer = saved.integer(forKey: "timer")
         directorOn = saved.object(forKey: "director") as? Bool ?? true
+        directorAuto = saved.bool(forKey: "directorAuto")
         flash = saved.bool(forKey: "flash")
         videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
         videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc

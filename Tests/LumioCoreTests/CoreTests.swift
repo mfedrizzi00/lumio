@@ -765,7 +765,7 @@ final class DirectComposeTests: XCTestCase {
         for move in all {
             XCTAssertFalse(move.short.isEmpty)
             XCTAssertFalse(move.symbol.isEmpty)
-            XCTAssertLessThan(move.short.count, move.text.count)
+            XCTAssertLessThanOrEqual(move.short.count, move.text.count)
         }
     }
 

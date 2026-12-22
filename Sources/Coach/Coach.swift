@@ -131,10 +131,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         // corpi e animali servono solo a Smart Frame
         let bodies = VNDetectHumanRectanglesRequest()
         let animals = VNRecognizeAnimalsRequest()
+        let objects = VNGenerateObjectnessBasedSaliencyImageRequest()
         var requests: [VNRequest] = [faces, saliency]
         if follow {
             requests.append(bodies)
             if scene == "Animali" { requests.append(animals) }
+            // gli oggetti in più costano: solo con il telefono fresco
+            if !slow { requests.append(objects) }
         }
         try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform(requests)
 
@@ -151,10 +154,26 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         if light < 0.15 { name = "Notte" }
         onResult?(CoachResult(subject: center, brightness: light, hasFace: face != nil, scene: name))
         if follow {
-            let body = bodies.results?.max { $0.boundingBox.height < $1.boundingBox.height }?.boundingBox
-            let animal = animals.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
-            seed(face: face, body: body, animal: animal, salient: salient, scene: name,
-                 confidence: face != nil ? 0.9 : sceneConfidence, brightness: light)
+            var found: [SceneElement] = []
+            for item in faces.results ?? [] {
+                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .face,
+                                          confidence: Double(item.confidence)))
+            }
+            for item in bodies.results ?? [] {
+                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .person,
+                                          confidence: Double(item.confidence)))
+            }
+            for item in animals.results ?? [] {
+                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .animal,
+                                          confidence: Double(item.labels.first?.confidence ?? 0.5)))
+            }
+            let salientObjects = (saliency.results?.first?.salientObjects ?? [])
+                + (objects.results?.first?.salientObjects ?? [])
+            for item in salientObjects {
+                found.append(SceneElement(box: FrameSampler.topLeft(item.boundingBox), kind: .object,
+                                          confidence: Double(max(item.confidence, 0.5))))
+            }
+            seed(found, scene: name, confidence: face != nil ? 0.9 : sceneConfidence, brightness: light)
         }
 
         guard measure, let grid = FrameSampler.grid(pixels) else {
@@ -171,31 +190,28 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                                    movement: movement))
     }
 
-    // Il soggetto più affidabile: viso, poi corpo, poi animale, poi ciò che attira lo sguardo
-    private func seed(face: CGRect?, body: CGRect?, animal: CGRect?, salient: CGRect?,
-                      scene: String, confidence: Double, brightness: Double) {
-        var found: (CGRect, SubjectSource)?
-        if let face { found = (face, .face) }
-        else if let body, body.width * body.height > 0.04 { found = (body, .body) }
-        else if let animal { found = (animal, .animal) }
-        else if let salient { found = (salient, .salient) }
-        directorScene = DirectorSample(subject: found.map { FrameSampler.topLeft($0.0) },
-                                       source: found?.1 ?? .salient, scene: scene,
-                                       sceneConfidence: confidence, brightness: brightness)
-        guard let (rect, source) = found else {
+    // Il soggetto principale e gli elementi secondari (vedi Elements.pick)
+    private func seed(_ found: [SceneElement], scene: String, confidence: Double, brightness: Double) {
+        guard let (main, others) = Elements.pick(found) else {
+            directorScene = DirectorSample(scene: scene, sceneConfidence: confidence, brightness: brightness)
             tracking = nil
             onDirector?(directorScene)
             return
         }
+        let source = Elements.source(main.kind)
+        directorScene = DirectorSample(subject: main.box, source: source, others: others, scene: scene,
+                                       sceneConfidence: confidence, brightness: brightness)
         // si riparte da una nuova rilevazione solo ogni tanto o se cambia il tipo di soggetto:
         // tra una e l'altra il soggetto lo segue il tracciamento, più veloce e più stabile
         let renew = tracking == nil || trackedSource != source || Date().timeIntervalSince(seededAt) > 2
         if renew {
-            tracking = VNDetectedObjectObservation(boundingBox: rect)
+            tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(main.box))
             trackedSource = source
             seededAt = Date()
             onDirector?(directorScene)
         }
+        // altrimenti il soggetto resta quello del tracciamento; gli elementi secondari
+        // si aggiornano a ogni rilevazione e arrivano con il prossimo fotogramma seguito
     }
 
     // Segue il soggetto fotogramma dopo fotogramma
