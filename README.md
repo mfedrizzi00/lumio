@@ -426,7 +426,7 @@ Scelta dello strumento → foto da Foto o File, RAW compresi → sequenza ricono
 ### Verifiche
 | Tipo | Stato |
 |---|---|
-| `swift test` su Linux | **NTEST test, 0 fallimenti** (16 su Focus Fusion) |
+| `swift test` su Linux | **154 test, 0 fallimenti** (16 su Focus Fusion) |
 | Focus stacking su una foto vera con sfocature, movimenti e rumore simulati | fusione 36,5 dB contro 27,2 dello scatto migliore e 26,5 della media semplice |
 | HDR su una foto vera con 6 stop di differenza simulati | pixel bruciati dal 18% a quasi zero; soggetto mosso senza fantasma |
 | Allineamento, 7 foto e 105 prove | errore massimo sotto 1 pixel in quasi tutte, da 30–50 iniziali; caso peggiore 2 pixel, su un fiore molto sfocato |
@@ -438,6 +438,7 @@ Scelta dello strumento → foto da Foto o File, RAW compresi → sequenza ricono
 ### Limiti
 - Le sequenze dei test nascono da foto vere ma le sfocature sono simulate. In una macro reale, attorno ai bordi di un oggetto molto vicino davanti a uno sfondo lontano può restare un alone: si corregge con il pennello.
 - HDR: con «Ombre» o «Alte luci» al massimo, un cielo liscio può mostrare sfumature innaturali. Se il soggetto si muove dove il riferimento è bruciato o nero, il movimento non si vede: serve il pennello.
+- La fusione HDR può dare un contrasto più morbido, soprattutto nelle zone chiare: si ridà corpo nello Studio.
 - Il risultato HDR è una foto normale (non HDR per schermi luminosi), pronta per lo Studio.
 - Se l'app viene chiusa durante una fusione, si ricomincia: non viene salvata a metà.
 
