@@ -71,6 +71,15 @@ struct PhotoInfo: Equatable {
                 Row(title: "Parole chiave", value: F.list(iptc["Keywords"]))
             ])
         ]
+        // una fusione fatta da LUMIO dichiara i suoi scatti
+        if let text = F.text(exif["UserComment"]), text.hasPrefix(FusionOrigin.mark) {
+            let parts = text.components(separatedBy: ". "), head = parts[0].dropFirst(FusionOrigin.mark.count + 2)
+            let shots = parts.dropFirst().joined(separator: ". ").components(separatedBy: "; ").filter { !$0.isEmpty }
+            sections.append(Section(title: "Fusione LUMIO", rows: [Row(title: "Tipo", value: String(head))]
+                + shots.enumerated().map { item in
+                    Row(title: "Scatto \(item.offset + 1)", value: item.element.components(separatedBy: ") ").dropFirst().joined(separator: ") "))
+                }))
+        }
         // tutto il resto che c'è nel file, con il nome originale
         let shown: Set<String> = ["LensModel", "FocalLength", "FocalLenIn35mmFilm", "ISOSpeedRatings", "ExposureTime", "FNumber",
                                   "ExposureBiasValue", "WhiteBalance", "MeteringMode", "ExposureProgram", "Flash",
@@ -172,7 +181,7 @@ enum MetadataCheck {
         ("{TIFF}", "Make", "marca"), ("{TIFF}", "Model", "dispositivo"), ("{Exif}", "LensModel", "obiettivo"),
         ("{Exif}", "DateTimeOriginal", "data"), ("{Exif}", "ExposureTime", "tempo"), ("{Exif}", "FNumber", "apertura"),
         ("{Exif}", "ISOSpeedRatings", "ISO"), ("{Exif}", "FocalLength", "focale"), ("{Exif}", "ExposureBiasValue", "compensazione"),
-        ("{GPS}", "Latitude", "posizione"), ("{GPS}", "Longitude", "posizione"),
+        ("{Exif}", "UserComment", "origine della fusione"), ("{GPS}", "Latitude", "posizione"), ("{GPS}", "Longitude", "posizione"),
         ("{IPTC}", "Caption/Abstract", "didascalia"), ("{IPTC}", "Byline", "autore"),
         ("{IPTC}", "CopyrightNotice", "copyright"), ("{IPTC}", "Keywords", "parole chiave")
     ]
