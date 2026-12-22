@@ -40,7 +40,7 @@ extension CameraScreen {
             }
             .overlay {
                 if guideOn && camera.directorOn && !camera.isVideo && !magnifying {
-                    SmartFrameOverlay(director: camera.director)
+                    LumioDirectOverlay(director: camera.director)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium))

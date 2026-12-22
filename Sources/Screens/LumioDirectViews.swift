@@ -7,7 +7,7 @@ extension Color {
 }
 
 // Il riquadro sul mirino: la parte di scena da tenere. Si ridisegna da solo, senza toccare il resto
-struct SmartFrameOverlay: View {
+struct LumioDirectOverlay: View {
     @ObservedObject var director: DirectorModel
 
     var body: some View {

@@ -11,6 +11,7 @@ enum SubjectSource: String, Equatable {
 struct DirectorSample: Equatable {
     var subject: Box?
     var source = SubjectSource.salient
+    var others: [SceneElement] = []   // elementi secondari visti nella scena
     var scene = ""              // nome dato da Coach: "Paesaggio", "Animali", "Edifici"...
     var sceneConfidence = 0.0   // 0...1
     var brightness = 0.5
@@ -49,7 +50,7 @@ enum SceneKind: String, Equatable {
     }
 }
 
-enum SmartFrame {
+enum LumioDirect {
     // Il riquadro da raggiungere. È una finestra con le stesse proporzioni del mirino:
     // quando riempie tutto lo schermo, la composizione è quella consigliata.
     // `width` è la parte di mirino che va tenuta: 0,5 vuol dire "ingrandisci 2 volte".
@@ -117,6 +118,36 @@ enum SmartFrame {
 enum FrameMove: Equatable {
     case right, left, closer, farther, tiltUp, tiltDown, raise, lower, rotateLeft, rotateRight
 
+    var short: String {
+        switch self {
+        case .right: return "Destra"
+        case .left: return "Sinistra"
+        case .closer: return "Avvicinati"
+        case .farther: return "Allontanati"
+        case .tiltUp: return "Inclina su"
+        case .tiltDown: return "Inclina giù"
+        case .raise: return "Alza"
+        case .lower: return "Abbassa"
+        case .rotateLeft: return "Ruota a sinistra"
+        case .rotateRight: return "Ruota a destra"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .right: return "arrow.right"
+        case .left: return "arrow.left"
+        case .closer: return "plus.magnifyingglass"
+        case .farther: return "minus.magnifyingglass"
+        case .tiltUp: return "arrow.up"
+        case .tiltDown: return "arrow.down"
+        case .raise: return "arrow.up.to.line"
+        case .lower: return "arrow.down.to.line"
+        case .rotateLeft: return "rotate.left"
+        case .rotateRight: return "rotate.right"
+        }
+    }
+
     var text: String {
         switch self {
         case .right: return "Spostati a destra"
@@ -144,6 +175,10 @@ struct DirectorFrame: Equatable {
     var kind = SceneKind.generic
     var uncertain = false      // soggetto non riconosciuto con sicurezza
     var tip = ""
+    var subject: Box?          // posizione attuale del soggetto
+    var target: Box?           // dove e quanto grande dovrebbe essere il soggetto
+    var others: [Box] = []     // elementi secondari
+    var confident: Bool { !uncertain }
 
     var message: String {
         switch phase {
@@ -197,6 +232,7 @@ struct DirectorTracker {
     private(set) var frame = DirectorFrame.idle
     private var smooth: Box?
     private var smoothKind = SceneKind.generic
+    private var group = 0
     private var lastSeen = -100.0
     private var okCount = 0
     private var perfect = false
@@ -225,7 +261,16 @@ struct DirectorTracker {
         }
         lastSeen = input.now
         let kind = SceneKind.from(input.sample)
-        let target = SmartFrame.window(for: subject, source: input.sample.source, kind: kind)
+        let target: Box
+        if input.sample.others.isEmpty {
+            target = LumioDirect.window(for: subject, source: input.sample.source, kind: kind)
+            group = 0
+        } else {
+            let main = SceneElement(box: subject, kind: Self.elementKind(input.sample.source), confidence: 1)
+            let chosen = Composer.best(main: main, others: input.sample.others, kind: kind, previous: group)
+            target = chosen.window
+            group = chosen.included
+        }
         if let old = smooth, kind == smoothKind {
             let k = 0.4
             smooth = Box(x: old.x + (target.x - old.x) * k, y: old.y + (target.y - old.y) * k,
@@ -247,12 +292,18 @@ struct DirectorTracker {
         okCount = inPlace && straight ? okCount + 1 : 0
         perfect = inPlace && straight && okCount >= 2
 
-        let uncertain = input.sample.source == .salient && kind == .generic
+        // soggetto trovato solo come "zona che attira lo sguardo" e scena non chiara: non è sicuro
+        let confident = input.sample.source != .salient || (kind != .generic && input.sample.sceneConfidence >= 0.5)
         var next = DirectorFrame(phase: perfect ? .perfect : .guiding, window: w, move: nil,
-                                 kind: kind, uncertain: uncertain, tip: "")
+                                 kind: kind, uncertain: !confident, tip: "")
+        // dove dovrebbe stare il soggetto sullo schermo quando la composizione è raggiunta
+        next.subject = subject
+        next.target = Box(x: (subject.x - w.x) / w.width, y: (subject.y - w.y) / w.height,
+                          width: subject.width / w.width, height: subject.height / w.height)
+        next.others = input.sample.others.map { $0.box }
         if perfect {
             instruction.force(nil)
-            next.tip = SmartFrame.finalTip(kind: kind, brightness: input.sample.brightness,
+            next.tip = LumioDirect.finalTip(kind: kind, brightness: input.sample.brightness,
                                            shake: input.shake, finding: input.finding)
         } else {
             let wanted = Self.choose(cx: cx, cy: cy, scale: scale, tilt: tilt, person: input.sample.source == .face
@@ -261,6 +312,15 @@ struct DirectorTracker {
         }
         frame = next
         return next
+    }
+
+    static func elementKind(_ source: SubjectSource) -> ElementKind {
+        switch source {
+        case .face: return .face
+        case .body: return .person
+        case .animal: return .animal
+        case .salient: return .object
+        }
     }
 
     static func rollMove(_ tilt: Double?, limit: Double) -> FrameMove? {
@@ -330,7 +390,7 @@ struct LensGovernor {
         }
     }
 
-    // `scale`: parte di mirino che serve (da SmartFrame.window). `zoom`: zoom totale ora
+    // `scale`: parte di mirino che serve (da LumioDirect.window). `zoom`: zoom totale ora
     mutating func evaluate(current: Lens, zoom: Double, scale: Double, kind: SceneKind, brightness: Double,
                            near: Bool, options: LensOptions, userHold: Bool, now: Double) -> LensAdvice? {
         func base(_ lens: Lens) -> Double { Double(lens.baseZoom(tele: CGFloat(options.teleRatio))) }

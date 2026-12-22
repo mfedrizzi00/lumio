@@ -418,7 +418,7 @@ final class CoachApplyTests: XCTestCase {
     }
 }
 
-final class SmartFrameTests: XCTestCase {
+final class LumioDirectTests: XCTestCase {
     let both = LensOptions(hasUltra: true, hasTele: true, teleRatio: 4)
 
     func face(_ x: Double, _ y: Double, size: Double = 0.15) -> DirectorSample {
@@ -442,19 +442,19 @@ final class SmartFrameTests: XCTestCase {
 
     func testSmallFaceAsksToZoomIn() {
         let s = face(0.5, 0.4, size: 0.15)
-        let w = SmartFrame.window(for: s.subject!, source: .face, kind: .portrait)
+        let w = LumioDirect.window(for: s.subject!, source: .face, kind: .portrait)
         XCTAssertEqual(w.width, 0.5, accuracy: 1e-9)           // 0,15 / 0,30
         XCTAssertEqual(w.midX, 0.5, accuracy: 0.001)          // centrato: resta al centro
     }
 
     func testLandscapeNeverAsksToBackAway() {
-        let w = SmartFrame.window(for: Box(x: 0.1, y: 0.1, width: 0.8, height: 0.8), source: .salient, kind: .landscape)
+        let w = LumioDirect.window(for: Box(x: 0.1, y: 0.1, width: 0.8, height: 0.8), source: .salient, kind: .landscape)
         XCTAssertEqual(w.width, 1, accuracy: 1e-9)
     }
 
     func testSubjectOnOneSideGoesToThird() {
         let subject = Box(x: 0.1, y: 0.45, width: 0.15, height: 0.15)
-        let w = SmartFrame.window(for: subject, source: .salient, kind: .landscape)
+        let w = LumioDirect.window(for: subject, source: .salient, kind: .landscape)
         // il soggetto (centro 0,175) deve cadere sul terzo sinistro della finestra
         XCTAssertEqual((subject.midX - w.x) / w.width, 1.0 / 3, accuracy: 1e-9)
     }
@@ -539,11 +539,11 @@ final class SmartFrameTests: XCTestCase {
     }
 
     func testFinalTipOnlyUsesRealActions() {
-        XCTAssertEqual(SmartFrame.finalTip(kind: .portrait, brightness: 0.5, shake: 0.5, finding: nil),
+        XCTAssertEqual(LumioDirect.finalTip(kind: .portrait, brightness: 0.5, shake: 0.5, finding: nil),
                        "Tieni fermo il telefono prima di scattare")
-        XCTAssertTrue(SmartFrame.finalTip(kind: .portrait, brightness: 0.1, shake: 0, finding: nil).contains("luce"))
-        XCTAssertEqual(SmartFrame.finalTip(kind: .landscape, brightness: 0.5, shake: 0, finding: "Alza l'EV"), "Alza l'EV")
-        XCTAssertTrue(SmartFrame.finalTip(kind: .portrait, brightness: 0.5, shake: 0, finding: nil).contains("viso"))
+        XCTAssertTrue(LumioDirect.finalTip(kind: .portrait, brightness: 0.1, shake: 0, finding: nil).contains("luce"))
+        XCTAssertEqual(LumioDirect.finalTip(kind: .landscape, brightness: 0.5, shake: 0, finding: "Alza l'EV"), "Alza l'EV")
+        XCTAssertTrue(LumioDirect.finalTip(kind: .portrait, brightness: 0.5, shake: 0, finding: nil).contains("viso"))
     }
 
     // MARK: obiettivi
@@ -646,5 +646,196 @@ final class SmartFrameTests: XCTestCase {
     func testLensTitle() {
         XCTAssertEqual(Lens.tele.title(tele: 4), "Tele 4×")
         XCTAssertEqual(Lens.wide.title(tele: 4), "1× principale")
+    }
+}
+
+final class DirectComposeTests: XCTestCase {
+    func el(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ kind: ElementKind = .object,
+            _ c: Double = 0.8) -> SceneElement {
+        SceneElement(box: Box(x: x, y: y, width: w, height: h), kind: kind, confidence: c)
+    }
+
+    func testMainSubjectPriority() {
+        let face = el(0.4, 0.2, 0.1, 0.1, .face, 0.9)
+        let person = el(0.3, 0.2, 0.3, 0.6, .person, 0.9)
+        let tree = el(0.7, 0.3, 0.2, 0.4, .object, 0.9)
+        let picked = Elements.pick([tree, person, face])
+        XCTAssertEqual(picked?.main.kind, .face)
+        // la persona contiene il viso: non è un elemento a parte; l'albero sì
+        XCTAssertEqual(picked?.others, [tree])
+    }
+
+    func testPickDropsWeakAndTinyAndCapsAtFour() {
+        XCTAssertNil(Elements.pick([el(0.1, 0.1, 0.01, 0.01), el(0.5, 0.5, 0.2, 0.2, .object, 0.1)]))
+        var many: [SceneElement] = [el(0.4, 0.4, 0.2, 0.2, .animal)]
+        for index in 0..<8 { many.append(el(Double(index) * 0.11, 0.05, 0.08, 0.08)) }
+        let picked = Elements.pick(many)
+        XCTAssertEqual(picked?.main.kind, .animal)
+        XCTAssertEqual(picked?.others.count, 4)
+    }
+
+    func testRelationIsPositionalEstimate() {
+        let main = Box(x: 0.4, y: 0.3, width: 0.2, height: 0.2)
+        XCTAssertEqual(Elements.relation(of: Box(x: 0.2, y: 0.7, width: 0.5, height: 0.25), to: main), .foreground)
+        XCTAssertEqual(Elements.relation(of: Box(x: 0.7, y: 0.1, width: 0.2, height: 0.1), to: main), .background)
+    }
+
+    func testNearbyElementAddsAGroupCandidate() {
+        let main = el(0.30, 0.40, 0.12, 0.12, .animal)
+        let near = el(0.55, 0.42, 0.10, 0.10)
+        let far = el(0.9, 0.9, 0.06, 0.06)
+        XCTAssertEqual(Composer.candidates(main: main, others: [far], kind: .animal).count, 1)
+        let both = Composer.candidates(main: main, others: [near], kind: .animal)
+        XCTAssertEqual(both.map { $0.included }, [0, 1])
+        // soggetto sul terzo sinistro, l'altro elemento riempie il lato opposto
+        XCTAssertEqual(both[1].anchor.x, 1.0 / 3, accuracy: 1e-9)
+    }
+
+    func testSingleSubjectIsNotJustCentred() {
+        let main = el(0.1, 0.45, 0.15, 0.15)
+        let candidate = Composer.candidates(main: main, others: [], kind: .landscape)[0]
+        let px = (main.box.midX - candidate.window.x) / candidate.window.width
+        XCTAssertEqual(px, 1.0 / 3, accuracy: 1e-9)
+    }
+
+    func testSubjectOutsideWindowScoresWorse() {
+        let main = Box(x: 0.4, y: 0.4, width: 0.12, height: 0.12)
+        let good = Box(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        let cut = Box(x: 0.46, y: 0.2, width: 0.6, height: 0.6)
+        XCTAssertGreaterThan(Composer.score(good, main: main, others: [], included: [], kind: .landscape, source: .salient),
+                             Composer.score(cut, main: main, others: [], included: [], kind: .landscape, source: .salient))
+    }
+
+    func testIncludedSecondaryGivesBonus() {
+        let main = Box(x: 0.3, y: 0.4, width: 0.1, height: 0.1)
+        let other = SceneElement(box: Box(x: 0.55, y: 0.4, width: 0.1, height: 0.1), kind: .object, confidence: 0.8)
+        let w = Box(x: 0.15, y: 0.2, width: 0.6, height: 0.6)
+        let with = Composer.score(w, main: main, others: [other], included: [other.box], kind: .landscape, source: .salient)
+        let without = Composer.score(w, main: main, others: [other], included: [], kind: .landscape, source: .salient)
+        XCTAssertEqual(with - without, 0.1, accuracy: 1e-9)
+    }
+
+    func testGroupDoesNotFlipBetweenNearlyEqualChoices() {
+        let main = el(0.30, 0.40, 0.12, 0.12, .animal)
+        let near = el(0.52, 0.42, 0.10, 0.10)
+        let all = Composer.candidates(main: main, others: [near], kind: .animal)
+        let single = all.first { $0.included == 0 }!
+        let kept = Composer.best(main: main, others: [near], kind: .animal, previous: 0)
+        // se la differenza è piccola resta la scelta precedente
+        if all.map({ $0.score }).max()! - single.score < 0.15 { XCTAssertEqual(kept.included, 0) }
+    }
+
+    // MARK: riquadri e tracker
+
+    func testTargetIsWhereSubjectShouldBe() {
+        var tracker = DirectorTracker()
+        let sample = DirectorSample(subject: Box(x: 0.425, y: 0.325, width: 0.15, height: 0.15), source: .face,
+                                    scene: "Ritratto", sceneConfidence: 0.9, brightness: 0.5)
+        let frame = tracker.update(DirectorInput(sample: sample, tilt: 0, now: 0))
+        // soggetto piccolo: sullo schermo dovrà essere grande il doppio, restando centrato
+        XCTAssertEqual(frame.target?.width ?? 0, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(frame.target?.midX ?? 0, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(frame.subject, sample.subject)
+    }
+
+    func testOthersAreCarriedToTheFrame() {
+        var tracker = DirectorTracker()
+        let other = el(0.7, 0.6, 0.1, 0.1)
+        let sample = DirectorSample(subject: Box(x: 0.2, y: 0.3, width: 0.15, height: 0.15),
+                                    source: .face, others: [other], scene: "Ritratto", sceneConfidence: 0.9, brightness: 0.5)
+        let frame = tracker.update(DirectorInput(sample: sample, tilt: 0, now: 0))
+        XCTAssertEqual(frame.others, [other.box])
+        XCTAssertNotNil(frame.window)
+    }
+
+    func testConfidenceNeedsRealSubject() {
+        var tracker = DirectorTracker()
+        let guess = DirectorSample(subject: Box(x: 0.3, y: 0.3, width: 0.2, height: 0.2), source: .salient,
+                                   scene: "", sceneConfidence: 0, brightness: 0.5)
+        XCTAssertFalse(tracker.update(DirectorInput(sample: guess, tilt: 0, now: 0)).confident)
+        tracker.reset()
+        var known = guess
+        known.scene = "Paesaggio"
+        known.sceneConfidence = 0.8
+        XCTAssertTrue(tracker.update(DirectorInput(sample: known, tilt: 0, now: 0)).confident)
+    }
+
+    func testMoveHasShortTextAndSymbol() {
+        let all: [FrameMove] = [.right, .left, .closer, .farther, .tiltUp, .tiltDown, .raise, .lower, .rotateLeft, .rotateRight]
+        for move in all {
+            XCTAssertFalse(move.short.isEmpty)
+            XCTAssertFalse(move.symbol.isEmpty)
+            XCTAssertLessThan(move.short.count, move.text.count)
+        }
+    }
+
+    // MARK: scatto automatico
+
+    func testAutoShotNeverFiresWhenDisabledOrNotReady() {
+        var shooter = AutoShooter()
+        for step in 0..<100 {
+            XCTAssertFalse(shooter.update(enabled: false, ready: true, now: Double(step) * 0.1))
+        }
+        XCTAssertEqual(shooter.phase, .off)
+        for step in 0..<100 {
+            XCTAssertFalse(shooter.update(enabled: true, ready: false, now: Double(step) * 0.1))
+        }
+        XCTAssertEqual(shooter.phase, .waiting)
+    }
+
+    func testAutoShotCountdownThenFiresOnce() {
+        var shooter = AutoShooter()
+        XCTAssertFalse(shooter.update(enabled: true, ready: true, now: 0))
+        XCTAssertNil(shooter.secondsLeft(now: 0))
+        XCTAssertFalse(shooter.update(enabled: true, ready: true, now: 1.0))
+        XCTAssertEqual(shooter.phase, .counting)
+        XCTAssertEqual(shooter.secondsLeft(now: 1.0), 3)
+        XCTAssertEqual(shooter.secondsLeft(now: 2.5), 2)
+        XCTAssertEqual(shooter.secondsLeft(now: 3.5), 1)
+        XCTAssertFalse(shooter.update(enabled: true, ready: true, now: 3.9))
+        XCTAssertTrue(shooter.update(enabled: true, ready: true, now: 4.0))
+        // restando fermo nella stessa posizione non scatta di nuovo
+        var more = 0
+        for step in 0..<150 where shooter.update(enabled: true, ready: true, now: 4.1 + Double(step) * 0.1) { more += 1 }
+        XCTAssertEqual(more, 0)
+    }
+
+    func testAutoShotBreaksWhenPositionIsLost() {
+        var shooter = AutoShooter()
+        _ = shooter.update(enabled: true, ready: true, now: 0)
+        _ = shooter.update(enabled: true, ready: true, now: 1.0)
+        // piccola pausa: il conto continua
+        _ = shooter.update(enabled: true, ready: false, now: 2.0)
+        _ = shooter.update(enabled: true, ready: true, now: 2.3)
+        XCTAssertEqual(shooter.phase, .counting)
+        // pausa lunga: si ricomincia da capo
+        _ = shooter.update(enabled: true, ready: false, now: 2.5)
+        _ = shooter.update(enabled: true, ready: false, now: 3.1)
+        XCTAssertEqual(shooter.phase, .waiting)
+        XCTAssertNil(shooter.secondsLeft(now: 3.1))
+    }
+
+    func testAutoShotCanBeCancelledAndRearms() {
+        var shooter = AutoShooter()
+        _ = shooter.update(enabled: true, ready: true, now: 0)
+        _ = shooter.update(enabled: true, ready: true, now: 1.0)
+        shooter.cancel()
+        XCTAssertEqual(shooter.phase, .locked)
+        XCTAssertNil(shooter.secondsLeft(now: 1.5))
+        var fired = false
+        for step in 0..<100 where shooter.update(enabled: true, ready: true, now: 1.1 + Double(step) * 0.1) { fired = true }
+        XCTAssertFalse(fired)                    // resta nella stessa posizione: niente scatto
+        _ = shooter.update(enabled: true, ready: false, now: 20)
+        _ = shooter.update(enabled: true, ready: false, now: 21.5)
+        XCTAssertEqual(shooter.phase, .waiting)  // ha lasciato la posizione: può ripartire
+    }
+
+    func testTurningOffClearsEverything() {
+        var shooter = AutoShooter()
+        _ = shooter.update(enabled: true, ready: true, now: 0)
+        _ = shooter.update(enabled: true, ready: true, now: 1.0)
+        _ = shooter.update(enabled: false, ready: true, now: 1.5)
+        XCTAssertEqual(shooter.phase, .off)
+        XCTAssertNil(shooter.secondsLeft(now: 1.5))
     }
 }
