@@ -182,3 +182,103 @@ enum Composer {
         return total
     }
 }
+
+// MARK: scelta del soggetto per interesse
+
+// Un possibile soggetto, seguito per tutta la durata dell'analisi
+struct SubjectCandidate: Equatable {
+    var box: Box              // posizione mediana
+    var last: Box             // dove era nell'ultima lettura in cui è comparso
+    var kind: ElementKind
+    var presence: Double      // in quante letture è comparso (0...1)
+    var confidence: Double
+    var samples: [Int]        // indici delle letture in cui compare
+    var interest: Double
+}
+
+enum SubjectRanker {
+    static func kindWeight(_ kind: ElementKind) -> Double {
+        switch kind {
+        case .face: return 1.0
+        case .animal: return 0.85
+        case .person: return 0.8
+        case .object: return 0.45
+        }
+    }
+
+    // Quanto vale la pena fotografarlo: presenza stabile, tipo, grandezza, centralità, fiducia.
+    // Non si prende il primo oggetto riconosciuto: vince il più interessante.
+    static func interest(box: Box, kind: ElementKind, presence: Double, confidence: Double) -> Double {
+        let area = box.area
+        var size = min(area / 0.06, 1)
+        if area > 0.55 { size *= 0.6 }          // riempie già tutto: non c'è niente da comporre
+        let dx = box.midX - 0.5, dy = box.midY - 0.45
+        let centre = max(0, 1 - (dx * dx + dy * dy).squareRoot() / 0.6)
+        return 0.30 * presence + 0.25 * kindWeight(kind) + 0.20 * size + 0.15 * centre
+            + 0.10 * min(max(confidence, 0), 1)
+    }
+
+    static func kind(of source: SubjectSource) -> ElementKind {
+        switch source {
+        case .face: return .face
+        case .body: return .person
+        case .animal: return .animal
+        case .salient: return .object
+        }
+    }
+
+    static func source(of kind: ElementKind) -> SubjectSource {
+        switch kind {
+        case .face: return .face
+        case .person: return .body
+        case .animal: return .animal
+        case .object: return .salient
+        }
+    }
+
+    private static func iou(_ a: Box, _ b: Box) -> Double {
+        let both = a.overlap(b)
+        return both / max(a.area + b.area - both, 1e-9)
+    }
+
+    private static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        return sorted[sorted.count / 2]
+    }
+
+    // Tutti gli elementi visti nell'analisi, raggruppati per posizione (e tipo), dal più interessante
+    static func rank(_ samples: [DirectorSample]) -> [SubjectCandidate] {
+        struct Group { var items: [SceneElement] = []; var samples: [Int] = [] }
+        var groups: [Group] = []
+        for (index, sample) in samples.enumerated() {
+            var found = sample.others
+            if let box = sample.subject {
+                found.insert(SceneElement(box: box, kind: kind(of: sample.source), confidence: 0.8), at: 0)
+            }
+            for element in found {
+                let match = groups.firstIndex { g in
+                    g.items[0].kind == element.kind && iou(g.items[0].box, element.box) > 0.3
+                        && g.samples.last != index
+                }
+                if let match {
+                    groups[match].items.append(element)
+                    groups[match].samples.append(index)
+                } else {
+                    groups.append(Group(items: [element], samples: [index]))
+                }
+            }
+        }
+        let total = Double(max(samples.count, 1))
+        return groups.map { g -> SubjectCandidate in
+            let boxes = g.items.map { $0.box }
+            let box = Box(x: median(boxes.map { $0.x }), y: median(boxes.map { $0.y }),
+                          width: median(boxes.map { $0.width }), height: median(boxes.map { $0.height }))
+            let presence = Double(g.samples.count) / total
+            let confidence = g.items.map { $0.confidence }.reduce(0, +) / Double(g.items.count)
+            return SubjectCandidate(box: box, last: boxes[boxes.count - 1], kind: g.items[0].kind,
+                                    presence: presence, confidence: confidence, samples: g.samples,
+                                    interest: interest(box: box, kind: g.items[0].kind, presence: presence,
+                                                       confidence: confidence))
+        }.sorted { $0.interest > $1.interest }
+    }
+}

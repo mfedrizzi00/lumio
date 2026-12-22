@@ -279,6 +279,15 @@ extension CameraModel {
         return []
     }
 
+    // Perché la ƒ variabile non si vede (se non si vede)
+    var apertureNote: String {
+        #if compiler(>=6.4)
+        return "ƒ variabile non disponibile su questo obiettivo o con questa versione di iOS (serve iOS 27 e un obiettivo con diaframma variabile)."
+        #else
+        return "L'app è stata compilata senza l'SDK iOS 27: la ƒ variabile resta nascosta. Compila con Xcode 27."
+        #endif
+    }
+
     // Valori continui tra il minimo e il massimo, se l'obiettivo ha il diaframma variabile
     func apertureRange(of device: AVCaptureDevice) -> ClosedRange<Float>? {
         #if compiler(>=6.4)

@@ -654,6 +654,73 @@ final class DirectSessionTests: XCTestCase {
         return copy
     }
 
+    // MARK: scelta del soggetto (Pearl-style: il più interessante, non il primo riconosciuto)
+
+    func feed(_ s: inout DirectSession, _ make: (Int) -> DirectorSample) {
+        var now = 0.0
+        for index in 0..<26 {
+            _ = s.update(DirectorInput(sample: make(index), tilt: 0, heading: 0, now: now), env: env())
+            now += 0.125
+        }
+    }
+
+    func testPicksTheMostInterestingNotTheFirstRecognized() {
+        var s = DirectSession()
+        s.begin(now: 0)
+        let person = SceneElement(box: Box(x: 0.35, y: 0.25, width: 0.3, height: 0.55), kind: .person, confidence: 0.9)
+        feed(&s) { _ in
+            // il "primo" riconosciuto è un oggetto piccolo al bordo, ma la persona al centro è più interessante
+            DirectorSample(subject: Box(x: 0.02, y: 0.02, width: 0.1, height: 0.1), source: .salient,
+                           others: [person], scene: "Ritratto", sceneConfidence: 0.8, brightness: 0.5)
+        }
+        XCTAssertEqual(s.view.stage, .guiding)
+        XCTAssertEqual(s.plan?.source, .body)
+        XCTAssertGreaterThanOrEqual(s.plan?.candidates ?? 0, 2)
+    }
+
+    func testFlickeringCandidateIsIgnored() {
+        var s = DirectSession()
+        s.begin(now: 0)
+        let big = SceneElement(box: Box(x: 0.2, y: 0.2, width: 0.6, height: 0.6), kind: .object, confidence: 0.9)
+        feed(&s) { index in
+            var f = self.face()
+            // un oggetto grande compare solo ogni tanto: non è affidabile
+            if index % 5 < 2 { f.others = [big] }
+            return f
+        }
+        XCTAssertEqual(s.view.stage, .guiding)
+        XCTAssertEqual(s.plan?.source, .face)
+    }
+
+    func testPlanKeepsTheChosenSubjectForTracking() {
+        let (s, _) = guided(face(0.4, 0.4, size: 0.2))
+        let chosen = s.plan!.subject
+        XCTAssertEqual(chosen.midX, 0.4, accuracy: 0.01)
+        XCTAssertEqual(chosen.width, 0.2, accuracy: 0.01)
+    }
+
+    func testRankingPrefersStableCentralBigOverSmallEdge() {
+        var items: [DirectorSample] = []
+        for _ in 0..<10 {
+            items.append(DirectorSample(subject: Box(x: 0.4, y: 0.35, width: 0.25, height: 0.25), source: .salient,
+                                        others: [SceneElement(box: Box(x: 0.9, y: 0.9, width: 0.05, height: 0.05),
+                                                              kind: .object, confidence: 0.6)]))
+        }
+        let ranked = SubjectRanker.rank(items)
+        XCTAssertEqual(ranked.count, 2)
+        XCTAssertGreaterThan(ranked[0].interest, ranked[1].interest)
+        XCTAssertEqual(ranked[0].presence, 1, accuracy: 1e-9)
+        XCTAssertEqual(ranked[0].box.width, 0.25, accuracy: 1e-9)
+    }
+
+    func testNothingRunsBeforeTheUserAsks() {
+        var s = DirectSession()
+        XCTAssertEqual(s.view.stage, .off)
+        run(&s, face(), env(), from: 0, steps: 40)
+        XCTAssertEqual(s.view.stage, .off)
+        XCTAssertNil(s.plan)
+    }
+
     // MARK: ANALYZE
 
     func testNothingToFollowUntilAnalysisIsDone() {
@@ -844,7 +911,7 @@ final class DirectSessionTests: XCTestCase {
         let seen = sample(at: unscaled(target, 4), like: animal())
         t = run(&s, seen, env(), from: t, steps: 4)
         XCTAssertEqual(s.view.stage, .ready)
-        XCTAssertEqual(s.view.message, "Seleziono l'obiettivo…")
+        XCTAssertEqual(s.view.message, "Bloccato…")
         XCTAssertFalse(s.view.shootable)
         // obiettivo cambiato: stessa composizione, ora pronto davvero
         s.lensSwitched()

@@ -94,6 +94,9 @@ struct DirectPlan: Equatable {
     var included: Int           // elementi secondari compresi nella composizione
     var heading: Double
     var score: Double
+    var subject = Box(x: 0, y: 0, width: 0, height: 0)   // il soggetto scelto, dove era alla fine dell'analisi
+    var candidates = 1          // soggetti possibili valutati
+    var interest = 0.0
 }
 
 // MARK: sessione
@@ -179,84 +182,92 @@ struct DirectSession {
         guard ticks >= 4, samples.count >= 4, Double(samples.count) / Double(ticks) >= 0.6 else {
             return fail("Non vedo un soggetto chiaro")
         }
-        // soggetto: il viso se compare abbastanza spesso, altrimenti il tipo più frequente
-        var source = SubjectSource.salient
-        var top = -1
-        var chosen = false
-        for candidate in [SubjectSource.face, .body, .animal, .salient] {
-            let count = samples.filter { $0.source == candidate }.count
-            if !chosen && count > 0 && Double(count) >= 0.4 * Double(samples.count) {
-                source = candidate
-                chosen = true
-            } else if !chosen && count > top {
-                source = candidate
-                top = count
+        // tutti i possibili soggetti, dal più interessante; ci vuole una presenza stabile
+        let ranked = SubjectRanker.rank(samples)
+        let eligible = ranked.filter { $0.samples.count >= 4 && $0.presence >= 0.6 }
+        guard let pick = eligible.first else {
+            // nessuno resta fermo abbastanza: se il soggetto principale salta in giro è colpa del movimento
+            let mains = samples.compactMap { $0.subject }
+            if mains.count >= 4 {
+                let mx = Self.median(mains.map { $0.midX }), my = Self.median(mains.map { $0.midY })
+                let far = mains.map { (($0.midX - mx) * ($0.midX - mx) + ($0.midY - my) * ($0.midY - my)).squareRoot() }
+                    .sorted()
+                if far[Int(Double(far.count - 1) * 0.8)] > 0.12 { return fail("La scena si muove troppo: tieni fermo") }
             }
+            return fail("Non vedo un soggetto chiaro")
         }
-        let mine = samples.filter { $0.source == source }
-        guard mine.count >= 4 else { return fail("Non vedo un soggetto chiaro") }
-        let boxes = mine.compactMap { $0.subject }
-        let box = Box(x: Self.median(boxes.map { $0.x }), y: Self.median(boxes.map { $0.y }),
-                      width: Self.median(boxes.map { $0.width }), height: Self.median(boxes.map { $0.height }))
+        let source = SubjectRanker.source(of: pick.kind)
+        let mine = pick.samples.map { samples[$0] }
+        let box = pick.box
         // se il soggetto balla, l'analisi non è affidabile
-        let deviations = boxes.map { b -> Double in
+        let deviations = Self.positions(of: pick, in: samples).map { b -> Double in
             let dx = b.midX - box.midX, dy = b.midY - box.midY
             return (dx * dx + dy * dy).squareRoot()
         }.sorted()
-        if deviations[Int(Double(deviations.count - 1) * 0.8)] > 0.12 {
+        if !deviations.isEmpty, deviations[Int(Double(deviations.count - 1) * 0.8)] > 0.12 {
             return fail("La scena si muove troppo: tieni fermo")
         }
-        // tipo di foto: il più frequente
+        // tipo di foto: il più frequente, letto come se il soggetto scelto fosse quello principale
         let order: [SceneKind] = [.portrait, .animal, .landscape, .building, .detail, .generic]
-        let kinds = mine.map { SceneKind.from($0) }
+        let kinds = mine.map { s -> SceneKind in
+            var one = s
+            one.subject = box
+            one.source = source
+            return SceneKind.from(one)
+        }
         let kind = order.max { a, b in kinds.filter { $0 == a }.count < kinds.filter { $0 == b }.count } ?? .generic
         let light = mine.map { $0.brightness }.reduce(0, +) / Double(mine.count)
         let conf = mine.map { $0.sceneConfidence }.reduce(0, +) / Double(mine.count)
         guard source != .salient || (kind != .generic && conf >= 0.5) else {
             return fail("Non riconosco un soggetto o una scena chiari")
         }
-        let others = Self.stableOthers(mine)
-        let main = SceneElement(box: box, kind: Self.elementKind(source), confidence: 1)
+        let others = Self.stableOthers(from: ranked, excluding: pick)
+        let main = SceneElement(box: box, kind: pick.kind, confidence: 1)
         let best = Composer.best(main: main, others: others, kind: kind, previous: nil)
         guard best.score >= 0.5 else { return fail("Non trovo una composizione migliore di questa") }
         let w = best.window
         let target = Box(x: (box.x - w.x) / w.width, y: (box.y - w.y) / w.height,
                          width: box.width / w.width, height: box.height / w.height)
-        let pick = LensPlanner.choose(current: env.lens, zoom: env.zoom, scale: w.width, kind: kind,
-                                      brightness: light, near: env.near, options: env.options, hold: env.userHold)
-        plan = DirectPlan(kind: kind, source: source, target: target, lens: pick.lens, lensReason: pick.reason,
-                          included: best.included, heading: input.heading, score: best.score)
-        lensApplied = pick.lens == env.lens
+        let pickLens = LensPlanner.choose(current: env.lens, zoom: env.zoom, scale: w.width, kind: kind,
+                                          brightness: light, near: env.near, options: env.options, hold: env.userHold)
+        plan = DirectPlan(kind: kind, source: source, target: target, lens: pickLens.lens,
+                          lensReason: pickLens.reason, included: best.included, heading: input.heading,
+                          score: best.score, subject: pick.last, candidates: eligible.count,
+                          interest: pick.interest)
+        lensApplied = pickLens.lens == env.lens
         okCount = 0
         inPosition = false
         lostSince = nil
         instruction = Hold<FrameMove?>(nil)
-        view = DirectView(stage: .guiding, subject: scaled(input.sample.subject ?? box, env), target: target,
+        view = DirectView(stage: .guiding, subject: scaled(pick.last, env), target: target,
                           elements: [], move: nil, progress: 1, message: "", shootable: false)
     }
 
-    // elementi che compaiono in almeno il 40% delle letture
-    private static func stableOthers(_ samples: [DirectorSample]) -> [SceneElement] {
-        var clusters: [(items: [SceneElement], count: Int)] = []
-        for sample in samples {
-            for element in sample.others {
-                if let index = clusters.firstIndex(where: { iou($0.items[0].box, element.box) > 0.4 }) {
-                    clusters[index].items.append(element)
-                    clusters[index].count += 1
-                } else {
-                    clusters.append(([element], 1))
-                }
+    // le posizioni del soggetto scelto, una per lettura
+    private static func positions(of pick: SubjectCandidate, in samples: [DirectorSample]) -> [Box] {
+        pick.samples.compactMap { index -> Box? in
+            let s = samples[index]
+            var best: (box: Box, score: Double)?
+            var all = s.others.map { $0.box }
+            if let main = s.subject { all.append(main) }
+            for b in all {
+                let v = iou(b, pick.box)
+                if v > 0.3 && v > (best?.score ?? 0) { best = (b, v) }
             }
+            return best?.box
         }
-        let kept = clusters.filter { Double($0.count) >= 0.4 * Double(samples.count) }
-            .sorted { Double($0.count) * $0.items[0].box.area > Double($1.count) * $1.items[0].box.area }
-            .prefix(4)
-        return kept.map { cluster in
-            let boxes = cluster.items.map { $0.box }
-            let box = Box(x: median(boxes.map { $0.x }), y: median(boxes.map { $0.y }),
-                          width: median(boxes.map { $0.width }), height: median(boxes.map { $0.height }))
-            return SceneElement(box: box, kind: cluster.items[0].kind, confidence: cluster.items[0].confidence)
+    }
+
+    // elementi secondari: stabili (almeno il 40% delle letture), diversi dal soggetto, al massimo 4
+    private static func stableOthers(from ranked: [SubjectCandidate], excluding pick: SubjectCandidate) -> [SceneElement] {
+        var kept: [SceneElement] = []
+        for c in ranked where c != pick && c.presence >= 0.4 {
+            if c.box.overlap(pick.box) / max(min(c.box.area, pick.box.area), 1e-9) > 0.6 { continue }
+            if kept.contains(where: { c.box.overlap($0.box) / max(min(c.box.area, $0.box.area), 1e-9) > 0.6 }) { continue }
+            kept.append(SceneElement(box: c.box, kind: c.kind, confidence: c.confidence))
+            if kept.count == 4 { break }
         }
+        return kept
     }
 
     // MARK: GUIDE e READY
@@ -308,8 +319,8 @@ struct DirectSession {
             view.move = nil
             view.shootable = shootable
             view.message = !env.steady ? "Tieni fermo"
-                : !env.focusSettled ? "Metto a fuoco…"
-                : !lensApplied ? "Seleziono l'obiettivo…" : "Pronto a scattare"
+                : !lensApplied ? "Bloccato…"
+                : !env.focusSettled ? "Metto a fuoco…" : "Pronto a scattare"
         } else {
             let wanted = Self.choose(cx: cx, cy: cy, scale: ratio, tilt: input.tilt,
                                      person: plan.source == .face || plan.source == .body)

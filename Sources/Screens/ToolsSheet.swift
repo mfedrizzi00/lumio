@@ -122,6 +122,14 @@ extension CameraScreen {
                 }
             }
 
+            if !camera.controls.contains(.aperture) && camera.apertures.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Apertura").eyebrow()
+                    Text(camera.apertureNote).font(.caption).foregroundStyle(Color.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             section("Profili · tieni premuto per salvare") {
                 ForEach(Array(profiles.enumerated()), id: \.offset) { index, profile in
                     profileChip(index, profile)

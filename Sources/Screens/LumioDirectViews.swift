@@ -10,7 +10,6 @@ extension Color {
 // Si ridisegna da solo, senza toccare il resto della schermata
 struct LumioDirectOverlay: View {
     @ObservedObject var director: DirectorModel
-    let restart: () -> Void
     let shootAnyway: () -> Void
 
     var body: some View {
@@ -124,16 +123,18 @@ struct LumioDirectOverlay: View {
             .padding(.horizontal, 12).padding(.vertical, 6).glass()
             .allowsHitTesting(false)
         case .failed, .lost:
-            VStack(spacing: 6) {
+            VStack(spacing: 3) {
                 Text(view.message).font(.footnote)
-                Button(action: restart) {
-                    Label("Ripeti l'analisi", systemImage: "arrow.clockwise").font(.footnote.weight(.medium))
-                }
+                Text("Tocca il pulsante per analizzare di nuovo").font(.caption2).foregroundStyle(.white.opacity(0.7))
             }
             .foregroundStyle(Color.gold)
             .padding(.horizontal, 14).padding(.vertical, 8).glass()
+            .allowsHitTesting(false)
         case .off:
-            EmptyView()
+            Text("Inquadra e tocca il pulsante per analizzare la scena")
+                .font(.caption).foregroundStyle(.white.opacity(0.75))
+                .padding(.horizontal, 12).padding(.vertical, 5).glass()
+                .allowsHitTesting(false)
         }
     }
 
@@ -165,25 +166,58 @@ struct LumioDirectOverlay: View {
     }
 }
 
-// Tre piccoli interruttori, senza testo: Direct, nuova analisi, consigli del Coach
+// Sotto il mirino: interruttore Direct, pulsante centrale di analisi, consigli del Coach.
+// Il pulsante centrale è l'unico comando di LUMIO DIRECT: analizza, rianalizza o annulla.
 struct LumioDirectControls: View {
+    @ObservedObject var director: DirectorModel
     let directOn: Bool
     let panelOn: Bool
     let toggleDirect: () -> Void
-    let restart: () -> Void
+    let scan: () -> Void
+    let cancel: () -> Void
     let togglePanel: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 18) {
             IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT: modalità manuale" : "Accendi LUMIO DIRECT",
                        on: directOn, action: toggleDirect)
-            IconButton(symbol: "arrow.clockwise", label: "Ripeti l'analisi", action: restart)
-                .disabled(!directOn)
-                .opacity(directOn ? 1 : 0.3)
+            if directOn { pearl } else { Color.clear.frame(width: 58, height: 58) }
             IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
                        on: panelOn, action: togglePanel)
         }
-        .padding(2)
-        .background(.black.opacity(0.35), in: Capsule())
+    }
+
+    private var stage: DirectStage { director.view.stage }
+
+    private var pearl: some View {
+        let scanning = stage == .analyzing
+        let active = stage == .guiding || stage == .ready
+        let size: CGFloat = active ? 44 : 58
+        let ready = stage == .ready && director.view.shootable
+        let colour = ready ? Color.directReady : Color.gold
+        return Button {
+            Haptics.tap()
+            if scanning { cancel() } else { scan() }
+        } label: {
+            ZStack {
+                Circle().fill(.black.opacity(0.45))
+                Circle().strokeBorder(colour.opacity(0.35), lineWidth: 2)
+                if scanning {
+                    Circle().trim(from: 0, to: max(0.03, director.view.progress))
+                        .stroke(colour, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundStyle(colour)
+                } else {
+                    Image(systemName: active ? "arrow.clockwise" : "viewfinder.circle")
+                        .font(.system(size: active ? 16 : 24, weight: .light)).foregroundStyle(colour)
+                }
+            }
+            .frame(width: size, height: size)
+            .frame(width: 58, height: 58)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .animation(.easeOut(duration: 0.2), value: stage)
+        .accessibilityLabel(scanning ? "Annulla l'analisi" : active ? "Analizza di nuovo la scena" : "Analizza la scena")
     }
 }

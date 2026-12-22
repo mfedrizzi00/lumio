@@ -1,16 +1,18 @@
 import AVFoundation
 import UIKit
 
-// LUMIO DIRECT – ANALYZE & SHOOT. Usa l'analisi del Coach (viso, corpo, animali, oggetti, scena,
-// tracciamento), la livella e le fotocamere che l'iPhone ha davvero.
-// Fasi: ANALYZE (una volta) → GUIDE (piano bloccato) → READY → CAPTURE (solo se premi tu)
+// LUMIO DIRECT – ispirato al flusso di Pearl Camera: tocchi il pulsante di analisi → LUMIO sceglie il
+// soggetto più interessante → ti guida → blocca e sceglie l'obiettivo → scatti tu.
+// Usa l'analisi del Coach (viso, corpo, animali, oggetti, scena, tracciamento), la livella e le
+// fotocamere che l'iPhone ha davvero. Niente parte da solo: l'analisi parte solo dal pulsante.
 extension CameraModel {
     // attivo solo in AI Coach, in foto e se l'utente lo vuole
     func refreshDirector() {
         let active = directorOn && coachMode && !isVideo
         if active && !directActive {
+            // pronto, ma fermo: l'analisi parte solo quando l'utente tocca il pulsante
             directActive = true
-            restartDirect()
+            director.reset()
         } else if !active && directActive {
             directActive = false
             coach.setDirector(false)
@@ -18,7 +20,7 @@ extension CameraModel {
         }
     }
 
-    // Nuova analisi (la prima, o richiesta quando la scena cambia)
+    // Pulsante di analisi: nuova scansione della scena
     func restartDirect() {
         guard directorOn, coachMode, !isVideo else { return }
         coach.setDirector(true)
@@ -28,6 +30,13 @@ extension CameraModel {
         director.checking = false
         director.session.begin(now: Date().timeIntervalSinceReferenceDate)
         director.view = director.session.view
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    // Annulla l'analisi o la guida: si torna al mirino libero
+    func cancelDirect() {
+        coach.setDirector(false)
+        director.reset()
     }
 
     private var manualControls: Bool { !values.isEmpty || aperture != nil || macroOn }
@@ -67,13 +76,15 @@ extension CameraModel {
         switch (before, view.stage) {
         case (.analyzing, .guiding):
             // decisione presa: da qui si segue solo questo soggetto
-            if let box = input.sample.subject { coach.lockTracking(box) }
+            if let plan = director.session.plan { coach.lockTracking(plan.subject) }
             if let plan = director.session.plan {
                 director.lensLabel = plan.lens.title(tele: Double(teleZoom))
                 director.lensNote = plan.lensReason
             }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case (.analyzing, .failed), (.guiding, .lost), (.ready, .lost):
+            // finita: si smette di seguire e di cercare, finché non si tocca di nuovo il pulsante
+            coach.setDirector(false)
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         case (.guiding, .ready):
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
