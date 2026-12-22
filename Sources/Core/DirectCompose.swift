@@ -4,13 +4,18 @@ import Foundation
 // Logica pura (solo Foundation): si prova con i test, senza fotocamera.
 
 enum ElementKind: String, Equatable {
-    case face, person, animal, object
+    case face, person, animal
+    case object     // un oggetto staccato dallo sfondo, anche senza saperne il nome
+    case region     // una zona che attira l'occhio, non per forza un oggetto
 }
 
 struct SceneElement: Equatable {
     var box: Box
     var kind: ElementKind
     var confidence: Double
+    var contrast = 0.5      // 0...1, quanto si stacca dal resto
+    var light = 0.5         // 0...1, quanto è illuminato
+    var cues = 1            // quanti rilevatori diversi lo hanno visto
 }
 
 struct DirectPoint: Equatable {
@@ -39,29 +44,34 @@ extension Box {
 }
 
 enum Elements {
-    // Soggetto principale: viso, poi persona o animale, poi l'oggetto più rilevante.
-    // Gli altri diventano elementi secondari (al massimo 4, senza doppioni).
-    static func pick(_ all: [SceneElement]) -> (main: SceneElement, others: [SceneElement])? {
-        let usable = all.filter { $0.box.area > 0.004 && $0.confidence > 0.2 }
-        func rank(_ e: SceneElement) -> Int {
-            switch e.kind {
-            case .face: return 3
-            case .person, .animal: return 2
+    static func iou(_ a: Box, _ b: Box) -> Double {
+        let both = a.overlap(b)
+        return both / max(a.area + b.area - both, 1e-9)
+    }
+
+    // Rilevatori diversi vedono la stessa cosa: si unisce solo ciò che occupa lo stesso posto.
+    // Un riquadro grande che contiene un oggetto piccolo NON lo cancella: restano tutti e due in gara
+    static func merge(_ all: [SceneElement]) -> [SceneElement] {
+        func rank(_ k: ElementKind) -> Int {
+            switch k {
+            case .face: return 4
+            case .animal: return 3
+            case .person: return 2
             case .object: return 1
+            case .region: return 0
             }
         }
-        func weight(_ e: SceneElement) -> Double { e.box.area * e.confidence }
-        guard let main = usable.max(by: { (rank($0), weight($0)) < (rank($1), weight($1)) }) else { return nil }
         var kept: [SceneElement] = []
-        let rest = usable.filter { $0 != main }.sorted { weight($0) > weight($1) }
-        for e in rest {
-            let small = min(e.box.area, main.box.area)
-            if e.box.overlap(main.box) / small > 0.6 { continue }
-            if kept.contains(where: { e.box.overlap($0.box) / min(e.box.area, $0.box.area) > 0.6 }) { continue }
-            kept.append(e)
-            if kept.count == 4 { break }
+        let usable = all.filter { $0.box.area > 0.0015 && $0.confidence > 0.2 }
+        for e in usable.sorted(by: { (rank($0.kind), $0.confidence) > (rank($1.kind), $1.confidence) }) {
+            if let k = kept.firstIndex(where: { iou($0.box, e.box) > 0.55 && !($0.kind == .face && e.kind == .person) }) {
+                kept[k].cues += 1
+                kept[k].confidence = max(kept[k].confidence, e.confidence)
+            } else {
+                kept.append(e)
+            }
         }
-        return (main, kept)
+        return kept
     }
 
     static func source(_ kind: ElementKind) -> SubjectSource {
@@ -69,7 +79,7 @@ enum Elements {
         case .face: return .face
         case .person: return .body
         case .animal: return .animal
-        case .object: return .salient
+        case .object, .region: return .salient
         }
     }
 
@@ -191,8 +201,8 @@ struct SubjectCandidate: Equatable {
     var last: Box             // dove era nell'ultima lettura in cui è comparso
     var kind: ElementKind
     var presence: Double      // in quante letture è comparso (0...1)
-    var confidence: Double
     var samples: [Int]        // indici delle letture in cui compare
+    var element: SceneElement // misure medie
     var interest: Double
 }
 
@@ -200,45 +210,27 @@ enum SubjectRanker {
     static func kindWeight(_ kind: ElementKind) -> Double {
         switch kind {
         case .face: return 1.0
-        case .animal: return 0.85
+        case .animal: return 0.9
         case .person: return 0.8
-        case .object: return 0.45
+        case .object: return 0.5
+        case .region: return 0.2
         }
     }
 
-    // Quanto vale la pena fotografarlo: presenza stabile, tipo, grandezza, centralità, fiducia.
-    // Non si prende il primo oggetto riconosciuto: vince il più interessante.
-    static func interest(box: Box, kind: ElementKind, presence: Double, confidence: Double) -> Double {
-        let area = box.area
-        var size = min(area / 0.06, 1)
-        if area > 0.55 { size *= 0.6 }          // riempie già tutto: non c'è niente da comporre
-        let dx = box.midX - 0.5, dy = box.midY - 0.45
+    // Quanto vale la pena fotografarlo. Il nome dell'oggetto non conta:
+    // contano stabilità, tipo, grandezza, posizione, contrasto, luce e accordo tra i rilevatori
+    static func interest(_ e: SceneElement, presence: Double) -> Double {
+        let area = e.box.area
+        var size = min((area / 0.06).squareRoot(), 1)
+        if area > 0.55 { size *= 0.5 }          // riempie già tutto: non c'è niente da comporre
+        let dx = e.box.midX - 0.5, dy = e.box.midY - 0.45
         let centre = max(0, 1 - (dx * dx + dy * dy).squareRoot() / 0.6)
-        return 0.30 * presence + 0.25 * kindWeight(kind) + 0.20 * size + 0.15 * centre
-            + 0.10 * min(max(confidence, 0), 1)
-    }
-
-    static func kind(of source: SubjectSource) -> ElementKind {
-        switch source {
-        case .face: return .face
-        case .body: return .person
-        case .animal: return .animal
-        case .salient: return .object
-        }
-    }
-
-    static func source(of kind: ElementKind) -> SubjectSource {
-        switch kind {
-        case .face: return .face
-        case .person: return .body
-        case .animal: return .animal
-        case .object: return .salient
-        }
-    }
-
-    private static func iou(_ a: Box, _ b: Box) -> Double {
-        let both = a.overlap(b)
-        return both / max(a.area + b.area - both, 1e-9)
+        // troppo scuro o bruciato: si fotografa male
+        let lit = e.light < 0.12 ? e.light / 0.12 : e.light > 0.92 ? max(0, (1 - e.light) / 0.08) : 1
+        var total = 0.18 * presence + 0.24 * kindWeight(e.kind) + 0.16 * size + 0.10 * centre
+        total += 0.16 * min(max(e.contrast, 0), 1) + 0.05 * lit
+        total += 0.06 * min(max(e.confidence, 0), 1) + 0.05 * min(Double(e.cues - 1), 2) / 2
+        return total
     }
 
     private static func median(_ values: [Double]) -> Double {
@@ -246,19 +238,29 @@ enum SubjectRanker {
         return sorted[sorted.count / 2]
     }
 
-    // Tutti gli elementi visti nell'analisi, raggruppati per posizione (e tipo), dal più interessante
+    // È lo stesso elemento della lettura prima? Tollera il tremolio della mano anche su oggetti piccoli
+    static func same(_ a: SceneElement, _ b: SceneElement) -> Bool {
+        guard a.kind == b.kind else { return false }
+        if Elements.iou(a.box, b.box) > 0.4 { return true }
+        let ratio = (a.box.area / max(b.box.area, 1e-9)).squareRoot()
+        let reach = 0.02 + 0.35 * min(max(a.box.width, a.box.height), max(b.box.width, b.box.height))
+        return ratio > 0.65 && ratio < 1.55 && a.box.distance(to: b.box) < reach
+    }
+
+    // Tutti gli elementi visti nell'analisi, raggruppati, dal più interessante
     static func rank(_ samples: [DirectorSample]) -> [SubjectCandidate] {
         struct Group { var items: [SceneElement] = []; var samples: [Int] = [] }
         var groups: [Group] = []
         for (index, sample) in samples.enumerated() {
-            var found = sample.others
-            if let box = sample.subject {
-                found.insert(SceneElement(box: box, kind: kind(of: sample.source), confidence: 0.8), at: 0)
-            }
-            for element in found {
-                let match = groups.firstIndex { g in
-                    g.items[0].kind == element.kind && iou(g.items[0].box, element.box) > 0.3
-                        && g.samples.last != index
+            for element in sample.elements {
+                // si confronta con l'ultima posizione: se la mano si sposta piano, l'elemento è lo stesso
+                var match: Int?
+                for (k, g) in groups.enumerated() where g.samples[g.samples.count - 1] != index {
+                    let old = g.items[g.items.count - 1]
+                    guard same(old, element) else { continue }
+                    if let m = match, groups[m].items[groups[m].items.count - 1].box.distance(to: element.box)
+                        <= old.box.distance(to: element.box) { continue }
+                    match = k
                 }
                 if let match {
                     groups[match].items.append(element)
@@ -269,16 +271,48 @@ enum SubjectRanker {
             }
         }
         let total = Double(max(samples.count, 1))
-        return groups.map { g -> SubjectCandidate in
+        var all = groups.map { g -> SubjectCandidate in
             let boxes = g.items.map { $0.box }
-            let box = Box(x: median(boxes.map { $0.x }), y: median(boxes.map { $0.y }),
-                          width: median(boxes.map { $0.width }), height: median(boxes.map { $0.height }))
+            let n = Double(g.items.count)
+            var e = g.items[g.items.count - 1]
+            e.box = Box(x: median(boxes.map { $0.x }), y: median(boxes.map { $0.y }),
+                        width: median(boxes.map { $0.width }), height: median(boxes.map { $0.height }))
+            e.confidence = g.items.map { $0.confidence }.reduce(0, +) / n
+            e.contrast = g.items.map { $0.contrast }.reduce(0, +) / n
+            e.light = g.items.map { $0.light }.reduce(0, +) / n
+            e.cues = g.items.map { $0.cues }.max() ?? 1
             let presence = Double(g.samples.count) / total
-            let confidence = g.items.map { $0.confidence }.reduce(0, +) / Double(g.items.count)
-            return SubjectCandidate(box: box, last: boxes[boxes.count - 1], kind: g.items[0].kind,
-                                    presence: presence, confidence: confidence, samples: g.samples,
-                                    interest: interest(box: box, kind: g.items[0].kind, presence: presence,
-                                                       confidence: confidence))
-        }.sorted { $0.interest > $1.interest }
+            return SubjectCandidate(box: e.box, last: boxes[boxes.count - 1], kind: e.kind, presence: presence,
+                                    samples: g.samples, element: e, interest: interest(e, presence: presence))
+        }
+        // un riquadro grande che contiene più oggetti è un insieme: meglio un soggetto preciso
+        for k in all.indices where all[k].kind == .object && all[k].box.area > 0.3 {
+            let inside = all.filter { $0.kind != .region && $0.presence >= 0.5 && $0.box != all[k].box
+                && $0.box.area < all[k].box.area * 0.6 && $0.box.share(in: all[k].box) > 0.85 }
+            if inside.count >= 2 { all[k].interest -= 0.12 }
+        }
+        return all.sorted { $0.interest > $1.interest }
+    }
+}
+
+// MARK: ritrovare il soggetto perso
+
+enum Reacquire {
+    // Tra gli elementi visti ora, quello che è davvero il soggetto di prima: vicino a dov'era,
+    // di grandezza simile e con gli stessi colori. nil se nessuno convince: meglio dirlo che seguirne un altro
+    static func best(_ found: [SceneElement], last: Box, signature: [Double], seconds: Double,
+                     signatureOf: (Box) -> [Double]) -> Box? {
+        let reach = min(0.6, 0.25 + 0.15 * seconds)     // più tempo passa, più può essersi spostato
+        var winner: (box: Box, score: Double)?
+        for e in found {
+            let away = e.box.distance(to: last)
+            let ratio = (e.box.area / max(last.area, 1e-9)).squareRoot()
+            guard away < reach, ratio > 0.5, ratio < 2 else { continue }
+            let likeness = SceneReader.similarity(signature, signatureOf(e.box))
+            guard likeness > 0.55 else { continue }
+            let score = 0.6 * likeness + 0.25 * (1 - away / reach) + 0.15 * (1 - min(1, abs(log(ratio)) / 0.7))
+            if score > (winner?.score ?? 0.55) { winner = (e.box, score) }
+        }
+        return winner?.box
     }
 }

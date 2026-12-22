@@ -38,6 +38,20 @@ enum LensPlanner {
         return (best, reason(from: current, to: best, usable: ok(current), options: options))
     }
 
+    // Lo zoom che dà la grandezza giusta senza far camminare l'utente: al massimo 2× di ritaglio
+    // sull'obiettivo scelto, sempre dentro il campo in cui quell'obiettivo resta selezionato
+    static func zoom(lens: Lens, current: Double, scale: Double, options: LensOptions, hold: Bool) -> Double {
+        if hold { return current }
+        let low = base(lens, options)
+        var high = low * 2
+        if lens == .ultra { high = min(high, 0.95) }
+        if lens == .wide && options.hasTele { high = min(high, max(low, options.teleRatio - 0.05)) }
+        let wanted = min(max(current / max(scale, 0.01), low), high)
+        // differenze minime: non si tocca nulla
+        let same = current >= low - 0.01 && current <= high + 0.01 && abs(wanted / max(current, 0.01) - 1) < 0.08
+        return same ? current : wanted
+    }
+
     static func reason(from: Lens, to: Lens, usable: Bool, options: LensOptions) -> String {
         switch to {
         case .ultra: return "Scena ampia: 0,5×"
@@ -55,15 +69,18 @@ enum DirectStage: Equatable {
     case off, analyzing, guiding, ready, failed, lost
 }
 
-// Tutto quello che l'interfaccia deve disegnare
+// Tutto quello che l'interfaccia deve disegnare. I riquadri sono in coordinate dello schermo
 struct DirectView: Equatable {
     var stage = DirectStage.off
-    var subject: Box?          // posizione attuale del soggetto (come lo vedrebbe l'obiettivo scelto)
-    var target: Box?           // posizione e grandezza volute: fisse finché dura la guida
-    var elements: [Box] = []   // elementi secondari, solo durante l'analisi
+    var subject: Box?          // il soggetto, dove si trova davvero sul mirino adesso
+    var target: Box?           // dove deve arrivare
+    var frame: Box?            // la parte di mirino che resterà dopo lo zoom, se cambia
     var move: FrameMove?
+    var turn = Turn.none
     var progress = 0.0
     var message = ""
+    var tip = ""               // cosa fare se l'analisi non trova nulla
+    var searching = false      // soggetto perso da poco: lo sto cercando
     var shootable = false      // in posizione, a fuoco, fermo, obiettivo giusto
 }
 
@@ -83,27 +100,80 @@ struct DirectorInput {
     var tilt: Double?           // gradi rispetto all'orizzonte, nil se il telefono è piatto
     var heading = 0.0           // direzione della fotocamera, gradi
     var now: Double
+    var turn = Turn.none        // telefono in verticale o in orizzontale
+}
+
+enum PlanBasis: Equatable {
+    case subject    // un soggetto preciso
+    case scene      // nessun oggetto: la zona che attira di più l'occhio
+    case horizon    // solo una linea: si sistema l'orizzonte
 }
 
 struct DirectPlan: Equatable {
+    var basis: PlanBasis
     var kind: SceneKind
     var source: SubjectSource
-    var target: Box
+    var target: Box             // il soggetto nella foto finale
     var lens: Lens
+    var zoom: Double
     var lensReason: String
     var included: Int           // elementi secondari compresi nella composizione
     var heading: Double
+    var turn: Turn
     var score: Double
-    var subject = Box(x: 0, y: 0, width: 0, height: 0)   // il soggetto scelto, dove era alla fine dell'analisi
-    var candidates = 1          // soggetti possibili valutati
-    var interest = 0.0
+    var subject: Box            // il soggetto scelto, dove era alla fine dell'analisi
+    var candidates: Int         // soggetti possibili confrontati
+    var interest: Double
+
+    var title: String {
+        switch basis {
+        case .horizon: return "Orizzonte"
+        case .scene: return kind == .generic ? "Composizione della scena" : kind.title
+        case .subject: return kind == .detail || kind == .generic ? "Soggetto" : kind.title
+        }
+    }
+}
+
+// Rende fluido il riquadro e ignora i salti isolati del tracciamento
+struct BoxFilter {
+    private var shown: Box?
+    private var odd = 0
+
+    mutating func reset() { self = BoxFilter() }
+
+    mutating func add(_ b: Box) -> Box {
+        guard let old = shown else {
+            shown = b
+            return b
+        }
+        let ratio = (b.area / max(old.area, 1e-9)).squareRoot()
+        if b.distance(to: old) > 0.25 || ratio > 1.7 || ratio < 0.6 {
+            // un salto così è quasi sempre un errore: ci si crede solo se si ripete
+            odd += 1
+            if odd < 3 { return old }
+            odd = 0
+            shown = b
+            return b
+        }
+        odd = 0
+        // più è veloce il movimento, meno si smorza: preciso da fermo, pronto quando ti sposti
+        let k = min(1, 0.45 + b.distance(to: old) * 6)
+        func mix(_ a: Double, _ c: Double) -> Double { a + (c - a) * k }
+        let new = Box(x: mix(old.x, b.x), y: mix(old.y, b.y), width: mix(old.width, b.width),
+                      height: mix(old.height, b.height))
+        shown = new
+        return new
+    }
 }
 
 // MARK: sessione
 
 struct DirectSession {
-    static let analyzeSeconds = 3.0
-    static let lostSeconds = 1.5
+    static let analyzeSeconds = 2.5
+    static let analyzeLimit = 6.0       // telefono lento o caldo: non si aspetta oltre
+    static let minReadings = 4
+    static let searchSeconds = 0.5
+    static let lostSeconds = 3.0
     static let turnDegrees = 40.0
     static let holdSeconds = 0.7
 
@@ -111,19 +181,20 @@ struct DirectSession {
     private(set) var plan: DirectPlan?
     private(set) var lensApplied = false
     private var samples: [DirectorSample] = []
-    private var ticks = 0
-    private var started = 0.0
+    private var shaky = 0
+    private var started: Double?
     private var okCount = 0
     private var inPosition = false
     private var lostSince: Double?
     private var instruction = Hold<FrameMove?>(nil)
+    private var filter = BoxFilter()
+    private var lastZoom = 0.0
     private var pausedUntil = 0.0
 
     var isActive: Bool { view.stage == .guiding || view.stage == .ready }
 
     mutating func begin(now: Double) {
         self = DirectSession()
-        started = now
         view = DirectView(stage: .analyzing, message: "Analizzo la scena…")
     }
 
@@ -132,12 +203,21 @@ struct DirectSession {
     // dopo un cambio di obiettivo l'immagine si assesta: per un attimo non si giudica
     mutating func pause(until: Double) { pausedUntil = until }
 
+    // obiettivo e zoom decisi: si applicano una volta sola
     mutating func lensSwitched() { lensApplied = true }
 
-    // se l'utente sceglie lui l'obiettivo, quella è la scelta
-    mutating func acceptLens(_ lens: Lens) {
+    // se l'utente sceglie lui l'obiettivo, o il cambio non riesce, quella è la scelta
+    mutating func acceptLens(_ lens: Lens, zoom: Double) {
         plan?.lens = lens
+        plan?.zoom = zoom
+        plan?.lensReason = ""
         lensApplied = true
+    }
+
+    // Dove sarà il soggetto (coordinate dritte) quando lo zoom passa da `zoom` a quello del piano
+    func expected(_ box: Box, zoom: Double) -> Box {
+        guard let plan else { return box }
+        return Self.scaled(box, plan.zoom / max(zoom, 0.01))
     }
 
     mutating func update(_ input: DirectorInput, env: DirectEnv) -> DirectView {
@@ -154,18 +234,115 @@ struct DirectSession {
 
     private mutating func analyze(_ input: DirectorInput, _ env: DirectEnv) {
         // il tempo parte dalla prima lettura: la fotocamera può metterci un attimo ad avviarsi
-        if ticks == 0 { started = input.now }
-        ticks += 1
-        if input.sample.subject != nil { samples.append(input.sample) }
-        view.subject = input.sample.subject
-        view.elements = input.sample.others.map { $0.box }
-        view.progress = min(1, (input.now - started) / Self.analyzeSeconds)
-        if input.now - started >= Self.analyzeSeconds { decide(input, env) }
+        let begun = started ?? input.now
+        started = begun
+        samples.append(input.sample)
+        if !env.steady { shaky += 1 }
+        let elapsed = input.now - begun
+        view.turn = input.turn
+        view.progress = min(1, elapsed / Self.analyzeSeconds)
+        if (elapsed >= Self.analyzeSeconds && samples.count >= Self.minReadings) || elapsed >= Self.analyzeLimit {
+            decide(input, env)
+        }
     }
 
-    private mutating func fail(_ text: String) {
+    private mutating func fail(_ text: String, _ tip: String) {
         plan = nil
-        view = DirectView(stage: .failed, message: text)
+        view = DirectView(stage: .failed, turn: view.turn, message: text, tip: tip)
+    }
+
+    // Tre casi: A) un soggetto preciso, B) nessun oggetto ma una scena da comporre,
+    // C) niente di utilizzabile: si dice perché e cosa fare
+    private mutating func decide(_ input: DirectorInput, _ env: DirectEnv) {
+        let ranked = SubjectRanker.rank(samples)
+        let stable = ranked.filter { $0.presence >= 0.55 && $0.samples.count >= 2 }
+        let precise = stable.filter { $0.kind != .region }
+        let pool = precise.isEmpty ? stable : precise
+        let horizon = Self.commonHorizon(samples)
+        let light = samples.map { $0.brightness }.reduce(0, +) / Double(max(samples.count, 1))
+
+        guard !pool.isEmpty else {
+            if Self.jumping(samples) || shaky * 2 > samples.count {
+                return fail("L'immagine si muove troppo", "Tieni fermo il telefono qualche secondo e riprova")
+            }
+            if let horizon { return planHorizon(horizon, input, env, light) }
+            return explain(light)
+        }
+
+        // si confrontano i migliori anche per la composizione che permettono
+        var best: (pick: SubjectCandidate, kind: SceneKind, shot: Composition, total: Double)?
+        for pick in pool.prefix(5) {
+            let kind = Self.sceneKind(for: pick, in: samples)
+            let others = Self.others(from: precise, excluding: pick)
+            var shot = Composer.best(main: pick.element, others: others, kind: kind, previous: nil)
+            if shot.score < 0.5 { shot = Self.gentle(pick.element, kind: kind) }
+            var total = pick.interest + 0.05 * max(0, min(2, shot.score))
+            // così lontano che nemmeno l'obiettivo più lungo basta: molto da camminare
+            let longest = (env.options.hasTele ? env.options.teleRatio : 1) * 2
+            if env.zoom / max(shot.window.width, 0.01) > longest { total -= 0.08 }
+            if total > (best?.total ?? -1) { best = (pick, kind, shot, total) }
+        }
+        guard let best else { return explain(light) }
+        var window = best.shot.window
+        let basis: PlanBasis = precise.isEmpty ? .scene : .subject
+        if let horizon, basis == .scene || best.kind == .landscape {
+            window = Self.level(window, horizon: horizon, keeping: best.pick.box)
+        }
+        lock(basis, best.pick, best.kind, window, best.shot, pool.count, input, env, light)
+    }
+
+    private mutating func lock(_ basis: PlanBasis, _ pick: SubjectCandidate, _ kind: SceneKind, _ window: Box,
+                               _ shot: Composition, _ count: Int, _ input: DirectorInput, _ env: DirectEnv,
+                               _ light: Double) {
+        let box = pick.box
+        let target = Box(x: (box.x - window.x) / window.width, y: (box.y - window.y) / window.height,
+                         width: box.width / window.width, height: box.height / window.height)
+        let chosen = LensPlanner.choose(current: env.lens, zoom: env.zoom, scale: window.width, kind: kind,
+                                        brightness: light, near: env.near, options: env.options, hold: env.userHold)
+        let zoom = LensPlanner.zoom(lens: chosen.lens, current: env.zoom, scale: window.width,
+                                    options: env.options, hold: env.userHold)
+        plan = DirectPlan(basis: basis, kind: kind, source: Elements.source(pick.kind), target: target,
+                          lens: chosen.lens, zoom: zoom, lensReason: chosen.reason, included: shot.included,
+                          heading: input.heading, turn: input.turn, score: shot.score, subject: pick.last,
+                          candidates: count, interest: pick.interest)
+        lensApplied = chosen.lens == env.lens && abs(zoom / max(env.zoom, 0.01) - 1) < 0.02
+        okCount = 0
+        inPosition = false
+        lostSince = nil
+        instruction = Hold<FrameMove?>(nil)
+        filter.reset()
+        lastZoom = env.zoom
+        samples = []
+        view = DirectView(stage: .guiding, turn: input.turn, progress: 1)
+        draw(pick.last, env)
+    }
+
+    // Solo una linea che attraversa la scena: l'orizzonte va su un terzo, non a metà
+    private mutating func planHorizon(_ y: Double, _ input: DirectorInput, _ env: DirectEnv, _ light: Double) {
+        let box = Box(x: 0.35, y: y - 0.1, width: 0.3, height: 0.2)
+        let element = SceneElement(box: box, kind: .region, confidence: 1)
+        let pick = SubjectCandidate(box: box, last: box, kind: .region, presence: 1, samples: [], element: element,
+                                    interest: 0)
+        let full = Box(x: 0, y: 0, width: 1, height: 1)
+        let window = Self.level(full, horizon: y, keeping: box)
+        var steady = env
+        steady.userHold = true      // qui non serve cambiare obiettivo
+        lock(.horizon, pick, .landscape, window,
+             Composition(window: window, anchor: DirectPoint(x: 0.5, y: 0.5), included: 0, score: 1), 0,
+             input, steady, light)
+    }
+
+    private mutating func explain(_ light: Double) {
+        let peak = samples.compactMap { $0.reading?.peak }.max() ?? 0
+        if light < 0.06 {
+            fail("È troppo buio per leggere la scena", "Accendi una luce o inquadra un punto illuminato")
+        } else if light > 0.93 {
+            fail("La scena è troppo chiara", "Cambia angolazione: non puntare verso la luce")
+        } else if peak < SceneReading.flatPeak {
+            fail("Vedo una superficie uniforme", "Allontanati o inquadra un oggetto o un dettaglio")
+        } else {
+            fail("Nessun elemento spicca sugli altri", "Avvicinati a un solo oggetto o cambia angolazione")
+        }
     }
 
     private static func median(_ values: [Double]) -> Double {
@@ -173,145 +350,137 @@ struct DirectSession {
         return sorted[sorted.count / 2]
     }
 
-    private static func iou(_ a: Box, _ b: Box) -> Double {
-        let both = a.overlap(b)
-        return both / max(a.area + b.area - both, 1e-9)
+    // l'elemento principale salta da una parte all'altra tra una lettura e la successiva
+    private static func jumping(_ samples: [DirectorSample]) -> Bool {
+        let tops = samples.compactMap { $0.elements.first?.box }
+        guard tops.count >= 3 else { return false }
+        return median(zip(tops, tops.dropFirst()).map { $0.distance(to: $1) }) > 0.12
     }
 
-    private mutating func decide(_ input: DirectorInput, _ env: DirectEnv) {
-        guard ticks >= 4, samples.count >= 4, Double(samples.count) / Double(ticks) >= 0.6 else {
-            return fail("Non vedo un soggetto chiaro")
-        }
-        // tutti i possibili soggetti, dal più interessante; ci vuole una presenza stabile
-        let ranked = SubjectRanker.rank(samples)
-        let eligible = ranked.filter { $0.samples.count >= 4 && $0.presence >= 0.6 }
-        guard let pick = eligible.first else {
-            // nessuno resta fermo abbastanza: se il soggetto principale salta in giro è colpa del movimento
-            let mains = samples.compactMap { $0.subject }
-            if mains.count >= 4 {
-                let mx = Self.median(mains.map { $0.midX }), my = Self.median(mains.map { $0.midY })
-                let far = mains.map { (($0.midX - mx) * ($0.midX - mx) + ($0.midY - my) * ($0.midY - my)).squareRoot() }
-                    .sorted()
-                if far[Int(Double(far.count - 1) * 0.8)] > 0.12 { return fail("La scena si muove troppo: tieni fermo") }
-            }
-            return fail("Non vedo un soggetto chiaro")
-        }
-        let source = SubjectRanker.source(of: pick.kind)
-        let mine = pick.samples.map { samples[$0] }
-        let box = pick.box
-        // se il soggetto balla, l'analisi non è affidabile
-        let deviations = Self.positions(of: pick, in: samples).map { b -> Double in
-            let dx = b.midX - box.midX, dy = b.midY - box.midY
-            return (dx * dx + dy * dy).squareRoot()
-        }.sorted()
-        if !deviations.isEmpty, deviations[Int(Double(deviations.count - 1) * 0.8)] > 0.12 {
-            return fail("La scena si muove troppo: tieni fermo")
-        }
-        // tipo di foto: il più frequente, letto come se il soggetto scelto fosse quello principale
+    private static func commonHorizon(_ samples: [DirectorSample]) -> Double? {
+        let all = samples.compactMap { $0.reading?.horizon }
+        guard all.count * 2 >= samples.count, !all.isEmpty else { return nil }
+        let y = median(all)
+        return all.filter { abs($0 - y) < 0.05 }.count * 2 > all.count ? y : nil
+    }
+
+    // Tipo di foto: il più frequente tra le letture. Se la scena non ha un nome,
+    // un oggetto resta un oggetto: si fotografa come un dettaglio
+    private static func sceneKind(for pick: SubjectCandidate, in samples: [DirectorSample]) -> SceneKind {
         let order: [SceneKind] = [.portrait, .animal, .landscape, .building, .detail, .generic]
-        let kinds = mine.map { s -> SceneKind in
-            var one = s
-            one.subject = box
-            one.source = source
+        let kinds = pick.samples.map { index -> SceneKind in
+            var one = samples[index]
+            one.subject = pick.box
+            one.source = Elements.source(pick.kind)
             return SceneKind.from(one)
         }
         let kind = order.max { a, b in kinds.filter { $0 == a }.count < kinds.filter { $0 == b }.count } ?? .generic
-        let light = mine.map { $0.brightness }.reduce(0, +) / Double(mine.count)
-        let conf = mine.map { $0.sceneConfidence }.reduce(0, +) / Double(mine.count)
-        guard source != .salient || (kind != .generic && conf >= 0.5) else {
-            return fail("Non riconosco un soggetto o una scena chiari")
-        }
-        let others = Self.stableOthers(from: ranked, excluding: pick)
-        let main = SceneElement(box: box, kind: pick.kind, confidence: 1)
-        let best = Composer.best(main: main, others: others, kind: kind, previous: nil)
-        guard best.score >= 0.5 else { return fail("Non trovo una composizione migliore di questa") }
-        let w = best.window
-        let target = Box(x: (box.x - w.x) / w.width, y: (box.y - w.y) / w.height,
-                         width: box.width / w.width, height: box.height / w.height)
-        let pickLens = LensPlanner.choose(current: env.lens, zoom: env.zoom, scale: w.width, kind: kind,
-                                          brightness: light, near: env.near, options: env.options, hold: env.userHold)
-        plan = DirectPlan(kind: kind, source: source, target: target, lens: pickLens.lens,
-                          lensReason: pickLens.reason, included: best.included, heading: input.heading,
-                          score: best.score, subject: pick.last, candidates: eligible.count,
-                          interest: pick.interest)
-        lensApplied = pickLens.lens == env.lens
-        okCount = 0
-        inPosition = false
-        lostSince = nil
-        instruction = Hold<FrameMove?>(nil)
-        view = DirectView(stage: .guiding, subject: scaled(pick.last, env), target: target,
-                          elements: [], move: nil, progress: 1, message: "", shootable: false)
+        // "Ritratto" e "Animali" valgono solo se c'è davvero una persona o un animale
+        if pick.kind == .object && (kind == .generic || kind == .portrait || kind == .animal) { return .detail }
+        if pick.kind == .region && (kind == .portrait || kind == .animal || kind == .detail) { return .generic }
+        return kind
     }
 
-    // le posizioni del soggetto scelto, una per lettura
-    private static func positions(of pick: SubjectCandidate, in samples: [DirectorSample]) -> [Box] {
-        pick.samples.compactMap { index -> Box? in
-            let s = samples[index]
-            var best: (box: Box, score: Double)?
-            var all = s.others.map { $0.box }
-            if let main = s.subject { all.append(main) }
-            for b in all {
-                let v = iou(b, pick.box)
-                if v > 0.3 && v > (best?.score ?? 0) { best = (b, v) }
-            }
-            return best?.box
-        }
-    }
-
-    // elementi secondari: stabili (almeno il 40% delle letture), diversi dal soggetto, al massimo 4
-    private static func stableOthers(from ranked: [SubjectCandidate], excluding pick: SubjectCandidate) -> [SceneElement] {
+    // elementi secondari: stabili, diversi dal soggetto, al massimo 4
+    private static func others(from all: [SubjectCandidate], excluding pick: SubjectCandidate) -> [SceneElement] {
         var kept: [SceneElement] = []
-        for c in ranked where c != pick && c.presence >= 0.4 {
-            if c.box.overlap(pick.box) / max(min(c.box.area, pick.box.area), 1e-9) > 0.6 { continue }
-            if kept.contains(where: { c.box.overlap($0.box) / max(min(c.box.area, $0.box.area), 1e-9) > 0.6 }) { continue }
-            kept.append(SceneElement(box: c.box, kind: c.kind, confidence: c.confidence))
+        for c in all where c != pick {
+            func covers(_ b: Box) -> Bool { c.box.overlap(b) / max(min(c.box.area, b.area), 1e-9) > 0.6 }
+            if covers(pick.box) || kept.contains(where: { covers($0.box) }) { continue }
+            kept.append(c.element)
             if kept.count == 4 { break }
         }
         return kept
     }
 
+    // Quando nessuna composizione convince del tutto: stessa grandezza, soggetto sul punto forte più vicino
+    private static func gentle(_ main: SceneElement, kind: SceneKind) -> Composition {
+        func near(_ v: Double, _ half: Double) -> Double {
+            let spots = [1.0 / 3, 0.5, 2.0 / 3].filter { $0 - half >= 0.02 && $0 + half <= 0.98 }
+            return spots.min { abs($0 - v) < abs($1 - v) } ?? 0.5
+        }
+        let ax = near(main.box.midX, main.box.width / 2), ay = near(main.box.midY, main.box.height / 2)
+        let scale = max(1, max(main.box.width, main.box.height) / 0.9)
+        let w = Box(x: main.box.midX - ax * scale, y: main.box.midY - ay * scale, width: scale, height: scale)
+        return Composition(window: w, anchor: DirectPoint(x: ax, y: ay), included: 0, score: 0.5)
+    }
+
+    // Alza o abbassa l'inquadratura perché l'orizzonte cada su un terzo, senza tagliare il soggetto
+    private static func level(_ w: Box, horizon: Double, keeping box: Box) -> Box {
+        let now = (horizon - w.y) / w.height
+        let third = abs(now - 1.0 / 3) < abs(now - 2.0 / 3) ? 1.0 / 3 : 2.0 / 3
+        var new = w
+        new.y = horizon - third * w.height
+        let fits = box.y >= new.y + 0.02 * w.height && box.y + box.height <= new.y + 0.98 * w.height
+        return fits && abs(new.y - w.y) < 0.35 ? new : w
+    }
+
     // MARK: GUIDE e READY
 
-    // Il soggetto come lo mostrerebbe l'obiettivo scelto (ingrandimento attorno al centro)
-    private func scaled(_ box: Box, _ env: DirectEnv) -> Box {
-        guard let plan else { return box }
-        let r = LensPlanner.base(plan.lens, env.options) / max(env.zoom, 0.01)
-        return Box(x: 0.5 + (box.x - 0.5) * r, y: 0.5 + (box.y - 0.5) * r, width: box.width * r, height: box.height * r)
+    // ingrandimento attorno al centro
+    private static func scaled(_ b: Box, _ r: Double) -> Box {
+        Box(x: 0.5 + (b.x - 0.5) * r, y: 0.5 + (b.y - 0.5) * r, width: b.width * r, height: b.height * r)
+    }
+
+    // Il riquadro del soggetto sta sull'oggetto vero; l'arrivo è riportato allo zoom di adesso
+    private mutating func draw(_ seen: Box, _ env: DirectEnv) {
+        guard let plan else { return }
+        let r = plan.zoom / max(env.zoom, 0.01)
+        view.subject = plan.turn.screen(seen)
+        view.target = plan.turn.screen(Self.scaled(plan.target, 1 / r))
+        view.frame = r > 1.1 ? Self.scaled(Box(x: 0, y: 0, width: 1, height: 1), 1 / r) : nil
     }
 
     private mutating func lose(_ text: String) {
         plan = nil
-        view = DirectView(stage: .lost, message: text)
+        view = DirectView(stage: .lost, turn: view.turn, message: text, tip: "Tocca il pulsante per una nuova analisi")
     }
 
     private mutating func guide(_ input: DirectorInput, _ env: DirectEnv) {
         guard let plan else { return }
         let now = input.now
+        if input.turn != plan.turn { return lose("Hai girato il telefono") }
         if abs((input.heading - plan.heading).remainder(dividingBy: 360)) > Self.turnDegrees {
             return lose("La scena è cambiata")
         }
-        guard let seen = input.sample.subject else {
-            if lostSince == nil { lostSince = now }
-            if now - (lostSince ?? now) > Self.lostSeconds { lose("Ho perso il soggetto") }
+        guard let raw = input.sample.subject else {
+            let since = lostSince ?? now
+            lostSince = since
+            // il tracciamento lo cerca ancora: intanto niente indicazioni sbagliate
+            if now - since > Self.searchSeconds {
+                view.stage = .guiding
+                view.searching = true
+                view.move = nil
+                view.shootable = false
+                view.message = "Cerco il soggetto…"
+                okCount = 0
+                inPosition = false
+            }
+            if now - since > Self.lostSeconds { lose("Ho perso il soggetto") }
             return
         }
-        lostSince = nil
-        let s = scaled(seen, env)
+        if lostSince != nil || abs(env.zoom - lastZoom) > 0.001 {
+            filter.reset()
+            lostSince = nil
+            lastZoom = env.zoom
+        }
+        view.searching = false
+        let seen = filter.add(raw)
+        let s = Self.scaled(seen, plan.zoom / max(env.zoom, 0.01))
         let t = plan.target
-        let cx = s.midX - t.midX, cy = s.midY - t.midY
-        let ratio = max(s.width, s.height) / max(t.width, t.height)
-        let inView = s.x >= -0.01 && s.y >= -0.01 && s.x + s.width <= 1.01 && s.y + s.height <= 1.01
+        let free = plan.basis == .horizon       // con l'orizzonte contano solo altezza e inclinazione
+        let cx = free ? 0 : s.midX - t.midX, cy = s.midY - t.midY
+        let ratio = free ? 1 : max(s.width, s.height) / max(t.width, t.height)
+        let inView = free || (seen.x >= -0.01 && seen.y >= -0.01 && seen.x + seen.width <= 1.01
+                              && seen.y + seen.height <= 1.01)
         // entrare in "pronto" è più difficile che restarci
         let tight = inPosition ? 0.09 : 0.05
-        let sized = (inPosition ? 0.75...1.3 : 0.85...1.18).contains(ratio)
-        let fits = abs(cx) <= tight && abs(cy) <= tight && sized && inView
+        let sized = (inPosition ? 0.72...1.35 : 0.82...1.22).contains(ratio)
+        let fits = abs(cx) <= tight && abs(cy) <= tight && sized && (inView || inPosition)
         let straight = abs(input.tilt ?? 0) <= (inPosition ? 5 : 3)
         okCount = fits && straight ? okCount + 1 : 0
         inPosition = fits && straight && okCount >= 2
-        view.subject = s
-        view.target = t
-        view.elements = []
-        view.progress = 1
+        draw(seen, env)
         if inPosition {
             instruction.force(nil)
             let shootable = env.focusSettled && env.steady && lensApplied
@@ -333,15 +502,6 @@ struct DirectSession {
 
     // MARK: mosse
 
-    static func elementKind(_ source: SubjectSource) -> ElementKind {
-        switch source {
-        case .face: return .face
-        case .body: return .person
-        case .animal: return .animal
-        case .salient: return .object
-        }
-    }
-
     static func rollMove(_ tilt: Double?, limit: Double) -> FrameMove? {
         guard let t = tilt, abs(t) > limit else { return nil }
         // roll positivo = telefono ruotato in senso orario: si corregge a sinistra
@@ -356,7 +516,7 @@ struct DirectSession {
         let horizontal = abs(cx) / 0.06
         let vertical = abs(cy) / 0.06
         let size: Double
-        if scale < 0.88 { size = (1 / scale - 1) / 0.14 } else if scale > 1.15 { size = (scale - 1) / 0.15 } else { size = 0 }
+        if scale < 0.85 { size = (1 / scale - 1) / 0.17 } else if scale > 1.18 { size = (scale - 1) / 0.18 } else { size = 0 }
         let worst = max(horizontal, vertical, size)
         guard worst > 1 else { return rollMove(tilt, limit: 3) }
         if worst == size { return scale < 1 ? .closer : .farther }

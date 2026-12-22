@@ -1,6 +1,6 @@
 import Foundation
 
-// SMART FRAME – AUTO DIRECTOR: logica pura, senza fotocamera, così si può provare con i test.
+// LUMIO DIRECT: logica pura, senza fotocamera, così si può provare con i test.
 // Sistema di coordinate: normalizzate sul mirino, origine in alto a sinistra (come `Box`).
 
 enum SubjectSource: String, Equatable {
@@ -15,6 +15,9 @@ struct DirectorSample: Equatable {
     var scene = ""              // nome dato da Coach: "Paesaggio", "Animali", "Edifici"...
     var sceneConfidence = 0.0   // 0...1
     var brightness = 0.5
+    // solo durante l'analisi: tutto quello che questa rilevazione ha trovato (una voce = un voto vero)
+    var elements: [SceneElement] = []
+    var reading: SceneReading?
 }
 
 enum SceneKind: String, Equatable {

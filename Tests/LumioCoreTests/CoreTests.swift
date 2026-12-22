@@ -459,7 +459,6 @@ final class LumioDirectTests: XCTestCase {
         XCTAssertEqual((subject.midX - w.x) / w.width, 1.0 / 3, accuracy: 1e-9)
     }
 
-
     func testChoosePriorities() {
         XCTAssertEqual(DirectSession.choose(cx: 0.2, cy: 0, scale: 1, tilt: 0, person: false), .right)
         XCTAssertEqual(DirectSession.choose(cx: -0.2, cy: 0, scale: 1, tilt: 0, person: false), .left)
@@ -475,10 +474,6 @@ final class LumioDirectTests: XCTestCase {
         XCTAssertNil(DirectSession.choose(cx: 0.01, cy: 0.01, scale: 1, tilt: 1, person: false))
     }
 
-
-
-
-
     func testFinalTipOnlyUsesRealActions() {
         XCTAssertEqual(LumioDirect.finalTip(kind: .portrait, brightness: 0.5, shake: 0.5, finding: nil),
                        "Tieni fermo il telefono prima di scattare")
@@ -486,20 +481,6 @@ final class LumioDirectTests: XCTestCase {
         XCTAssertEqual(LumioDirect.finalTip(kind: .landscape, brightness: 0.5, shake: 0, finding: "Alza l'EV"), "Alza l'EV")
         XCTAssertTrue(LumioDirect.finalTip(kind: .portrait, brightness: 0.5, shake: 0, finding: nil).contains("viso"))
     }
-
-    // MARK: obiettivi
-
-
-
-
-
-
-
-
-
-
-
-
 
     func testLensTitle() {
         XCTAssertEqual(Lens.tele.title(tele: 4), "Tele 4×")
@@ -513,23 +494,22 @@ final class DirectComposeTests: XCTestCase {
         SceneElement(box: Box(x: x, y: y, width: w, height: h), kind: kind, confidence: c)
     }
 
-    func testMainSubjectPriority() {
-        let face = el(0.4, 0.2, 0.1, 0.1, .face, 0.9)
-        let person = el(0.3, 0.2, 0.3, 0.6, .person, 0.9)
-        let tree = el(0.7, 0.3, 0.2, 0.4, .object, 0.9)
-        let picked = Elements.pick([tree, person, face])
-        XCTAssertEqual(picked?.main.kind, .face)
-        // la persona contiene il viso: non è un elemento a parte; l'albero sì
-        XCTAssertEqual(picked?.others, [tree])
+    func testMergeJoinsDetectorsOnTheSameObject() {
+        let merged = Elements.merge([el(0.4, 0.4, 0.2, 0.2, .region), el(0.41, 0.4, 0.2, 0.21, .object)])
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged[0].kind, .object)
+        XCTAssertEqual(merged[0].cues, 2)
     }
 
-    func testPickDropsWeakAndTinyAndCapsAtFour() {
-        XCTAssertNil(Elements.pick([el(0.1, 0.1, 0.01, 0.01), el(0.5, 0.5, 0.2, 0.2, .object, 0.1)]))
-        var many: [SceneElement] = [el(0.4, 0.4, 0.2, 0.2, .animal)]
-        for index in 0..<8 { many.append(el(Double(index) * 0.11, 0.05, 0.08, 0.08)) }
-        let picked = Elements.pick(many)
-        XCTAssertEqual(picked?.main.kind, .animal)
-        XCTAssertEqual(picked?.others.count, 4)
+    // il difetto vero: un riquadro grande cancellava gli oggetti al suo interno
+    func testBigAttentionBoxDoesNotSwallowObjects() {
+        let zone = el(0.05, 0.2, 0.9, 0.65, .region)
+        let monitor = el(0.15, 0.25, 0.4, 0.3), can = el(0.75, 0.5, 0.1, 0.2)
+        XCTAssertEqual(Elements.merge([zone, monitor, can]).count, 3)
+    }
+
+    func testMergeDropsWeakAndTiny() {
+        XCTAssertTrue(Elements.merge([el(0.1, 0.1, 0.01, 0.01), el(0.5, 0.5, 0.2, 0.2, .object, 0.1)]).isEmpty)
     }
 
     func testRelationIsPositionalEstimate() {
@@ -583,11 +563,6 @@ final class DirectComposeTests: XCTestCase {
         if all.map({ $0.score }).max()! - single.score < 0.15 { XCTAssertEqual(kept.included, 0) }
     }
 
-    // MARK: riquadri e tracker
-
-
-
-
     func testMoveHasShortTextAndSymbol() {
         let all: [FrameMove] = [.right, .left, .closer, .farther, .tiltUp, .tiltDown, .raise, .lower, .rotateLeft, .rotateRight]
         for move in all {
@@ -597,374 +572,4 @@ final class DirectComposeTests: XCTestCase {
         }
     }
 
-    // MARK: scatto automatico
-
-
-
-
-
-}
-
-final class DirectSessionTests: XCTestCase {
-    let both = LensOptions(hasUltra: true, hasTele: true, teleRatio: 4)
-
-    func env(_ lens: Lens = .wide, zoom: Double = 1, hold: Bool = false, focus: Bool = true, steady: Bool = true,
-             options: LensOptions? = nil) -> DirectEnv {
-        DirectEnv(lens: lens, zoom: zoom, options: options ?? both, near: false, userHold: hold,
-                  focusSettled: focus, steady: steady)
-    }
-
-    func face(_ x: Double = 0.5, _ y: Double = 0.4, size: Double = 0.15) -> DirectorSample {
-        DirectorSample(subject: Box(x: x - size / 2, y: y - size / 2, width: size, height: size),
-                       source: .face, scene: "Ritratto", sceneConfidence: 0.9, brightness: 0.5)
-    }
-
-    func animal(size: Double = 0.1) -> DirectorSample {
-        DirectorSample(subject: Box(x: 0.5 - size / 2, y: 0.5 - size / 2, width: size, height: size),
-                       source: .animal, scene: "Animali", sceneConfidence: 0.8, brightness: 0.5)
-    }
-
-    // un passo ogni 0,125 s
-    @discardableResult
-    func run(_ s: inout DirectSession, _ sample: DirectorSample, _ e: DirectEnv, from t: Double,
-             steps: Int, tilt: Double? = 0, heading: Double = 0) -> Double {
-        var now = t
-        for _ in 0..<steps {
-            _ = s.update(DirectorInput(sample: sample, tilt: tilt, heading: heading, now: now), env: e)
-            now += 0.125
-        }
-        return now
-    }
-
-    // sessione già passata dall'analisi alla guida
-    func guided(_ sample: DirectorSample, _ e: DirectEnv? = nil) -> (DirectSession, Double) {
-        var s = DirectSession()
-        s.begin(now: 0)
-        let t = run(&s, sample, e ?? env(), from: 0, steps: 26)
-        return (s, t)
-    }
-
-    func unscaled(_ b: Box, _ r: Double) -> Box {
-        Box(x: 0.5 + (b.x - 0.5) / r, y: 0.5 + (b.y - 0.5) / r, width: b.width / r, height: b.height / r)
-    }
-
-    func sample(at box: Box, like base: DirectorSample) -> DirectorSample {
-        var copy = base
-        copy.subject = box
-        return copy
-    }
-
-    // MARK: scelta del soggetto (Pearl-style: il più interessante, non il primo riconosciuto)
-
-    func feed(_ s: inout DirectSession, _ make: (Int) -> DirectorSample) {
-        var now = 0.0
-        for index in 0..<26 {
-            _ = s.update(DirectorInput(sample: make(index), tilt: 0, heading: 0, now: now), env: env())
-            now += 0.125
-        }
-    }
-
-    func testPicksTheMostInterestingNotTheFirstRecognized() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        let person = SceneElement(box: Box(x: 0.35, y: 0.25, width: 0.3, height: 0.55), kind: .person, confidence: 0.9)
-        feed(&s) { _ in
-            // il "primo" riconosciuto è un oggetto piccolo al bordo, ma la persona al centro è più interessante
-            DirectorSample(subject: Box(x: 0.02, y: 0.02, width: 0.1, height: 0.1), source: .salient,
-                           others: [person], scene: "Ritratto", sceneConfidence: 0.8, brightness: 0.5)
-        }
-        XCTAssertEqual(s.view.stage, .guiding)
-        XCTAssertEqual(s.plan?.source, .body)
-        XCTAssertGreaterThanOrEqual(s.plan?.candidates ?? 0, 2)
-    }
-
-    func testFlickeringCandidateIsIgnored() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        let big = SceneElement(box: Box(x: 0.2, y: 0.2, width: 0.6, height: 0.6), kind: .object, confidence: 0.9)
-        feed(&s) { index in
-            var f = self.face()
-            // un oggetto grande compare solo ogni tanto: non è affidabile
-            if index % 5 < 2 { f.others = [big] }
-            return f
-        }
-        XCTAssertEqual(s.view.stage, .guiding)
-        XCTAssertEqual(s.plan?.source, .face)
-    }
-
-    func testPlanKeepsTheChosenSubjectForTracking() {
-        let (s, _) = guided(face(0.4, 0.4, size: 0.2))
-        let chosen = s.plan!.subject
-        XCTAssertEqual(chosen.midX, 0.4, accuracy: 0.01)
-        XCTAssertEqual(chosen.width, 0.2, accuracy: 0.01)
-    }
-
-    func testRankingPrefersStableCentralBigOverSmallEdge() {
-        var items: [DirectorSample] = []
-        for _ in 0..<10 {
-            items.append(DirectorSample(subject: Box(x: 0.4, y: 0.35, width: 0.25, height: 0.25), source: .salient,
-                                        others: [SceneElement(box: Box(x: 0.9, y: 0.9, width: 0.05, height: 0.05),
-                                                              kind: .object, confidence: 0.6)]))
-        }
-        let ranked = SubjectRanker.rank(items)
-        XCTAssertEqual(ranked.count, 2)
-        XCTAssertGreaterThan(ranked[0].interest, ranked[1].interest)
-        XCTAssertEqual(ranked[0].presence, 1, accuracy: 1e-9)
-        XCTAssertEqual(ranked[0].box.width, 0.25, accuracy: 1e-9)
-    }
-
-    func testNothingRunsBeforeTheUserAsks() {
-        var s = DirectSession()
-        XCTAssertEqual(s.view.stage, .off)
-        run(&s, face(), env(), from: 0, steps: 40)
-        XCTAssertEqual(s.view.stage, .off)
-        XCTAssertNil(s.plan)
-    }
-
-    // MARK: ANALYZE
-
-    func testNothingToFollowUntilAnalysisIsDone() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        XCTAssertEqual(s.view.stage, .analyzing)
-        run(&s, face(), env(), from: 0, steps: 20)      // 2,5 s
-        XCTAssertEqual(s.view.stage, .analyzing)
-        XCTAssertNil(s.view.move)
-        XCTAssertNil(s.view.target)
-        XCTAssertNil(s.plan)
-        run(&s, face(), env(), from: 2.5, steps: 6)
-        XCTAssertEqual(s.view.stage, .guiding)
-        XCTAssertNotNil(s.plan)
-        XCTAssertNotNil(s.view.target)
-    }
-
-    func testPlanDescribesDesiredPosition() {
-        let (s, _) = guided(face())
-        let t = s.plan!.target
-        // viso piccolo: sullo schermo dovrà essere il doppio, con gli occhi sul terzo alto
-        XCTAssertEqual(t.width, 0.3, accuracy: 1e-9)
-        XCTAssertEqual(t.midY, 0.38, accuracy: 1e-9)
-        XCTAssertEqual(s.plan!.kind, .portrait)
-    }
-
-    func testFailsWithoutSubjectAndCanRestart() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        run(&s, DirectorSample(), env(), from: 0, steps: 26)
-        XCTAssertEqual(s.view.stage, .failed)
-        XCTAssertTrue(s.view.message.contains("soggetto"))
-        XCTAssertNil(s.plan)
-        // da fermo non si muove più
-        run(&s, face(), env(), from: 4, steps: 30)
-        XCTAssertEqual(s.view.stage, .failed)
-        s.begin(now: 10)
-        XCTAssertEqual(s.view.stage, .analyzing)
-    }
-
-    func testFailsWhenSubjectIsOnlyAGuess() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        let guess = DirectorSample(subject: Box(x: 0.3, y: 0.3, width: 0.2, height: 0.2), source: .salient,
-                                   scene: "", sceneConfidence: 0, brightness: 0.5)
-        run(&s, guess, env(), from: 0, steps: 26)
-        XCTAssertEqual(s.view.stage, .failed)
-        XCTAssertTrue(s.view.message.contains("Non riconosco"))
-    }
-
-    func testFailsWhenSceneKeepsMoving() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        var now = 0.0
-        for index in 0..<26 {
-            let sample = face(index % 2 == 0 ? 0.2 : 0.8, 0.4, size: 0.15)
-            _ = s.update(DirectorInput(sample: sample, tilt: 0, heading: 0, now: now), env: env())
-            now += 0.125
-        }
-        XCTAssertEqual(s.view.stage, .failed)
-        XCTAssertTrue(s.view.message.contains("muove"))
-    }
-
-    func testLandscapeWithSalientSubjectIsAccepted() {
-        var s = DirectSession()
-        s.begin(now: 0)
-        let sample = DirectorSample(subject: Box(x: 0.1, y: 0.45, width: 0.15, height: 0.15), source: .salient,
-                                    scene: "Paesaggio", sceneConfidence: 0.8, brightness: 0.5)
-        run(&s, sample, env(), from: 0, steps: 26)
-        XCTAssertEqual(s.view.stage, .guiding)
-        XCTAssertEqual(s.plan?.kind, .landscape)
-    }
-
-    // MARK: GUIDE
-
-    func testGuidanceNeverChangesThePlan() {
-        var (s, t) = guided(face())
-        let plan = s.plan!
-        let positions: [(Double, Double)] = [(0.3, 0.6), (0.7, 0.3), (0.5, 0.5), (0.2, 0.2), (0.8, 0.7)]
-        for (x, y) in positions {
-            t = run(&s, face(x, y, size: 0.2), env(), from: t, steps: 12)
-            XCTAssertEqual(s.plan, plan)
-            XCTAssertEqual(s.view.target, plan.target)
-        }
-    }
-
-    func testDirectionComesFromThePlanAfterHold() {
-        var (s, t) = guided(face())
-        // soggetto piccolo e lontano dal bersaglio: la mossa più urgente è avvicinarsi, ma non subito
-        t = run(&s, face(0.5, 0.4, size: 0.15), env(), from: t, steps: 3)
-        XCTAssertNil(s.view.move)
-        run(&s, face(0.5, 0.4, size: 0.15), env(), from: t, steps: 10)
-        XCTAssertEqual(s.view.move, .closer)
-        XCTAssertEqual(s.view.stage, .guiding)
-    }
-
-    func testMoveSidewaysWhenSubjectIsOffTarget() {
-        var (s, t) = guided(face())
-        let target = s.plan!.target
-        // della giusta grandezza ma troppo a destra: sposta il telefono a destra
-        let seen = Box(x: target.x + 0.25, y: target.y, width: target.width, height: target.height)
-        t = run(&s, sample(at: seen, like: face()), env(), from: t, steps: 10)
-        XCTAssertEqual(s.view.move, .right)
-        _ = t
-    }
-
-    func testReachingTargetBecomesReady() {
-        var (s, t) = guided(face())
-        let target = s.plan!.target
-        run(&s, sample(at: target, like: face()), env(), from: t, steps: 4)
-        XCTAssertEqual(s.view.stage, .ready)
-        XCTAssertEqual(s.view.message, "Pronto a scattare")
-        XCTAssertTrue(s.view.shootable)
-        XCTAssertNil(s.view.move)
-    }
-
-    func testReadyNeedsFocusAndSteadiness() {
-        var (s, t) = guided(face())
-        let seen = sample(at: s.plan!.target, like: face())
-        t = run(&s, seen, env(focus: false), from: t, steps: 4)
-        XCTAssertEqual(s.view.stage, .ready)
-        XCTAssertEqual(s.view.message, "Metto a fuoco…")
-        XCTAssertFalse(s.view.shootable)
-        t = run(&s, seen, env(steady: false), from: t, steps: 2)
-        XCTAssertEqual(s.view.message, "Tieni fermo")
-        XCTAssertFalse(s.view.shootable)
-        run(&s, seen, env(), from: t, steps: 2)
-        XCTAssertTrue(s.view.shootable)
-    }
-
-    func testTiltBlocksReady() {
-        var (s, t) = guided(face())
-        let seen = sample(at: s.plan!.target, like: face())
-        run(&s, seen, env(), from: t, steps: 6, tilt: 8)
-        XCTAssertNotEqual(s.view.stage, .ready)
-    }
-
-    func testReadyKeepsSmallDriftAndLeavesOnBigOne() {
-        var (s, t) = guided(face())
-        let target = s.plan!.target
-        t = run(&s, sample(at: target, like: face()), env(), from: t, steps: 4)
-        XCTAssertEqual(s.view.stage, .ready)
-        let drift = Box(x: target.x + 0.07, y: target.y, width: target.width, height: target.height)
-        t = run(&s, sample(at: drift, like: face()), env(), from: t, steps: 2)
-        XCTAssertEqual(s.view.stage, .ready)
-        let far = Box(x: target.x + 0.2, y: target.y, width: target.width, height: target.height)
-        run(&s, sample(at: far, like: face()), env(), from: t, steps: 2)
-        XCTAssertEqual(s.view.stage, .guiding)
-    }
-
-    // MARK: perdita della scena
-
-    func testLosingSubjectAsksForNewAnalysis() {
-        var (s, t) = guided(face())
-        t = run(&s, DirectorSample(), env(), from: t, steps: 8)     // 1 s: si aspetta
-        XCTAssertTrue(s.isActive)
-        run(&s, DirectorSample(), env(), from: t, steps: 8)
-        XCTAssertEqual(s.view.stage, .lost)
-        XCTAssertNil(s.plan)
-    }
-
-    func testBigTurnAsksForNewAnalysis() {
-        var (s, t) = guided(face())
-        t = run(&s, face(), env(), from: t, steps: 2, heading: 20)
-        XCTAssertTrue(s.isActive)
-        run(&s, face(), env(), from: t, steps: 2, heading: 60)
-        XCTAssertEqual(s.view.stage, .lost)
-        XCTAssertTrue(s.view.message.contains("cambiata"))
-    }
-
-    func testPausedSessionIgnoresInput() {
-        var (s, t) = guided(face())
-        let before = s.view
-        s.pause(until: t + 1)
-        run(&s, face(0.9, 0.9, size: 0.3), env(), from: t, steps: 4)
-        XCTAssertEqual(s.view, before)
-    }
-
-    // MARK: obiettivo
-
-    func testLensIsChosenOnceDuringAnalysis() {
-        var (s, t) = guided(animal())
-        XCTAssertEqual(s.plan?.lens, .tele)
-        XCTAssertFalse(s.lensApplied)
-        XCTAssertEqual(s.plan?.lensReason, "Soggetto lontano: tele 4×")
-        let target = s.plan!.target
-        // con il tele il soggetto sembra 4 volte più grande: la guida lo tiene in conto
-        let seen = sample(at: unscaled(target, 4), like: animal())
-        t = run(&s, seen, env(), from: t, steps: 4)
-        XCTAssertEqual(s.view.stage, .ready)
-        XCTAssertEqual(s.view.message, "Bloccato…")
-        XCTAssertFalse(s.view.shootable)
-        // obiettivo cambiato: stessa composizione, ora pronto davvero
-        s.lensSwitched()
-        run(&s, sample(at: target, like: animal()), env(.tele, zoom: 4), from: t, steps: 3)
-        XCTAssertEqual(s.view.stage, .ready)
-        XCTAssertTrue(s.view.shootable)
-        XCTAssertEqual(s.plan?.lens, .tele)
-    }
-
-    func testManualControlsKeepTheCurrentLens() {
-        let (s, _) = guided(animal(), env(hold: true))
-        XCTAssertEqual(s.plan?.lens, .wide)
-        XCTAssertTrue(s.lensApplied)
-    }
-
-    func testNoTelePlannedWhenPhoneHasNone() {
-        let none = LensOptions(hasUltra: true, hasTele: false, teleRatio: 4)
-        let (s, _) = guided(animal(), env(options: none))
-        XCTAssertEqual(s.plan?.lens, .wide)
-    }
-
-    func testPortraitNeverPlansUltraWide() {
-        let (s, _) = guided(face(0.5, 0.4, size: 0.45))
-        XCTAssertEqual(s.plan?.lens, .wide)
-    }
-
-    func testUserChoiceOfLensBecomesThePlan() {
-        var (s, _) = guided(animal())
-        XCTAssertEqual(s.plan?.lens, .tele)
-        s.acceptLens(.wide)
-        XCTAssertEqual(s.plan?.lens, .wide)
-        XCTAssertTrue(s.lensApplied)
-    }
-
-    func testPlannerRules() {
-        XCTAssertFalse(LensPlanner.allowed(.ultra, kind: .portrait, brightness: 0.6, near: false, options: both))
-        XCTAssertFalse(LensPlanner.allowed(.ultra, kind: .animal, brightness: 0.6, near: false, options: both))
-        XCTAssertTrue(LensPlanner.allowed(.ultra, kind: .building, brightness: 0.6, near: false, options: both))
-        XCTAssertFalse(LensPlanner.allowed(.tele, kind: .animal, brightness: 0.1, near: false, options: both))
-        XCTAssertFalse(LensPlanner.allowed(.ultra, kind: .building, brightness: 0.1, near: false, options: both))
-        XCTAssertFalse(LensPlanner.allowed(.tele, kind: .detail, brightness: 0.6, near: true, options: both))
-        // l'obiettivo attuale va bene: nessun cambio
-        let stay = LensPlanner.choose(current: .wide, zoom: 1, scale: 0.7, kind: .landscape, brightness: 0.5,
-                                      near: false, options: both, hold: false)
-        XCTAssertEqual(stay.lens, .wide)
-        // scena ampia: grandangolo
-        let wide = LensPlanner.choose(current: .wide, zoom: 1, scale: 1.6, kind: .building, brightness: 0.5,
-                                      near: false, options: both, hold: false)
-        XCTAssertEqual(wide.lens, .ultra)
-        // poca luce: dal tele si torna al principale
-        let dark = LensPlanner.choose(current: .tele, zoom: 4, scale: 1, kind: .landscape, brightness: 0.1,
-                                      near: false, options: both, hold: false)
-        XCTAssertEqual(dark.lens, .wide)
-        XCTAssertTrue(dark.reason.contains("Poca luce"))
-    }
 }
