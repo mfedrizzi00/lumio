@@ -23,8 +23,7 @@ extension CameraModel {
             let previous = await self.useAutoExposure()
             let frames = await self.bracket(biases)
             self.restoreManual(previous)
-            for data in frames { ShotStore.add(data: data, metadata: self.metadata(of: data)) }
-            let saved = await self.store(frames)
+            let saved = await self.store(frames, inGallery: true)
             self.fusionStatus = ""
             if frames.count != biases.count {
                 self.show("AEB incompleto: \(frames.count) scatti")
@@ -245,10 +244,15 @@ extension CameraModel {
     }
 
     // Tutto passa dalla copia di sicurezza; restituisce quanti sono arrivati in Foto
-    private func store(_ frames: [Data]) async -> Int {
+    private func store(_ frames: [Data], inGallery: Bool = false, metadata known: [String: Any]? = nil) async -> Int {
         var files: [URL] = []
         for data in frames {
-            if let file = vault.keep(data, raw: false) { files.append(file) }
+            let file = vault.keep(data, raw: false)
+            if let file { files.append(file) }
+            if inGallery {
+                ShotStore.add(data: data, metadata: known ?? metadata(of: data),
+                              id: file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString)
+            }
         }
         var saved = 0
         for file in files {
@@ -260,8 +264,7 @@ extension CameraModel {
     // Se l'unione riesce si salva solo il risultato; gli originali servono solo se fallisce
     @MainActor private func finish(result: Data?, originals: [Data]) async {
         if let result {
-            ShotStore.add(data: result, metadata: metadata(of: originals[0]))
-            let saved = await store([result])
+            let saved = await store([result], inGallery: true, metadata: metadata(of: originals[0]))
             fusionStatus = ""
             show(saved == 1 ? "Foto unita salvata in Foto" : "La foto è al sicuro, riprovo il salvataggio")
         } else {

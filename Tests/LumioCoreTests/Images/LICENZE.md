@@ -6,3 +6,4 @@ Ridotte a 180×240 e ritagliate. Non finiscono nell'app.
 - `china` (danielbuechele) e `flower` (vultilion): Creative Commons BY 2.0, dai dati di esempio di scikit-learn.
 - `desk`, `deskdark`, `wall`, `black`, `small`, `horizon`: disegnate al computer per questi test.
   `desk` imita la scena segnalata (monitor, tastiera, bomboletta su una scrivania); non è una foto.
+- `prova.dng`: RAW Bayer a 16 bit costruito per i test a partire da `coffee` (scikit-image). Letto correttamente da LibRaw.

@@ -95,7 +95,8 @@ struct DevelopMath {
 
     // Guadagni sui canali lineari; la luminosità dei grigi resta la stessa
     static func whiteBalance(temperature t: Double, tint: Double) -> RGB {
-        let c = RGB(r: pow(2, 0.42 * t + 0.10 * tint), g: pow(2, 0.03 * t - 0.26 * tint), b: pow(2, -0.60 * t + 0.10 * tint))
+        let c = RGB(r: pow(2, 0.80 * t + 0.20 * tint), g: pow(2, 0.05 * t - 0.50 * tint),
+                    b: pow(2, -1.10 * t + 0.20 * tint))
         let y = ColorSpaceMath.luminance(c)
         return RGB(r: c.r / y, g: c.g / y, b: c.b / y)
     }

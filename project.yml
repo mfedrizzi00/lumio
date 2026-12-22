@@ -18,11 +18,24 @@ targets:
         NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
         NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
         NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
-        NSPhotoLibraryUsageDescription: LUMIO legge la libreria solo per riprodurre i tuoi video dalla galleria.
+        NSPhotoLibraryUsageDescription: LUMIO legge la libreria per riprodurre i tuoi video e per aprire gli originali nello Studio.
         UILaunchScreen: {}
         # le foto non ancora salvate si vedono anche nell'app File
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # preset proprietari: LUMIO apre e condivide i file .lumiopreset
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.personale.lumio.preset
+            UTTypeDescription: Preset LUMIO
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [lumiopreset]
+              public.mime-type: application/x-lumio-preset
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Preset LUMIO
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.personale.lumio.preset]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:

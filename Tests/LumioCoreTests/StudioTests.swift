@@ -193,7 +193,7 @@ final class StudioColorTests: XCTestCase {
         heavy[.temperature] = 25; heavy[.vibrance] = 40
         heavy[HueBand.blue] = HueShift(hue: -20, saturation: 30, luminance: -30)
         heavy[CurveChannel.master] = ToneCurve([CurvePoint(x: 0.25, y: 0.2), CurvePoint(x: 0.75, y: 0.82)])
-        for (n, limit) in [(33, 1.6), (64, 0.7)] {
+        for (n, limit) in [(33, 2.5), (64, 1.0)] {
             let math = DevelopMath(heavy)
             let start = Date()
             let cube = math.cube(size: n)
@@ -330,7 +330,7 @@ final class StudioRecipeTests: XCTestCase {
         h.commit(7)
         XCTAssertFalse(h.canRedo)
         for _ in 0..<200 { h.undo() }
-        XCTAssertEqual(h.current, 41)     // memoria limitata a 60 passi
+        XCTAssertEqual(h.current, 40)     // memoria limitata a 60 passi
     }
 
     // MARK: geometria

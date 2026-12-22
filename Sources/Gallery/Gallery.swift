@@ -38,7 +38,8 @@ enum ShotStore {
 
     static func image(_ shot: Shot) -> UIImage? { UIImage(contentsOfFile: file(shot).path) }
 
-    static func add(data: Data, metadata: [String: Any]) {
+    // `id` = nome del file al sicuro nel vault: con quello si ritrova l'originale in Foto
+    static func add(data: Data, metadata: [String: Any], id: String = UUID().uuidString) {
         let info = ShotInfo.text(metadata)
 
         queue.async {
@@ -49,7 +50,7 @@ enum ShotStore {
                     kCGImageSourceThumbnailMaxPixelSize: 1600
                   ] as CFDictionary),
                   let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.85) else { return }
-            let shot = Shot(id: UUID().uuidString, date: Date(), info: info, score: nil)
+            let shot = Shot(id: id, date: Date(), info: info, score: nil)
             let previous = load()
             try? jpeg.write(to: file(shot))
             write([shot] + previous)
@@ -107,14 +108,18 @@ enum ShotStore {
 
 struct GalleryView: View {
     let onClose: () -> Void
+    var onEdit: ((Data) -> Void)?
+    @State private var opening = false
+    @State private var editNote = ""
     @State private var shots: [Shot] = []
     @State private var comparing = false
     @State private var picked: [Shot] = []
     @State private var open: Shot?
     @State private var showPair = false
 
-    init(onClose: @escaping () -> Void) {
+    init(onClose: @escaping () -> Void, onEdit: ((Data) -> Void)? = nil) {
         self.onClose = onClose
+        self.onEdit = onEdit
     }
 
     var body: some View {
@@ -188,6 +193,13 @@ struct GalleryView: View {
                 .font(.footnote.monospacedDigit())
             Text(shot.date.formatted(date: .abbreviated, time: .shortened)).eyebrow()
             if let score = shot.score { Text("Estetica automatica \(score)/10").foregroundStyle(Color.gold) }
+            if shot.video != true, onEdit != nil {
+                GoldButton(title: opening ? "Apro l'originale…" : "Sviluppa in Studio") { edit(shot) }
+                    .disabled(opening)
+                if !editNote.isEmpty {
+                    Text(editNote).font(.caption2).foregroundStyle(Color.amber).multilineTextAlignment(.center)
+                }
+            }
             Button("Togli dalla galleria", role: .destructive) {
                 ShotStore.delete(shot)
                 shots = ShotStore.load()
@@ -199,6 +211,24 @@ struct GalleryView: View {
         .padding()
         .presentationBackground(Color.graphite)
         .preferredColorScheme(.dark)
+        .onDisappear { editNote = "" }
+    }
+
+    // Lo Studio lavora sull'originale in Foto, non sulla copia ridotta della Galleria
+    private func edit(_ shot: Shot) {
+        opening = true
+        editNote = ""
+        Task {
+            do {
+                let data = try await PhotoOriginals.load(shotID: shot.id)
+                opening = false
+                open = nil
+                onEdit?(data)
+            } catch {
+                opening = false
+                editNote = (error as? PhotoOriginals.Failure)?.text ?? "Non riesco ad aprire l'originale"
+            }
+        }
     }
 }
 

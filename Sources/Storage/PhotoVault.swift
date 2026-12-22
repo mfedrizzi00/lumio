@@ -53,7 +53,8 @@ final class PhotoVault {
                     asset = request.placeholderForCreatedAsset?.localIdentifier
                 }
                 saved = true
-                if type == .video, let asset {
+                // la Galleria sa quale foto o video dell'app Foto corrisponde allo scatto
+                if let asset {
                     ShotStore.link(url.deletingPathExtension().lastPathComponent, asset: asset)
                 }
             } catch {}

@@ -105,7 +105,8 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             self.lastData = data
             self.lastShot = thumbnail
         }
-        ShotStore.add(data: data, metadata: photo.metadata)
+        ShotStore.add(data: data, metadata: photo.metadata,
+                      id: file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString)
         // i valori letti dal file: quelli usati davvero per questo scatto
         let used = ShotInfo.text(photo.metadata)
         guard let file else {

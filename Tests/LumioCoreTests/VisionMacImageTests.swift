@@ -1,10 +1,10 @@
-#if LUMIO_VISION
+#if LUMIO_MAC
 import CoreGraphics
 import XCTest
 @testable import LumioCore
 
 // I rilevatori veri di Apple sulle immagini di esempio. Funziona solo su un Mac (Codemagic)
-final class VisionImageTests: XCTestCase {
+final class VisionMacImageTests: XCTestCase {
     func image(_ name: String) throws -> CGImage {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Images/\(name).ppm")
         let bytes = [UInt8](try Data(contentsOf: url))

@@ -289,7 +289,7 @@ Il riquadro bianco sta sull'oggetto vero, quello champagne è l'arrivo. Gli ango
 |---|---|
 | `swift test` su Linux | **97 test, 0 fallimenti** (41 su DIRECT e immagini) |
 | Immagini di esempio (14, foto e disegni) | lette dal pixel alla composizione **senza Vision**: 9 scene utili trovano un soggetto, 4 vuote danno il consiglio giusto, 1 orizzonte |
-| Rilevatori di Apple | **non provati**: servono dispositivi Apple. `VisionImageTests` parte alla fine della build Codemagic, solo informativo: cercare le righe `VISION` nel log |
+| Rilevatori di Apple | **non provati**: servono dispositivi Apple. `VisionMacImageTests` parte alla fine della build Codemagic, solo informativo: cercare le righe `VISION` nel log |
 | Controllo di sintassi | passato |
 | Compilazione iOS completa | **non eseguita** |
 | Prova su iPhone | **non eseguita** |

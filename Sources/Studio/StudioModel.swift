@@ -1,0 +1,498 @@
+import CoreImage
+import Photos
+import SwiftUI
+
+// Lo stato dello Studio: un progetto aperto, la ricetta, l'anteprima, il salvataggio automatico
+@MainActor
+final class StudioModel: ObservableObject {
+    struct Edit: Equatable {
+        var recipe = Recipe()
+        var frame = FrameStyle()
+    }
+
+    nonisolated static let store = StudioStore(folder: FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("studio"))
+
+    @Published private(set) var project: StudioProject?
+    @Published private(set) var projects: [StudioProject] = []
+    @Published private(set) var recipe = Recipe()
+    @Published var frame = FrameStyle() { didSet { if frame != oldValue && !loading { changed() } } }
+    @Published private(set) var history = EditHistory(Edit())
+    @Published private(set) var shown: CGImage?
+    @Published private(set) var before: CGImage?
+    @Published private(set) var message = ""
+    @Published private(set) var busy = false
+    @Published private(set) var metadata = PhotoMetadata()
+    // durante la geometria si vede la foto intera, con il ritaglio disegnato sopra
+    @Published var cropping = false { didSet { if cropping != oldValue { schedule() } } }
+
+    // preset
+    @Published private(set) var thumbnails: [String: CGImage] = [:]
+    @Published private(set) var applied: LumioPreset?
+    @Published private(set) var strength = 1.0
+    @Published var adapts = true { didSet { if adapts != oldValue, let applied { apply(applied, strength: strength) } } }
+
+    private(set) var source: StudioSource?
+    private var base: (key: StudioSource.RawKey, image: CIImage)?
+    private var neutral: CIImage?           // la foto senza regolazioni, per il confronto
+    private var beforeShape: Recipe?        // con quale ritaglio è disegnato il "prima"
+    private var tiny: CIImage?
+    private var level: Double?
+    private var loading = false
+    private var rendering = false
+    private var stale = false
+    private var commitTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private nonisolated static let previewSide = 2000.0
+
+    var isOpen: Bool { project != nil }
+    var isRaw: Bool { source?.isRaw ?? false }
+    var summary: String {
+        guard let source else { return "" }
+        let mega = Double(source.width * source.height) / 1_000_000
+        return String(format: "%@%d × %d · %.0f MP", source.isRaw ? "RAW dal sensore · " : "", source.width, source.height, mega)
+    }
+
+    // proporzioni della foto dopo le rotazioni di 90°
+    var canvas: Double {
+        guard let source else { return 1 }
+        let r = Double(source.width) / Double(source.height)
+        return recipe.turns % 2 == 0 ? r : 1 / r
+    }
+
+    // MARK: progetti
+
+    func refresh() async {
+        projects = await Task.detached { Self.store.all() }.value
+    }
+
+    func open(data: Data) async {
+        busy = true
+        message = "Apro la foto…"
+        let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
+            Result {
+                // prima si prova a leggerla: un file sbagliato non crea un progetto
+                let source = try StudioSource(data: data)
+                let ext = source.isRaw ? "dng" : source.typeID.contains("heic") ? "heic" : source.typeID.contains("png") ? "png"
+                    : source.typeID.contains("tiff") ? "tif" : "jpg"
+                let project = try Self.store.open(data, fileExtension: ext)
+                return (project, source)
+            }
+        }.value
+        await finishOpening(result)
+    }
+
+    func open(_ chosen: StudioProject) async {
+        busy = true
+        message = "Apro la foto…"
+        let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
+            Result {
+                let source = try StudioSource(data: Self.store.original(chosen))
+                return (chosen, source)
+            }
+        }.value
+        await finishOpening(result)
+    }
+
+    private func finishOpening(_ result: Result<(StudioProject, StudioSource), Error>) async {
+        busy = false
+        switch result {
+        case .failure(let error):
+            if case StudioSource.Failure.rawUnsupported? = error as? StudioSource.Failure {
+                message = "iOS non sa sviluppare questo RAW. Non uso il JPEG incorporato: non sarebbe un vero sviluppo"
+            } else {
+                message = "Non riesco ad aprire questa foto"
+            }
+        case .success(let (p, s)):
+            loading = true
+            project = p
+            source = s
+            recipe = p.recipe
+            frame = p.frame
+            history = EditHistory(Edit(recipe: p.recipe, frame: p.frame))
+            base = nil
+            neutral = nil
+            beforeShape = nil
+            shown = nil
+            before = nil
+            applied = nil
+            thumbnails = [:]
+            metadata = PhotoMetadata(properties: s.properties)
+            message = ""
+            loading = false
+            schedule()
+            await prepare(s, id: p.id)
+        }
+    }
+
+    // miniatura neutra per i preset e luminosità di riferimento
+    private func prepare(_ s: StudioSource, id: String) async {
+        let made = await Task.detached { () -> (CIImage, Double?)? in
+            guard let small = s.base(Recipe(), longSide: 260), let cg = DevelopEngine.image(small) else { return nil }
+            let image = CIImage(cgImage: cg)
+            return (image, DevelopEngine.level(image))
+        }.value
+        guard project?.id == id, let made else { return }
+        tiny = made.0
+        level = made.1
+        drawThumbnails(LumioPreset.starters + PresetLibrary.shared.items)
+    }
+
+    // Chiude il progetto dopo averlo salvato
+    func close() {
+        commit()
+        saveNow()
+        project = nil
+        source = nil
+        base = nil
+        neutral = nil
+        tiny = nil
+        shown = nil
+        before = nil
+        message = ""
+        DevelopEngine.preview.clearCaches()
+        Task { await refresh() }
+    }
+
+    func delete(_ p: StudioProject) async {
+        await Task.detached { Self.store.delete(p) }.value
+        await refresh()
+    }
+
+    // MARK: modifiche
+
+    func set(_ p: Param, _ value: Double) {
+        applied = nil
+        update { $0[p] = value }
+    }
+
+    // cambio dal vivo: entra nella storia quando il dito si ferma
+    func update(_ change: (inout Recipe) -> Void) {
+        var new = recipe
+        change(&new)
+        guard new != recipe else { return }
+        recipe = new
+        changed()
+    }
+
+    // cambio in un colpo solo, con il suo passo di annulla
+    func perform(_ change: (inout Recipe) -> Void) {
+        commit()
+        applied = nil
+        update(change)
+        commit()
+    }
+
+    private func changed() {
+        schedule()
+        commitTask?.cancel()
+        commitTask = Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            if !Task.isCancelled { commit() }
+        }
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled { saveNow() }
+        }
+    }
+
+    func commit() {
+        commitTask?.cancel()
+        history.commit(Edit(recipe: recipe, frame: frame))
+    }
+
+    func undo() { travel { $0.undo() } }
+    func redo() { travel { $0.redo() } }
+
+    private func travel(_ step: (inout EditHistory<Edit>) -> Void) {
+        commit()
+        step(&history)
+        applied = nil
+        loading = true
+        recipe = history.current.recipe
+        frame = history.current.frame
+        loading = false
+        schedule()
+        saveNow()
+    }
+
+    // Torna all'originale; si può annullare
+    func reset() {
+        commit()
+        applied = nil
+        loading = true
+        recipe = Recipe()
+        frame = FrameStyle()
+        loading = false
+        commit()
+        schedule()
+        saveNow()
+    }
+
+    // MARK: ritaglio
+
+    func setAspect(_ a: Aspect) {
+        let canvas = self.canvas
+        perform {
+            $0.aspect = a
+            $0.crop = a == .original ? .full : CropMath.fit(a.ratio(canvas: canvas), canvas: canvas, around: $0.crop)
+        }
+    }
+
+    func rotate() {
+        perform {
+            $0.turns += 1
+            // il ritaglio gira insieme alla foto
+            $0.crop = Box(x: 1 - $0.crop.y - $0.crop.height, y: $0.crop.x, width: $0.crop.height, height: $0.crop.width)
+        }
+    }
+
+    func flip() {
+        perform {
+            $0.flipped.toggle()
+            $0.crop.x = 1 - $0.crop.x - $0.crop.width
+        }
+    }
+
+    // MARK: salvataggio automatico
+
+    func saveNow() {
+        saveTask?.cancel()
+        guard var p = project, p.recipe != recipe || p.frame != frame || !FileManager.default
+                .fileExists(atPath: Self.store.thumbnailURL(p).path) else { return }
+        p.recipe = recipe
+        p.frame = frame
+        do {
+            project = try Self.store.save(p)
+        } catch {
+            message = "Non riesco a salvare le modifiche: memoria piena?"
+            return
+        }
+        // copertina del progetto, fuori dall'interfaccia
+        if let shown {
+            let url = Self.store.thumbnailURL(p)
+            Task.detached {
+                let small = CIImage(cgImage: shown)
+                let image = small.long > 500 ? small.resized(500 / small.long) : small
+                try? DevelopEngine.preview.writeJPEGRepresentation(of: image, to: url, colorSpace: DevelopEngine.p3, options: [:])
+            }
+        }
+    }
+
+    // MARK: anteprima
+
+    // Un solo disegno alla volta: se nel frattempo cambia qualcosa si ridisegna con l'ultimo valore.
+    // Mentre trascini la tabella colore è leggera; da fermo si rifà a piena precisione
+    private func schedule() {
+        stale = true
+        guard !rendering else { return }
+        rendering = true
+        Task {
+            while stale {
+                stale = false
+                await render(fine: false)
+                if stale { continue }
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                if !stale { await render(fine: true) }
+            }
+            rendering = false
+        }
+    }
+
+    private func render(fine: Bool) async {
+        guard let source, let id = project?.id else { return }
+        let recipe = self.recipe, frame = self.frame, info = metadata, cropping = self.cropping
+        let key = source.rawKey(recipe)
+        let kept = base?.key == key ? base?.image : nil
+        // il "prima" ha lo stesso ritaglio del "dopo": cambia solo lo sviluppo
+        let shape = recipe.applying(Recipe())
+        let first = neutral, needsBefore = beforeShape != shape && (fine || before == nil)
+        let out = await Task.detached { () -> (base: CIImage, shown: CGImage?, neutral: CIImage?, before: CGImage?)? in
+            guard let start = kept ?? source.base(recipe, longSide: Self.previewSide).flatMap(DevelopEngine.frozen) else { return nil }
+            let image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: fine, cropped: !cropping)
+            guard var drawn = DevelopEngine.image(image) else { return (start, nil, nil, nil) }
+            if frame.enabled && !cropping { drawn = FrameRenderer.render(drawn, style: frame, metadata: info) ?? drawn }
+            guard needsBefore else { return (start, drawn, nil, nil) }
+            let plain = first ?? source.base(Recipe(), longSide: Self.previewSide).flatMap(DevelopEngine.frozen)
+            let old = plain.flatMap { DevelopEngine.image(DevelopEngine.geometry($0, shape, cropped: true)) }
+            return (start, drawn, plain, old)
+        }.value
+        guard project?.id == id, let out else {
+            if project?.id == id { message = "Anteprima non riuscita" }
+            return
+        }
+        base = (key, out.base)
+        if let image = out.shown { shown = image }
+        if let plain = out.neutral { neutral = plain }
+        if let old = out.before {
+            before = old
+            beforeShape = shape
+        }
+    }
+
+    // MARK: preset
+
+    func apply(_ preset: LumioPreset, strength: Double = 1) {
+        let shift = adapts ? PhotoLevel.shift(from: preset.reference, to: level) : 0
+        let isNew = applied?.id != preset.id
+        if isNew { commit() }
+        applied = preset
+        self.strength = strength
+        update { $0 = $0.applying(preset.recipe, strength: strength, exposureShift: shift) }
+        if isNew { commit() }
+    }
+
+    func drawThumbnails(_ presets: [LumioPreset]) {
+        guard let tiny else { return }
+        let id = project?.id
+        Task {
+            for preset in presets {
+                guard project?.id == id else { return }
+                let image = await Task.detached {
+                    DevelopEngine.image(DevelopEngine.develop(tiny, preset.recipe, raw: false, fine: false))
+                }.value
+                if let image { thumbnails[preset.id] = image }
+            }
+        }
+    }
+
+    // Nuovo preset dalle regolazioni di adesso
+    func makePreset(name: String, note: String, collection: String, cover: Data?) -> LumioPreset {
+        LumioPreset(name: name, note: note, collection: collection, recipe: recipe, reference: level, cover: cover)
+    }
+
+    // la foto sviluppata, piccola, come copertina
+    func coverFromPhoto() async -> Data? {
+        guard let shown else { return nil }
+        return await Task.detached { Self.cover(CIImage(cgImage: shown)) }.value
+    }
+
+    nonisolated static func cover(_ image: CIImage) -> Data? {
+        let small = image.long > 480 ? image.resized(480 / image.long) : image
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return DevelopEngine.preview.jpegRepresentation(of: small, colorSpace: DevelopEngine.srgb, options: [quality: 0.8])
+    }
+
+    // MARK: esportazione
+
+    // Sviluppa di nuovo dall'originale, a piena risoluzione, e scrive un file nuovo
+    func export(_ settings: ExportSettings) async -> URL? {
+        guard let source, let project else { return nil }
+        commit()
+        saveNow()
+        busy = true
+        message = "Sviluppo a piena risoluzione…"
+        let recipe = self.recipe, frame = self.frame, info = metadata
+        let result = await Task.detached(priority: .userInitiated) { () -> (url: URL, kept: Bool)? in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-esporta")
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("LUMIO-\(project.id.prefix(8)).\(settings.format.fileExtension)")
+            guard let start = source.base(recipe, longSide: nil) else { return nil }
+            var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: true)
+            if frame.enabled {
+                guard let photo = DevelopEngine.image(image, context: DevelopEngine.export),
+                      let framed = FrameRenderer.render(photo, style: frame, metadata: info) else { return nil }
+                image = CIImage(cgImage: framed)
+            }
+            guard let kept = try? DevelopEngine.write(image, properties: source.properties, settings: settings, to: url) else { return nil }
+            return (url, kept)
+        }.value
+        busy = false
+        if let result {
+            message = result.kept ? "" : "Il telefono ha rifiutato i dati di scatto: copia creata senza"
+        } else {
+            message = "Esportazione non riuscita: prova un altro formato o dimensioni più piccole"
+        }
+        return result?.url
+    }
+
+    func saveToPhotos(_ url: URL) async {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            message = "Consenti l'accesso a Foto in Impostazioni"
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+            }
+            message = "Copia salvata in Foto. L'originale non è cambiato"
+            Haptics.success()
+        } catch {
+            message = "Salvataggio in Foto non riuscito"
+        }
+    }
+
+    func say(_ text: String) { message = text }
+}
+
+// MARK: archivio dei preset
+
+@MainActor
+final class PresetLibrary: ObservableObject {
+    static let shared = PresetLibrary()
+
+    private let store = PresetStore(folder: FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("preset"))
+    @Published private(set) var items: [LumioPreset] = []
+    @Published private(set) var collections: [String] = []
+    @Published var incoming: PresetFile.Import?      // letto e controllato, in attesa di conferma
+    @Published var note = ""
+    @Published var editorOpen = false                 // chi mostra gli avvisi: lo Studio o il resto dell'app
+
+    private init() { reload() }
+
+    func reload() {
+        items = store.load()
+        collections = store.collections()
+    }
+
+    private func attempt(_ work: () throws -> Void) {
+        do { try work() } catch { note = "Non riesco a salvare il preset: memoria piena?" }
+        reload()
+    }
+
+    func add(_ p: LumioPreset) { attempt { try store.save(p) } }
+    func update(_ p: LumioPreset) { attempt { try store.update(p) } }
+    func duplicate(_ p: LumioPreset) { attempt { try store.duplicate(p) } }
+    func delete(_ p: LumioPreset) {
+        store.delete(p)
+        reload()
+    }
+
+    func addCollection(_ name: String) { attempt { try store.addCollection(name) } }
+    func renameCollection(_ name: String, to new: String) { attempt { try store.renameCollection(name, to: new) } }
+    func removeCollection(_ name: String) { attempt { try store.removeCollection(name) } }
+
+    // file da condividere; il nome del file è quello del preset
+    func file(for presets: [LumioPreset], name: String) -> URL? {
+        guard let data = try? PresetFile.export(presets) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(PresetRules.fileName(name))
+        return (try? data.write(to: url, options: .atomic)) == nil ? nil : url
+    }
+
+    // Legge e controlla il file; non importa ancora nulla
+    func receive(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size <= PresetFile.maxBytes else { throw PresetError.tooBig }
+            incoming = try PresetFile.read(Data(contentsOf: url))
+        } catch {
+            note = (error as? PresetError)?.text ?? "Non riesco a leggere il file"
+        }
+    }
+
+    func confirmImport() {
+        guard let file = incoming else { return }
+        incoming = nil
+        attempt {
+            let result = try store.add(file.presets)
+            note = result.added == 0 ? "Questi preset li avevi già"
+                : "Importati: \(result.added)" + (result.skipped > 0 ? " · già presenti: \(result.skipped)" : "")
+        }
+    }
+}

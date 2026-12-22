@@ -3,7 +3,7 @@ import CoreVideo
 import Vision
 
 // Cosa c'è da inquadrare in un'immagine già dritta. Non usa la fotocamera né UIKit:
-// così si può provare anche sul Mac di Codemagic con le foto di esempio (vedi VisionImageTests)
+// così si può provare anche sul Mac di Codemagic con le foto di esempio (vedi VisionMacImageTests)
 enum SceneVision {
     // Tutto quello che si può inquadrare, da rilevatori diversi. Nessuno di questi deve
     // riconoscere *cosa* è l'oggetto. `light`: solo i più leggeri, se il telefono è caldo
