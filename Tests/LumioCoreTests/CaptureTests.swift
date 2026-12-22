@@ -18,6 +18,7 @@ final class FakeCamera: SequenceDevice {
     var flat = false                // tutta la scena alla stessa distanza
     var range = 0.0...1.0           // corsa reale dell'obiettivo
     var stuck = false
+    var gentle = false              // poco contrasto: niente nero, niente bianco
     var shakes: [Double] = []       // valori consumati uno alla volta, poi fermo
     var exposureShake: [Double] = []
     var hotAfter = Int.max
@@ -71,6 +72,7 @@ final class FakeCamera: SequenceDevice {
                 let i = y * 600 + x
                 var v = Self.levels[k][i] * (1 - t) + Self.levels[k + 1][i] * t
                 if shot >= moveSubjectAt && x > 180 && x < 420 && y > 80 && y < 320 { v = Self.levels[k][(399 - y) * 600 + 599 - x] }
+                if gentle { v = 0.2 + 0.6 * v }
                 if light != 1 { v = Float(ColorSpaceMath.encoded(min(1, ColorSpaceMath.linear(Double(v)) * light))) }
                 out[i] = v
             }
@@ -87,6 +89,7 @@ final class FakeCamera: SequenceDevice {
     private func take(_ e: ExposureStep) throws -> CapturedShot {
         let n = shotFocuses.count
         if n >= failAt { throw CaptureError.shotFailed }
+        shotSince = true
         shotFocuses.append(focus)
         shotExposures.append(e)
         log.append("scatto")
@@ -106,11 +109,11 @@ final class FakeCamera: SequenceDevice {
     }
 
     func shake() async -> Double { shakes.isEmpty ? 0.005 : shakes.removeFirst() }
-    private var asked = 0
+    private var shotSince = false
     func worstShake() async -> Double {
-        // le chiamate dispari azzerano prima dello scatto, le pari misurano
-        asked += 1
-        return asked % 2 == 0 && !exposureShake.isEmpty ? exposureShake.removeFirst() : 0.005
+        // solo la lettura dopo uno scatto dice quanto era mosso
+        defer { shotSince = false }
+        return shotSince && !exposureShake.isEmpty ? exposureShake.removeFirst() : 0.005
     }
 
     func condition() async -> DeviceCondition {
@@ -146,6 +149,7 @@ final class CaptureTests: XCTestCase {
 
     func failure(_ camera: FakeCamera, _ kind: FusionKind = .focus, focus: FocusSettings = FocusSettings(), hdr: HDRSettings = HDRSettings(),
                  line: UInt = #line) async -> CaptureError? {
+        let before = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         do {
             _ = try await run(camera, kind, focus: focus, hdr: hdr)
             XCTFail("doveva fermarsi", line: line)
@@ -153,7 +157,7 @@ final class CaptureTests: XCTestCase {
         } catch {
             // dopo qualunque errore: niente scatti sul disco e fotocamera di nuovo automatica
             let left = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-            XCTAssertEqual(left, [], line: line)
+            XCTAssertEqual(left.sorted(), before.sorted(), line: line)
             XCTAssertEqual(camera.restored, 1, line: line)
             return error as? CaptureError
         }
@@ -358,7 +362,7 @@ final class CaptureTests: XCTestCase {
 
     func testHDRIsRefusedWhenOneShotIsEnough() async {
         let soft = FakeCamera()
-        soft.contrast = 0
+        soft.gentle = true
         guard case .unsuitable(let why)? = await failure(soft, .hdr) else { return XCTFail() }
         XCTAssertTrue(why.contains("già"))
         XCTAssertTrue(soft.shotFocuses.isEmpty)

@@ -350,27 +350,32 @@ final class SequenceRunner {
         tell { $0.step = "Misuro luci e ombre…" }
         func probe(_ ev: Double) async throws -> GrayFrame? {
             try await check()
-            guard let e = HDRPlanner.exposures([ev], time: base.time, iso: base.iso, limits: l, steady: true).first,
+            guard let e = HDRPlanner.exposures([ev], time: base.time, iso: base.iso, limits: l, steady: false).first,
                   abs(e.ev - ev) < 0.3 else { return nil }
             try await device.setExposure(e)
             return try await device.preview()
         }
         guard let normal = try await probe(0) else { return [] }
+        // ci si ferma quando basta, o quando due passi di fila non migliorano più
+        // (il sole nell'inquadratura resta bruciato, un oggetto nero resta nero)
+        func search(_ sign: Double, most: Double, start: Double, enough: Double, _ share: (GrayFrame) -> Double) async throws -> Double {
+            var useful = 0.0, best = start, ev = 0.0
+            while ev < most && ev - useful < 2 {
+                guard let f = try await probe(sign * (ev + 1)) else { break }
+                ev += 1
+                let now = share(f)
+                if now < best * 0.8 {
+                    best = now
+                    useful = ev
+                }
+                if now <= enough { break }
+            }
+            return useful
+        }
         var down = 0.0, up = 0.0
-        if normal.share(above: HDRPlanner.clipped) > 0.004 {
-            while down < 5 {
-                guard let f = try await probe(-(down + 1)) else { break }
-                down += 1
-                if f.share(above: HDRPlanner.clipped) <= 0.002 { break }
-            }
-        }
-        if normal.share(below: HDRPlanner.black) > 0.02 {
-            while up < 4 {
-                guard let f = try await probe(up + 1) else { break }
-                up += 1
-                if f.share(below: HDRPlanner.black) <= 0.01 { break }
-            }
-        }
+        let bright = normal.share(above: HDRPlanner.clipped), dark = normal.share(below: HDRPlanner.black)
+        if bright > 0.004 { down = try await search(-1, most: 5, start: bright, enough: 0.002) { $0.share(above: HDRPlanner.clipped) } }
+        if dark > 0.02 { up = try await search(1, most: 4, start: dark, enough: 0.01) { $0.share(below: HDRPlanner.black) } }
         return HDRPlanner.stops(down: down, up: up)
     }
 }

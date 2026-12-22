@@ -7,6 +7,9 @@ struct FusionView: View {
     let onClose: () -> Void
     let onEdit: (Data) -> Void
     @StateObject private var model = FusionModel()
+    @StateObject private var capture = AutoCaptureModel()
+    @Environment(\.scenePhase) private var phase
+    @State private var shooting = false     // true = Scatto automatico LUMIO
     @State private var picked: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var askDiscard = false
@@ -15,7 +18,12 @@ struct FusionView: View {
         VStack(spacing: 12) {
             ScreenHeader(title: "Focus Fusion", onBack: back) { EmptyView() }
             switch model.stage {
-            case .empty: start
+            case .empty:
+                if shooting {
+                    AutoCaptureView(kind: $model.kind, model: capture) { result, session in Task { await model.take(result, session) } }
+                } else {
+                    start
+                }
             case .sequence: SequenceView(model: model) { sources }
             case .working: working
             case .result: ResultView(model: model, askDiscard: $askDiscard, onEdit: onEdit)
@@ -52,14 +60,30 @@ struct FusionView: View {
         .confirmationDialog("Scartare il risultato?", isPresented: $askDiscard, titleVisibility: .visible) {
             Button("Scarta", role: .destructive) { model.discard() }
         } message: {
-            Text("Le foto originali restano intatte")
+            Text(model.automatic ? "Gli scatti temporanei vengono cancellati. Le foto già salvate in Foto restano" : "Le foto originali restano intatte")
         }
-        .onDisappear { model.discard() }
+        // la fotocamera è accesa solo mentre si inquadra
+        .onChange(of: framing) { _, on in
+            if on { Task { await capture.open() } } else { capture.close() }
+        }
+        .onDisappear {
+            capture.close()
+            model.discard()
+        }
     }
+
+    private var framing: Bool { shooting && model.stage == .empty && phase == .active }
 
     private func back() {
         switch model.stage {
-        case .empty: onClose()
+        case .empty:
+            if !shooting {
+                onClose()
+            } else if capture.running {
+                capture.cancel()
+            } else {
+                shooting = false
+            }
         case .sequence: model.discard()
         case .working: model.stop()
         case .result: askDiscard = true
@@ -73,11 +97,25 @@ struct FusionView: View {
             VStack(spacing: 14) {
                 card(.focus, "camera.macro", "Più foto con il fuoco in punti diversi, un'unica foto tutta nitida. Per macro, fiori, oggetti vicini")
                 card(.hdr, "sun.haze", "Più foto con esposizioni diverse, luci e ombre recuperate. Per tramonti, controluce, interni con finestre")
-                sources.padding(.top, 6)
-                Text(model.message.isEmpty ? "Scegli da 2 a \(model.kind.maxFrames) foto scattate dalla stessa posizione.\nNulla parte finché non confermi"
-                                           : model.message)
-                    .font(.footnote).foregroundStyle(model.message.isEmpty ? Color.muted : Color.gold)
-                    .multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Scatto automatico LUMIO").eyebrow(.gold)
+                    Text("Inquadri e premi una volta. LUMIO scatta la sequenza, la unisce e salva solo la foto finale")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                    Button {
+                        Haptics.tap()
+                        shooting = true
+                    } label: { source("camera.aperture", "Apri la fotocamera") }
+                    .buttonStyle(PressStyle())
+                }
+                .padding(.top, 6)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Fotografie esistenti").eyebrow(.gold)
+                    Text(model.message.isEmpty ? "Da 2 a \(model.kind.maxFrames) foto scattate dalla stessa posizione. Nulla parte finché non confermi"
+                                               : model.message)
+                        .font(.footnote).foregroundStyle(model.message.isEmpty ? Color.muted : Color.gold)
+                    sources
+                }
+                .padding(.top, 6)
             }
             .padding(.horizontal, 16)
         }
@@ -147,11 +185,13 @@ private struct SequenceView<Sources: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 8) {
-                    ForEach(FusionKind.allCases, id: \.self) { k in Chip(title: k.rawValue, on: model.kind == k) { model.kind = k } }
+                if !model.automatic {
+                    HStack(spacing: 8) {
+                        ForEach(FusionKind.allCases, id: \.self) { k in Chip(title: k.rawValue, on: model.kind == k) { model.kind = k } }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.report?.kind.map { "Riconosciuta: " + $0.rawValue } ?? "Sequenza non riconosciuta").eyebrow(.gold)
+                    Text(model.automatic ? "Scattata da LUMIO" : model.report?.kind.map { "Riconosciuta: " + $0.rawValue } ?? "Sequenza non riconosciuta").eyebrow(.gold)
                     Text(model.report?.note ?? "").font(.footnote).foregroundStyle(Color.muted)
                     if mismatch {
                         Text("Hai scelto \(model.kind.rawValue), ma queste foto sembrano fatte per \(model.report?.kind?.rawValue ?? "altro"). Decidi tu")
@@ -161,7 +201,7 @@ private struct SequenceView<Sources: View>: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 12) {
                     ForEach(model.ordered) { cell($0) }
                 }
-                sources()
+                if !model.automatic { sources() }
                 if !model.message.isEmpty { Text(model.message).font(.footnote).foregroundStyle(Color.gold) }
             }
             .padding(.horizontal, 16)
@@ -169,7 +209,7 @@ private struct SequenceView<Sources: View>: View {
         VStack(spacing: 8) {
             GoldButton(title: "Unisci \(model.chosen.count) foto") { Task { await model.start() } }
                 .disabled(!ready).opacity(ready ? 1 : 0.35)
-            Text(ready ? "Gli originali non vengono modificati" : hint).font(.caption2).foregroundStyle(Color.muted)
+            Text(!ready ? hint : model.automatic ? "Scatti temporanei: si cancellano tornando indietro" : "Gli originali non vengono modificati").font(.caption2).foregroundStyle(Color.muted)
         }
         .padding(.bottom, 10)
     }

@@ -13,6 +13,7 @@ final class FusionModel: ObservableObject {
         let thumbnail: CGImage?
         let facts: FrameFacts
         let isRaw: Bool
+        let record: ShotRecord      // dati di scatto, da scrivere nella foto finale
         var included = true
     }
 
@@ -60,14 +61,14 @@ final class FusionModel: ObservableObject {
     private var cancel = Cancel()
     private var drawing = false
     private var stale = false
-    private var folder = FusionModel.newFolder()
+    private var work: WorkSession?         // cartella privata: copie importate o scatti automatici
+    private var takenReference: Int?       // riferimento deciso dallo scatto automatico
+    @Published private(set) var automatic = false   // sequenza scattata da LUMIO
 
-    private nonisolated static func newFolder() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("fusione").appendingPathComponent(UUID().uuidString)
-    }
-
-    init() {
-        // copie di lavoro rimaste da una sessione interrotta
+    // Avanzi di una chiusura improvvisa: si tolgono all'avvio dell'app
+    nonisolated static func cleanLeftovers() {
+        WorkArea.shared.cleanLeftovers()
+        // cartella usata dalla prima versione di Focus Fusion
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("fusione"))
     }
 
@@ -104,18 +105,57 @@ final class FusionModel: ObservableObject {
     }
 
     private func prepare(_ data: Data) async -> Item? {
-        let folder = self.folder
+        if work == nil { work = try? WorkArea.shared.open(WorkSession.imported) }
+        guard let work else { return nil }
         return await Task.detached { () -> Item? in
             autoreleasepool {
                 guard let read = try? FusionFiles.read(data, longSide: 600) else { return nil }
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let id = UUID(), url = folder.appendingPathComponent(id.uuidString)
-                guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
-                return Item(id: id, url: url, thumbnail: FusionFiles.picture(read.image.reduced(to: 240)),
-                            facts: FrameFacts(properties: read.source.properties, image: read.image,
-                                              width: read.source.width, height: read.source.height), isRaw: read.source.isRaw)
+                let id = UUID()
+                guard let url = try? work.add(data, name: id.uuidString) else { return nil }
+                return Self.item(id, url, read, ShotRecord(properties: read.source.properties))
             }
         }.value
+    }
+
+    private nonisolated static func item(_ id: UUID, _ url: URL, _ read: (image: FloatImage, source: StudioSource), _ record: ShotRecord) -> Item {
+        Item(id: id, url: url, thumbnail: FusionFiles.picture(read.image.reduced(to: 240)),
+             facts: FrameFacts(properties: read.source.properties, image: read.image, width: read.source.width, height: read.source.height),
+             isRaw: read.source.isRaw, record: record)
+    }
+
+    // Sequenza appena scattata da LUMIO: ordine e riferimento si sanno già, quindi si unisce subito.
+    // Da qui la cartella degli scatti appartiene a questo modello, che la cancella
+    func take(_ result: SequenceResult, _ session: WorkSession) async {
+        discard()
+        work = session
+        kind = result.kind
+        automatic = true
+        stage = .working
+        step = "Preparo le foto…"
+        let mine = Cancel()
+        cancel = mine
+        let read = await Task.detached(priority: .userInitiated) { () -> [Item?] in
+            zip(result.files, result.records).map { file, record in
+                autoreleasepool {
+                    guard let data = try? Data(contentsOf: file), let read = try? FusionFiles.read(data, longSide: 600) else { return nil }
+                    return Self.item(UUID(), file, read, record)
+                }
+            }
+        }.value
+        guard work == session else { return }       // scartata nel frattempo
+        items = read.compactMap { $0 }
+        guard items.count == result.files.count else {
+            message = "Uno scatto non è leggibile"
+            stage = .sequence
+            return
+        }
+        guard !mine.isOn else {
+            stage = .sequence
+            return
+        }
+        takenReference = result.reference
+        await start()
+        if stage == .result { message = [result.note, message].filter { !$0.isEmpty }.joined(separator: ". ") }
     }
 
     // Riconosce la sequenza. Propone soltanto: non parte nulla
@@ -174,7 +214,8 @@ final class FusionModel: ObservableObject {
         let side = used.count > 8 ? 1200.0 : 1600.0
         let reader = SequenceReader.read(facts)
         // il riferimento segue l'esposizione per l'HDR, il centro della sequenza per il fuoco
-        let base = kind == .hdr ? (SequenceReader.reference(reader, kind: .hdr) ?? used.count / 2) : used.count / 2
+        let known = used.count == items.count ? takenReference : nil
+        let base = known ?? (kind == .hdr ? (SequenceReader.reference(reader, kind: .hdr) ?? used.count / 2) : used.count / 2)
         let report: @Sendable (Double, String) -> Void = { value, text in
             Task { @MainActor [weak self] in
                 guard let self, self.stage == .working, !mine.isOn else { return }
@@ -233,7 +274,7 @@ final class FusionModel: ObservableObject {
 
     func stop() {
         cancel.set()
-        message = "Annullato. Le foto originali non sono cambiate"
+        message = automatic ? "Unione annullata. Gli scatti sono ancora qui finché non scarti" : "Annullato. Le foto originali non sono cambiate"
     }
 
     // MARK: anteprima e correzioni
@@ -315,16 +356,18 @@ final class FusionModel: ObservableObject {
     }
 
     func export(_ choice: ExportSettings) async -> URL? {
-        guard let session, let plan, let item = referenceItem, !busy else { return nil }
+        guard let session, let plan, let item = referenceItem, let folder = work?.folder, !busy else { return nil }
         let mine = Cancel()
         cancel = mine
         busy = true
         progress = 0
         message = "Unisco a piena risoluzione…"
-        let urls = used.map(\.url), long = min(choice.longSide ?? bestLong, bestLong), folder = self.folder
+        let urls = used.map(\.url), long = min(choice.longSide ?? bestLong, bestLong)
         var settings = choice
         settings.longSide = nil         // la misura è già quella giusta: niente secondo ridimensionamento
         let final = settings
+        let origin = FusionOrigin(kind: session.kind, automatic: automatic,
+                                  shots: session.frames.map { used[$0].record }, reference: session.reference)
         let show: @Sendable (Double) -> Void = { value in Task { @MainActor [weak self] in self?.progress = value } }
         let result = await Task.detached(priority: .userInitiated) { () -> Result<(url: URL, missing: [String]), Error> in
             Result {
@@ -337,7 +380,7 @@ final class FusionModel: ObservableObject {
                 }
                 let url = folder.appendingPathComponent("LUMIO-\(session.kind == .hdr ? "HDR" : "Focus").\(final.format.fileExtension)")
                 try? FileManager.default.removeItem(at: url)
-                let missing = try FusionFiles.write(image, properties: DevelopEngine.metadata(of: item.url), settings: final, to: url)
+                let missing = try FusionFiles.write(image, properties: origin.apply(to: DevelopEngine.metadata(of: item.url)), settings: final, to: url)
                 return (url: url, missing: missing)
             }
         }.value
@@ -363,7 +406,7 @@ final class FusionModel: ObservableObject {
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
             }
-            message = ["Salvata in Foto. Gli scatti originali non sono cambiati", message].filter { !$0.isEmpty }.joined(separator: ". ")
+            message = [automatic ? "Salvata in Foto: solo la foto finale" : "Salvata in Foto. Gli scatti originali non sono cambiati", message].filter { !$0.isEmpty }.joined(separator: ". ")
             Haptics.success()
             return true
         } catch {
@@ -375,8 +418,10 @@ final class FusionModel: ObservableObject {
     // Butta il risultato e le copie di lavoro. Gli originali non c'entrano
     func discard() {
         cancel.set()
-        try? FileManager.default.removeItem(at: folder)
-        folder = Self.newFolder()
+        work?.remove()
+        work = nil
+        takenReference = nil
+        automatic = false
         session = nil
         plan = nil
         used = []
