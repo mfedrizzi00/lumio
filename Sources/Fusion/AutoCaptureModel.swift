@@ -133,10 +133,10 @@ final class AutoCaptureModel: ObservableObject {
     func start(_ kind: FusionKind, done: @escaping (SequenceResult, WorkSession) -> Void) {
         guard ready, !running, available(kind) else { return }
         // spazio per tutti gli scatti: i RAW pesano
-        let each = format == .heif || format == .jpeg ? 6_000_000 : 40_000_000
+        let shotBytes = format == .heif || format == .jpeg ? 6_000_000 : 40_000_000
         let disk = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         let space = disk?.volumeAvailableCapacityForImportantUsage ?? Int64.max
-        guard space > Int64(each * kind.maxFrames + 200_000_000), let session = try? WorkArea.shared.open(WorkSession.capture) else {
+        guard space > Int64(shotBytes * kind.maxFrames + 200_000_000), let session = try? WorkArea.shared.open(WorkSession.capture) else {
             message = CaptureError.diskFull.text
             return
         }

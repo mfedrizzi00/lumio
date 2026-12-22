@@ -444,3 +444,56 @@ Scelta dello strumento → foto da Foto o File, RAW compresi → sequenza ricono
 
 ### Da provare su iPhone
 Macro con 5–10 fuochi, a mano e su appoggio; 3 e 5 esposizioni AEB di un tramonto; una persona che cammina; una foto estranea nella sequenza; ProRAW; annullare a metà; pennello con foto ingrandita; salvataggio nei tre formati con ⓘ nello Studio; tempi, memoria e calore con 10 foto. Poi Fotocamera, DIRECT, Video, Studio e Galleria come prima.
+
+## Fase 8 – Scatto automatico LUMIO (ramo `fase-8-auto-capture`, da `fase-8-focus-fusion`)
+
+Fusion ha due modalità. **Fotografie esistenti** funziona come prima. **Scatto automatico LUMIO** inquadra, scatta la sequenza, la unisce e salva solo la foto finale. Il motore di fusione è lo stesso, l'acquisizione è separata. La fotocamera principale non è stata toccata.
+
+### Come lavora
+| Passo | Focus Stacking | HDR |
+|---|---|---|
+| Prima | telefono fermo, poi esposizione e bianco bloccati; due fotogrammi per vedere se il soggetto si muove | telefono fermo, poi fuoco e bianco bloccati |
+| Analisi | l'obiettivo passa per 17 posizioni e si misura dove ogni zona è più nitida: ne escono intervallo e passo | esposizioni di prova sul mirino finché luci e ombre rientrano: ne escono gli scatti (passi di 2 EV al massimo) |
+| Scatto | conferma dell'obiettivo, posizione riletta, telefono fermo, foto | tempi diversi, ISO solo se il tempo non basta; più esposizioni in un colpo solo se il formato lo permette |
+| Dopo ogni foto | mosso → si rifà una volta; inquadratura, soggetto o luce cambiati → ci si ferma e si dice perché | gli stessi controlli, più il confronto tra le esposizioni registrate e quelle richieste |
+| Manuale | da, a, numero di scatti | 3, 5 o 7 scatti a 1, 1,5 o 2 EV |
+
+Se la scena non ne ha bisogno (tutto già a fuoco, o contrasto che sta in uno scatto) l'app lo dice e non scatta.
+
+### Obiettivi limitati
+- **Fuoco senza posizioni precise:** si usa l'autofocus su punti diversi e si scatta solo dove il fuoco cambia davvero. L'app lo dichiara. Senza nemmeno questo, il Focus Stacking automatico è disattivato.
+- **Senza tempi manuali:** bracketing di iOS a passi fissi, dichiarato. Senza nemmeno questo, HDR automatico disattivato.
+- **RAW:** solo se l'obiettivo lo offre; il RAW del sensore non c'è in Macro. Con ProRAW gli scatti HDR sono uno alla volta. Gli scatti sono da 12 MP, per averli tutti uguali.
+
+### Scatti temporanei
+Una cartella privata per sequenza (`Core/WorkArea.swift`), dentro lo spazio temporaneo dell'app: mai in Foto, mai in Galleria. Si cancella con Scarta, uscendo, annullando e a ogni errore. Ogni cartella porta la firma dell'avvio che l'ha creata: al riavvio si cancellano solo quelle rimaste da una chiusura improvvisa.
+
+### Dati nella foto finale
+Restano data, fotocamera e parametri dello scatto di riferimento. Si aggiungono `CompositeImage` (3 = scatti automatici, 2 = importati), il numero di scatti e l'elenco con tempo, ISO, ƒ e posizione del fuoco. Lo Studio li mostra in ⓘ alla voce «Fusione LUMIO». Vale ora anche per le foto importate.
+
+### File
+`Core/CapturePlan.swift` (decisioni), `Core/SequenceRunner.swift` (sequenza e controlli), `Core/WorkArea.swift`, `Fusion/SequenceCamera.swift` (AVFoundation), `Fusion/AutoCaptureModel.swift`, `Fusion/AutoCaptureView.swift`. API: `setFocusModeLocked(lensPosition:)`, `setExposureModeCustom`, `setWhiteBalanceModeLocked`, `AVCapturePhotoBracketSettings`, `AVCaptureVideoDataOutput`, `CMMotionManager`. `isZeroShutterLagEnabled` è spento: altrimenti iOS può consegnare una foto presa prima della richiesta, con il fuoco precedente.
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **173 test, 0 fallimenti** (19 nuovi) |
+| Sequenza fuoco con fotocamera finta davanti a una foto vera, scena da 0,20 a 0,80 | 14 scatti da 0,21 a 0,79; fusione 34,4 dB contro 26,3 dello scatto migliore |
+| Sequenza HDR, stessa prova | −3, −1,5, 0, +2, +4 EV; fuoco e ISO costanti |
+| Annullo, mosso, soggetto o luce che cambiano, calore, interruzione, scatto fallito, obiettivo bloccato | si ferma, cancella gli scatti, ridà gli automatismi |
+| Chiusura improvvisa | provata creando gli avanzi e simulando il riavvio, non chiudendo l'app su iPhone |
+| Il codice di acquisizione non usa Foto né Galleria | controllato da un test sui file sorgente |
+| Sintassi di tutti i file | controllata; **non** equivale alla compilazione |
+| Compilazione iOS completa | **non eseguita** |
+| Fuoco, tempi, movimento su iPhone | **non provati**: i test della logica non dimostrano che la fotocamera sia precisa |
+
+### Da provare su iPhone
+1. Fiore o oggetto vicino, telefono appoggiato, Macro e 1×: numero di scatti, nitidezza, tempo totale. Poi a mano.
+2. Manuale: muovendo «Da» e «A» il mirino deve cambiare fuoco.
+3. HDR su finestra o tramonto, HEIF e RAW. In ⓘ gli scatti devono avere tempi diversi.
+4. Muovere il telefono a metà; annullare; ricevere una chiamata; bloccare lo schermo.
+5. Dopo Salva: in Foto **una sola** foto. Dopo Scarta: nessuna.
+6. Chiudere l'app a metà sequenza e riaprirla: Foto e Galleria invariate.
+7. Fotografie esistenti, Fotocamera, DIRECT, Video, Studio e Galleria come prima.
+
+Le soglie di movimento e di nitidezza sono state tarate senza iPhone: è probabile che vadano ritoccate dopo le prime prove.

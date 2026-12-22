@@ -466,9 +466,9 @@ final class SequenceCamera: NSObject, SequenceDevice, @unchecked Sendable {
         try Task.checkCancellation()
         guard files.count == (steps?.count ?? 1) else { throw CaptureError.shotFailed }
         // una versione piccola di ogni foto, per i controlli
-        return try await Task.detached(priority: .userInitiated) {
+        return try await Task.detached(priority: .userInitiated) { () throws -> [CapturedShot] in
             try files.map { file in
-                try autoreleasepool {
+                try autoreleasepool { () throws -> CapturedShot in
                     guard let read = try? FusionFiles.read(file.data, longSide: 480) else { throw CaptureError.shotFailed }
                     return CapturedShot(data: file.data, fileExtension: file.fileExtension,
                                         small: GrayFrame(width: read.image.width, height: read.image.height, data: read.image.gray),
