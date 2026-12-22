@@ -174,7 +174,7 @@ Si apre dalla casella **AI Coach** in Home. Nella fotocamera normale il tasto de
 - Apertura variabile continua (dial ƒ).
 - Disponibilità reale di Foundation Models (serve iOS 27, Apple Intelligence attiva, italiano).
 
-## LUMIO DIRECT – ANALYZE & SHOOT (ramo `fase-5-direct-3`, parte da `fase-5-direct`)
+## LUMIO DIRECT – ANALYZE & SHOOT (ramo `fase-5-direct-3`, parte da `fase-5-direct`) – superata, vedi l'ultima sezione
 
 Cambio di logica rispetto alla versione precedente, che analizzava di continuo e cambiava idea. Ora: **una analisi, una decisione, una guida che non cambia, scatto solo quando premi tu.** Vive solo dentro "AI Coach", solo in foto. La fotocamera principale non ha nulla.
 
@@ -217,7 +217,7 @@ Non toccati: Fotocamera Pro, Video Pro, selettore ƒ variabile, Cornice, modalit
 
 **Risultato test (22 dicembre 2026): `swift test` su Linux, 77 test, 0 errori** (sessione Analyze/Guide/Ready, obiettivo, composizione). Compilazione iOS: non eseguita.
 
-## LUMIO DIRECT – Fase 6 «Pearl» (ramo `fase-6-direct-pearl`, da `fase-5-direct-3`)
+## LUMIO DIRECT – Fase 6 «Pearl» (ramo `fase-6-direct-pearl`, da `fase-5-direct-3`) – superata, vedi l'ultima sezione
 
 **Riferimento.** Pearl Camera: Camera Coach. Dalla scheda App Store si osserva solo il flusso: si punta il telefono e si tocca il pulsante, il coach individua il soggetto migliore, indica dove puntare e in che direzione muoversi, e *«quando la mira è giusta lo scatto si blocca e l'obiettivo zooma»*. Il funzionamento interno non è documentato e non è stato copiato: questa è un'implementazione nostra, costruita su quel flusso.
 
@@ -255,3 +255,51 @@ Il codice della ƒ variabile è **presente e invariato** rispetto alla fase 4 ve
 - Controllo di sintassi Swift (tree-sitter) passato.
 - **Compilazione iOS/Xcode: NON eseguita** (il runner Mac di GitHub non parte). **Prova su iPhone: NON eseguita.**
 - Da verificare su iPhone: che l'analisi parta solo dal tocco; che il soggetto scelto sia quello giusto in scene con più elementi; che il riquadro verde non sfarfalli; il cambio obiettivo al blocco (il tracciamento può perdere soggetti piccoli dopo il tele); «Scatta comunque»; ghiere e ƒ liberi; calore dopo qualche minuto. Punti a rischio di compilazione: `Coach.swift` (Vision), `CameraModel+Director.swift`, `LumioDirectViews.swift`.
+
+## LUMIO DIRECT – Correzione del riconoscimento (ramo `direct-recognition-fix`, da `fase-6-direct-pearl`)
+
+Sostituisce la logica descritta nelle due sezioni precedenti. Pulsante di analisi, scatto solo su pressione e colori nero/champagne/arancione restano uguali.
+
+### Perché diceva «Non riconosco un soggetto o una scena chiari»
+1. **Causa principale.** Un oggetto era accettato solo se la *scena* aveva un nome in un elenco fisso (cibo, animali, piante, edifici, paesaggio, tramonto). Una scrivania non c'è: veniva sempre rifiutata, con qualunque confidenza. Un test dava per giusto questo comportamento.
+2. Il riquadro grande della zona di attenzione cancellava come doppioni gli oggetti al suo interno, prima del confronto.
+3. Circa 5 rilevazioni vere erano copiate su una ventina di letture: la «presenza» era in parte finta.
+4. I tracciatori di Vision (massimo 16 per gestore) non venivano liberati e l'errore era ignorato.
+5. Con il telefono in orizzontale Vision riceveva un'immagine coricata.
+6. Al buio, senza viso, corpo o animale, la scena diventava «Notte» e veniva sempre rifiutata.
+7. Il rilevatore di persone cercava solo la metà superiore del corpo, ma la composizione lo trattava come figura intera.
+
+### Come funziona ora
+| Fase | Cosa fa | File |
+|---|---|---|
+| Analisi, circa 2,5 s | immagine ridotta e raddrizzata; visi, corpi, animali, oggetti staccati dallo sfondo, zone di attenzione, più la nostra lettura della scena | `SceneVision.swift`, `SceneReader.swift` |
+| Scelta | confronto per stabilità, tipo, grandezza, posizione, contrasto, luce, accordo tra rilevatori, composizione possibile, zoom necessario | `DirectCompose.swift` |
+| Blocco | un solo piano: soggetto, posizione, obiettivo e zoom | `DirectSession.swift` |
+| Tracciamento | segue solo il soggetto; una volta al secondo controlla che i colori siano ancora i suoi; se lo perde lo cerca per 3 s | `Coach.swift` |
+| Pronto | applica obiettivo e zoom una volta, ritrova il soggetto, mette a fuoco | `CameraModel+Director.swift` |
+
+- **A. Soggetto:** qualunque oggetto staccato dallo sfondo, anche senza nome. Il nome («Monitor», «Bottiglia»…) compare solo se Vision è sicuro e non decide mai nulla.
+- **B. Scena senza oggetti:** composizione sulla zona che spicca di più; se c'è solo l'orizzonte, va su un terzo.
+- **C. Scena difficile:** dice perché (troppo buio, troppa luce, superficie uniforme, immagine mossa, nessun elemento che spicca) e cosa fare. Si può sempre riprovare.
+
+Il riquadro bianco sta sull'oggetto vero, quello champagne è l'arrivo. Gli angoli chiari mostrano la parte che resterà dopo lo zoom. Lo zoom arriva al massimo a 2× di ritaglio sull'obiettivo scelto. Con comandi manuali, ƒ o macro attivi DIRECT non tocca obiettivo, zoom o fuoco. Se il cambio non riesce, tiene l'obiettivo attuale.
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **97 test, 0 fallimenti** (41 su DIRECT e immagini) |
+| Immagini di esempio (14, foto e disegni) | lette dal pixel alla composizione **senza Vision**: 9 scene utili trovano un soggetto, 4 vuote danno il consiglio giusto, 1 orizzonte |
+| Rilevatori di Apple | **non provati**: servono dispositivi Apple. `VisionImageTests` parte alla fine della build Codemagic, solo informativo: cercare le righe `VISION` nel log |
+| Controllo di sintassi | passato |
+| Compilazione iOS completa | **non eseguita** |
+| Prova su iPhone | **non eseguita** |
+
+### Limiti
+- La scrivania nei test è un disegno, non la foto segnalata.
+- La nostra lettura della scena vede contrasto e colore, non oggetti: su una foto affollata può scegliere una parte dell'oggetto. Un soggetto dello stesso colore dello sfondo può sfuggire.
+- Se la luce cambia di molto mentre il soggetto è perso, non viene ritrovato (somiglianza misurata 0,50, minimo 0,55): chiede una nuova analisi.
+- Le soglie sono tarate sulle immagini di esempio, non sull'iPhone. La distanza resta una stima dal fuoco.
+- Core ML: un modello come YOLO saprebbe dire «monitor» e «bottiglia» con il riquadro, ma aggiunge peso, licenze da verificare e calore. Non serve per scegliere il soggetto; si può valutare dopo la prova.
+
+### Da provare su iPhone
+Scrivania con più oggetti; oggetto singolo; persona; animale; paesaggio; poca luce; parete vuota (deve dare un consiglio); coprire il soggetto un secondo e scoprirlo; telefono in orizzontale nei due versi (frecce giuste); cambio di obiettivo al «Bloccato…»; ghiere, ƒ, RAW e Video; calore dopo qualche minuto.

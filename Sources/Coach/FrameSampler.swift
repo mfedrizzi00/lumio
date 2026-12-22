@@ -87,32 +87,6 @@ enum FrameSampler {
         return Box(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)
     }
 
-    // Rettangolo di Vision (origine in basso a sinistra) → Box (in alto a sinistra)
-    static func topLeft(_ r: CGRect) -> Box {
-        Box(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)
-    }
-
-    // Box (in alto a sinistra) → rettangolo di Vision (in basso a sinistra)
-    static func visionRect(_ b: Box) -> CGRect {
-        CGRect(x: b.x, y: 1 - b.y - b.height, width: b.width, height: b.height)
-    }
-
-    // Maschera degli oggetti in primo piano → un riquadro per oggetto
-    static func instances(_ mask: CVPixelBuffer) -> [Box] {
-        guard CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8 else { return [] }
-        CVPixelBufferLockBaseAddress(mask, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(mask) else { return [] }
-        let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask)
-        let row = CVPixelBufferGetBytesPerRow(mask)
-        let bytes = base.assumingMemoryBound(to: UInt8.self)
-        let step = max(1, max(width, height) / 256)
-        let w = width / step, h = height / step
-        var labels = [UInt8](repeating: 0, count: w * h)
-        for y in 0..<h { for x in 0..<w { labels[y * w + x] = bytes[y * step * row + x * step] } }
-        return MaskBoxes.boxes(labels: labels, width: w, height: h)
-    }
-
     private static func empty(_ width: Int, _ height: Int) -> FrameGrid {
         let zero = [UInt8](repeating: 0, count: width * height)
         return FrameGrid(width: width, height: height, y: zero, cb: zero, cr: zero, edge: zero)

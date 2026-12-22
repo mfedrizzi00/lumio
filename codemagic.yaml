@@ -26,5 +26,9 @@ workflows:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Lumio.app Payload/
           zip -r Lumio.ipa Payload
+      # dopo l'IPA e senza bloccare nulla: i rilevatori di Apple sulle foto di esempio
+      - name: Vision sulle immagini (solo informativo)
+        ignore_failure: true
+        script: LUMIO_VISION=1 swift test --scratch-path .build-vision --filter VisionImageTests
     artifacts:
       - Lumio.ipa

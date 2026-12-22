@@ -203,7 +203,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lastScan = Date()
         guard let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) else { return }
         let reader = SceneReader(grid.turned(turned))
-        let found = elements(in: image, reader: reader, light: slow)
+        let found = SceneVision.elements(in: image, reader: reader, light: slow)
         // il nome della scena serve solo a scegliere lo stile della composizione
         if Date().timeIntervalSince(lastScene) > 1 {
             lastScene = Date()
@@ -213,52 +213,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                                    elements: found, reading: reader.reading))
     }
 
-    // Tutto quello che si può inquadrare, da rilevatori diversi. Nessuno di questi deve
-    // riconoscere *cosa* è l'oggetto. `light`: solo i più leggeri, se il telefono è caldo
-    private func elements(in image: CGImage, reader: SceneReader, light: Bool) -> [SceneElement] {
-        let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
-        // uno alla volta: se un rilevatore fallisce, gli altri valgono lo stesso
-        func run<R: VNRequest>(_ request: R) -> R {
-            try? handler.perform([request])
-            return request
-        }
-        var found: [SceneElement] = []
-        func add(_ box: Box, _ kind: ElementKind, _ confidence: Double) {
-            found.append(SceneElement(box: box, kind: kind, confidence: confidence,
-                                      contrast: reader.contrast(of: box), light: reader.light(of: box)))
-        }
-        for item in run(VNDetectFaceRectanglesRequest()).results ?? [] {
-            add(FrameSampler.topLeft(item.boundingBox), .face, Double(item.confidence))
-        }
-        let people = VNDetectHumanRectanglesRequest()
-        people.upperBodyOnly = false
-        for item in run(people).results ?? [] {
-            add(FrameSampler.topLeft(item.boundingBox), .person, Double(item.confidence))
-        }
-        for item in run(VNRecognizeAnimalsRequest()).results ?? [] {
-            add(FrameSampler.topLeft(item.boundingBox), .animal, Double(item.confidence))
-        }
-        for item in run(VNGenerateObjectnessBasedSaliencyImageRequest()).results?.first?.salientObjects ?? [] {
-            add(FrameSampler.topLeft(item.boundingBox), .object, max(0.5, Double(item.confidence)))
-        }
-        for item in run(VNGenerateAttentionBasedSaliencyImageRequest()).results?.first?.salientObjects ?? [] {
-            add(FrameSampler.topLeft(item.boundingBox), .region, max(0.5, Double(item.confidence)))
-        }
-        if !light, let mask = run(VNGenerateForegroundInstanceMaskRequest()).results?.first?.instanceMask {
-            // oggetti staccati dallo sfondo, qualunque cosa siano
-            for box in FrameSampler.instances(mask) { add(box, .object, 0.8) }
-        }
-        for region in reader.reading.regions { add(region.box, .region, 0.6) }
-        return Elements.merge(found)
-    }
-
     // Comincia a seguire un soggetto. Un gestore nuovo ogni volta: Vision ha un numero massimo di
     // tracciatori per gestore, e riusandolo sempre lo stesso a un certo punto non seguiva più niente
     private func follow(_ wanted: Box, _ pixels: CVPixelBuffer, _ turned: Turn, refine: Bool) {
         var box = wanted
         let reader = FrameSampler.grid(pixels).map { SceneReader($0.turned(turned)) }
         if refine, !signature.isEmpty, let reader, let image = upright(pixels, turned) {
-            let seen = elements(in: image, reader: reader, light: true)
+            let seen = SceneVision.elements(in: image, reader: reader, light: true)
             if let real = Reacquire.best(seen, last: wanted, signature: signature, seconds: 0,
                                          signatureOf: { reader.signature(of: $0) }) { box = real }
         }
@@ -274,7 +235,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let safe = Box(x: min(max(box.midX - w / 2, 0), 1 - w), y: min(max(box.midY - h / 2, 0), 1 - h),
                        width: w, height: h)
         sequence = VNSequenceRequestHandler()
-        tracking = VNDetectedObjectObservation(boundingBox: FrameSampler.visionRect(turned.screen(safe)))
+        tracking = VNDetectedObjectObservation(boundingBox: SceneVision.visionRect(turned.screen(safe)))
         lastSeen = safe
         lastSeenAt = Date()
         lastCheck = Date()
@@ -290,7 +251,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             request.trackingLevel = .fast
             try? sequence.perform([request], on: pixels, orientation: .up)
             if let result = request.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 {
-                let box = turned.upright(FrameSampler.topLeft(result.boundingBox))
+                let box = turned.upright(SceneVision.topLeft(result.boundingBox))
                 if stillTheSame(box, pixels, turned) {
                     tracking = result
                     lastSeen = box
@@ -306,7 +267,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
            let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) {
             lastScan = Date()
             let reader = SceneReader(grid.turned(turned))
-            let seen = elements(in: image, reader: reader, light: slow)
+            let seen = SceneVision.elements(in: image, reader: reader, light: slow)
             if let box = Reacquire.best(seen, last: lastSeen, signature: signature,
                                         seconds: Date().timeIntervalSince(lastSeenAt),
                                         signatureOf: { reader.signature(of: $0) }) {
@@ -339,7 +300,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard let image = upright(pixels, turned) else { return }
         let request = VNClassifyImageRequest()
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
-        let area = FrameSampler.visionRect(box).insetBy(dx: -0.03, dy: -0.03).intersection(whole)
+        let area = SceneVision.visionRect(box).insetBy(dx: -0.03, dy: -0.03).intersection(whole)
         guard !area.isNull, area.width > 0.05, area.height > 0.05 else { return }
         request.regionOfInterest = area
         try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
