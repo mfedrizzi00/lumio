@@ -11,8 +11,12 @@ let package = Package(
     name: "LumioCore",
     platforms: [.macOS(mac ? .v14 : .v13)],
     targets: [
-        .target(name: "LumioCore", path: "Sources",
-                sources: mac ? ["Core", "Coach/SceneVision.swift", "Studio/DevelopEngine.swift"] : ["Core"], swiftSettings: flags),
+        // calcoli della fusione, in C: gli stessi file entrano nell'app
+        .target(name: "LumioFusionC", path: "Native", cSettings: [.unsafeFlags(["-O3"])],
+                linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux])), .linkedLibrary("pthread", .when(platforms: [.linux]))]),
+        .target(name: "LumioCore", dependencies: ["LumioFusionC"], path: "Sources",
+                sources: mac ? ["Core", "Coach/SceneVision.swift", "Studio/DevelopEngine.swift", "Fusion/FusionFiles.swift"] : ["Core"],
+                swiftSettings: flags),
         .testTarget(name: "LumioCoreTests", dependencies: ["LumioCore"], path: "Tests/LumioCoreTests",
                     exclude: ["Images"], swiftSettings: flags)
     ]
