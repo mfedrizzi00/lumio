@@ -2,28 +2,28 @@ import Foundation
 
 // Cornice fotografica: solo dati e geometria, il disegno è in Studio
 
-enum FrameColor: String, CaseIterable {
+enum FrameColor: String, CaseIterable, Codable {
     case white = "Bianco", black = "Nero", cream = "Crema"
 }
 
-enum FrameFont: String, CaseIterable {
+enum FrameFont: String, CaseIterable, Codable {
     case sans = "Moderno", serif = "Classico", rounded = "Morbido", mono = "Tecnico"
 }
 
-enum FrameInk: String, CaseIterable {
+enum FrameInk: String, CaseIterable, Codable {
     case auto = "Auto", grey = "Grigio", gold = "Oro", black = "Nero", white = "Bianco"
 }
 
-enum FrameAlign: String, CaseIterable {
+enum FrameAlign: String, CaseIterable, Codable {
     case leading = "Sinistra", center = "Centro", trailing = "Destra"
 }
 
-enum FrameField: String, CaseIterable {
+enum FrameField: String, CaseIterable, Codable {
     case model = "Modello", lens = "Obiettivo", focal = "Focale", aperture = "Apertura"
     case shutter = "Tempo", iso = "ISO", date = "Data"
 }
 
-struct FrameStyle: Equatable {
+struct FrameStyle: Equatable, Codable {
     var enabled = false               // mai applicata da sola
     var color = FrameColor.white
     var side = 0.04                   // frazioni del lato corto della foto
