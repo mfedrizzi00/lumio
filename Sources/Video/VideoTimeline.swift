@@ -120,7 +120,8 @@ struct VideoTimeline: View {
         // si disegna solo la parte che si vede, a blocchi: una clip di un'ora sarebbe larga chilometri
         let block: CGFloat = 400, first = max(0, ((-x - left) / block).rounded(.down) * block), last = min(w, first + width + block * 2)
         let shift = held?.id == s.id ? held?.shift ?? 0 : 0
-        return ZStack(alignment: .topLeading) {
+        let traits: AccessibilityTraits = on ? [.isButton, .isSelected] : .isButton
+        let picture = ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 7).fill(s.media.kind == .audio ? Color.gold.opacity(0.16) : Color.raised)
             if last > first {
                 ClipPicture(span: s, thumbs: model.strips[s.media.id] ?? [], wave: model.waves[s.media.id], from: first, width: last - first, scale: scale, height: height)
@@ -128,22 +129,23 @@ struct VideoTimeline: View {
             }
             badges(s, on)
         }
-        .frame(width: w, height: height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Color.gold : Color.hairline, lineWidth: on ? 2 : 1))
-        .overlay(alignment: .leading) { if on { grip(s.id, start: true) } }
-        .overlay(alignment: .trailing) { if on { grip(s.id, start: false) } }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            Haptics.tick()
-            model.chosen = on ? nil : s.id
-        }
-        .gesture(carry(s))
-        .offset(x: left + shift).zIndex(on ? 1 : 0)
-        .opacity(model.lost.contains(s.media.id) ? 0.4 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(s.media.name), \(Ticks.clock(s.length))")
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        let framed = picture.frame(width: w, height: height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Color.gold : Color.hairline, lineWidth: on ? 2 : 1))
+            .overlay(alignment: .leading) { if on { grip(s.id, start: true) } }
+            .overlay(alignment: .trailing) { if on { grip(s.id, start: false) } }
+        return framed
+            .contentShape(Rectangle())
+            .onTapGesture {
+                Haptics.tick()
+                model.chosen = on ? nil : s.id
+            }
+            .gesture(carry(s))
+            .offset(x: left + shift).zIndex(on ? 1 : 0)
+            .opacity(model.lost.contains(s.media.id) ? 0.4 : 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(s.media.name), \(Ticks.clock(s.length))")
+            .accessibilityAddTraits(traits)
     }
 
     private func badges(_ s: ClipSpan, _ on: Bool) -> some View {

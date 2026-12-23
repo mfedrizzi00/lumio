@@ -465,24 +465,29 @@ private struct SpeedGraph: View {
                 context.stroke(line, with: .color(.white.opacity(0.2)), lineWidth: 0.5)
                 var path = Path()
                 for i in 0...80 {
-                    let x = Double(i) / 80, p = CGPoint(x: area.width * x, y: area.height * height(speed.speed(at: x)))
+                    let x = Double(i) / 80, p = CGPoint(x: area.width * CGFloat(x), y: area.height * CGFloat(height(speed.speed(at: x))))
                     if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 }
                 context.stroke(path, with: .color(Color.gold), lineWidth: 2)
                 for (i, p) in curve.enumerated() {
                     let r: CGFloat = held == i ? 8 : 5
-                    context.fill(Path(ellipseIn: CGRect(x: area.width * p.x - r, y: area.height * height(p.speed) - r, width: r * 2, height: r * 2)), with: .color(Color.gold))
+                    let x = area.width * CGFloat(p.x), y = area.height * CGFloat(height(p.speed))
+                    context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(Color.gold))
                 }
             }
             .background(Color.graphite).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { g in
-                    if held == nil { held = curve.indices.min { abs(curve[$0].x * geo.size.width - g.startLocation.x) < abs(curve[$1].x * geo.size.width - g.startLocation.x) } }
+                    if held == nil {
+                        // il punto più vicino al dito
+                        let finger = Double(g.startLocation.x / geo.size.width)
+                        held = curve.indices.min { abs(curve[$0].x - finger) < abs(curve[$1].x - finger) }
+                    }
                     guard let i = held, curve.indices.contains(i) else { return }
-                    let v = ClipSpeed.clean(pow(10, (1 - g.location.y / geo.size.height) * 2 - 1))
+                    let up = 1 - Double(g.location.y / geo.size.height), v = ClipSpeed.clean(pow(10, up * 2 - 1))
                     // i punti restano in ordine; il primo e l'ultimo si muovono solo in verticale
                     let low = i > 0 ? curve[i - 1].x + 0.03 : 0, high = i < curve.count - 1 ? curve[i + 1].x - 0.03 : 1
-                    let x = i == 0 ? 0 : i == curve.count - 1 ? 1 : min(max(g.location.x / geo.size.width, low), max(low, high))
+                    let x = i == 0 ? 0 : i == curve.count - 1 ? 1 : min(max(Double(g.location.x / geo.size.width), low), max(low, high))
                     model.changeClip { if $0.speed.curve.indices.contains(i) { $0.speed.curve[i] = SpeedPoint(x: x, speed: v) } }
                 }
                 .onEnded { _ in

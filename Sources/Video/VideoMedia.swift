@@ -1,7 +1,5 @@
 import AVFoundation
 import CoreImage
-import Photos
-import UIKit
 import Vision
 
 // Il materiale: lettura delle caratteristiche, file del progetto, misure fatte una volta sola
@@ -41,9 +39,10 @@ enum VideoFiles {
         if let name = m.file {
             let url = store.media(name, in: project)
             if FileManager.default.fileExists(atPath: url.path) { asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
-        } else if let id = m.asset, PhotoOriginals.canRead, let found = PhotoOriginals.asset(id) {
-            asset = await PhotoOriginals.video(found, network: true)
         }
+        #if canImport(UIKit)
+        if let id = m.asset, PhotoOriginals.canRead, let found = PhotoOriginals.asset(id) { asset = await PhotoOriginals.video(found, network: true) }
+        #endif
         guard let asset else { return nil }
         var out = OpenMedia(asset: asset)
         if m.kind == .video {

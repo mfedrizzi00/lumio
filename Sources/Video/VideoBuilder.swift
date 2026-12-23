@@ -1,5 +1,8 @@
 import AVFoundation
 import MediaToolbox
+#if canImport(LumioFusionC)
+import LumioFusionC
+#endif
 
 // Dal progetto a qualcosa che iOS sa riprodurre: tracce, istruzioni per i fotogrammi, volumi
 struct BuiltVideo: @unchecked Sendable {

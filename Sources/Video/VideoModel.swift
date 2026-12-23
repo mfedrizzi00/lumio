@@ -3,6 +3,7 @@ import CoreImage
 import Photos
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Il tempo sta per conto suo: mentre il video va, si ridisegna solo ciò che lo segue
 @MainActor
@@ -796,9 +797,14 @@ final class VideoModel: ObservableObject {
         guard layout.length > 0 else { return }
         if playing { return pause() }
         if tool == .crop || tool == .masks { tool = nil }
-        if head.time >= layout.length - Ticks.rate / 20 { seek(0) }
         playing = true
-        player.play()
+        guard head.time >= layout.length - Ticks.rate / 20 else { return player.play() }
+        // era alla fine: si riparte dall'inizio, ma solo quando il lettore ci è arrivato
+        head.time = 0
+        Task {
+            _ = await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            if playing { player.play() }
+        }
     }
 
     func pause() {

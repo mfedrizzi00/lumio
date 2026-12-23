@@ -579,6 +579,23 @@ final class VideoStudioTests: XCTestCase {
         XCTAssertEqual(ExportClock.text(75), "1 min 15 s")
     }
 
+    func testHistoryDescribesTheEdit() {
+        let (p, ids) = three()
+        func text(_ work: (inout VideoProject) -> Void) -> String {
+            var q = p
+            work(&q)
+            return VideoProject.summary(from: p, to: q)
+        }
+        XCTAssertEqual(text { $0.split(ids[1], at: 7 * self.second) }, "Divisa «v»")
+        XCTAssertEqual(text { $0.insert(self.video(2, "mare"), at: nil) }, "Aggiunta «mare»")
+        XCTAssertEqual(text { $0.delete(ids[0]) }, "Tolta «v»")
+        XCTAssertEqual(text { $0.move(ids[0], to: 2) }, "Cambiato l'ordine")
+        XCTAssertEqual(text { $0.change(ids[0]) { $0.recipe[.contrast] = 12 } }, "«v»: Contrasto +12")
+        XCTAssertEqual(text { $0.change(ids[0]) { $0.speed.base = 2 } }, "«v»: velocità")
+        XCTAssertEqual(text { _ = $0.addTitle(at: 0) }, "Nuovo titolo")
+        XCTAssertEqual(text { $0.hdr = true }, "Impostazioni del montaggio")
+    }
+
     // MARK: livelli
 
     func testLevelsOnlyAddTools() {
