@@ -131,7 +131,7 @@ float lv_motion(const float *before, const float *after, int w, int h, float out
     }
     float *mem = malloc(sizeof(float) * (total * 2 + (size_t)w * h));
     if (!mem) return 0;
-    float *t = mem + total * 2, *A[5], *B[5], *p = mem;
+    float *t = mem + total * 2, *A[5] = {0}, *B[5] = {0}, *p = mem;
     for (int i = 0; i < levels; i++) {
         A[i] = p; p += (size_t)lw[i] * lh[i];
         B[i] = p; p += (size_t)lw[i] * lh[i];

@@ -69,7 +69,10 @@ enum SequenceReader {
     static func read(_ frames: [FrameFacts], focusChange: Double? = nil) -> SequenceReport {
         var problems: [Int: String] = [:]
         // la forma più comune comanda
-        func shape(_ f: FrameFacts) -> Int { Int((Double(f.width) / Double(max(f.height, 1)) * 50).rounded()) }
+        func shape(_ f: FrameFacts) -> Int {
+            let ratio: Double = Double(f.width) / Double(max(f.height, 1))
+            return Int((ratio * 50).rounded())
+        }
         let shapes = Dictionary(grouping: frames.indices, by: { shape(frames[$0]) })
         let main = shapes.max { ($0.value.count, -$0.value[0]) < ($1.value.count, -$1.value[0]) }?.key
         for i in frames.indices where shape(frames[i]) != main { problems[i] = "Proporzioni diverse dalle altre" }

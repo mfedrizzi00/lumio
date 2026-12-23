@@ -75,9 +75,11 @@ final class FusionTests: XCTestCase {
             var f = truth
             let ev = [-2.5, 0, 2.5][k]
             for x in 0..<600 {
-                let light = 0.6 * pow(2, Double(x) / 599 * 6 - 3 + ev)
+                let stops: Double = Double(x) / 599 * 6 - 3 + ev
+                let light: Double = 0.6 * pow(2, stops)
                 for y in 0..<400 {
-                    let dx = Double(x) - (240 + 45 * Double(k)), dy = Double(y) - 210, inside = disc && dx * dx + dy * dy < 34 * 34
+                    let dx: Double = Double(x) - (240 + 45 * Double(k)), dy: Double = Double(y) - 210
+                    let far: Double = dx * dx + dy * dy, inside: Bool = disc && far < 34 * 34
                     for c in 0..<3 {
                         let i = (y * 600 + x) * 3 + c
                         let v = inside ? [0.25, 0.05, 0.05][c] * pow(2, ev) : ColorSpaceMath.linear(Double(truth.data[i])) * light
@@ -265,7 +267,8 @@ final class FusionTests: XCTestCase {
         XCTAssertEqual(loads, [0, 1, 2, 3, 4])      // una foto alla volta, una volta sola
         XCTAssertEqual(full.width, s.finalSize(long: 600).width)
         let a = full.resized(s.previewWidth, s.previewHeight), b = try s.preview(plan)
-        let mean = zip(a.data, b.data).map { Double(abs($0 - $1)) }.reduce(0, +) / Double(a.data.count)
+        let gaps: [Double] = zip(a.data, b.data).map { (x: Float, y: Float) -> Double in Double(abs(x - y)) }
+        let mean: Double = gaps.reduce(0, +) / Double(a.data.count)
         XCTAssertLessThan(mean, 0.015)
         XCTAssertGreaterThan(quality(full, s), 27)
         XCTAssertLessThan(FusionSession.memory(width: 4032, height: 3024, kind: .hdr), 1_100_000_000)

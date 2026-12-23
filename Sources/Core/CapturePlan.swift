@@ -121,7 +121,8 @@ struct FocusSettings: Equatable {
         }
         let wanted = count ?? Int(((high - low) / found.step).rounded(.up)) + 1
         let n = min(max(wanted, Self.counts.lowerBound), Self.counts.upperBound)
-        return (0..<n).map { low + (high - low) * Double($0) / Double(n - 1) }
+        let first = low, span: Double = high - low, last = Double(n - 1)
+        return (0..<n).map { (i: Int) -> Double in first + span * Double(i) / last }
     }
 
     // passo troppo largo: tra uno scatto e l'altro resterebbero strisce sfocate

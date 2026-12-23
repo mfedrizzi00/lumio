@@ -232,7 +232,12 @@ final class VideoStudioTests: XCTestCase {
                 XCTAssertEqual(Double(c.local(at: s)), Double(t), accuracy: 40, ramp.name)
             }
             // durata vera: integrale di 1 / velocità
-            let exact = (0..<20_000).reduce(0.0) { $0 + 1 / c.speed.speed(at: (Double($1) + 0.5) / 20_000) } / 20_000 * 8
+            var sum: Double = 0
+            for i in 0..<20_000 {
+                let x: Double = (Double(i) + 0.5) / 20_000
+                sum += 1 / c.speed.speed(at: x)
+            }
+            let exact: Double = sum / 20_000 * 8
             XCTAssertEqual(Ticks.seconds(c.length), exact, accuracy: 0.02, ramp.name)
         }
     }
@@ -408,6 +413,24 @@ final class VideoStudioTests: XCTestCase {
         } }
     }
 
+    // la moltiplicazione scritta per esteso dà gli stessi identici numeri, fino all'ultimo bit
+    func testMatrixProductIsExact() {
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<500 {
+            let a = (0..<9).map { _ in Double.random(in: -3...3, using: &random) }, b = (0..<9).map { _ in Double.random(in: -3...3, using: &random) }
+            let p = Matrix3.product(a, b)
+            XCTAssertEqual(p.count, 9)
+            for i in 0..<9 {
+                let r = i / 3 * 3, c = i % 3
+                let x: Double = a[r] * b[c], y: Double = a[r + 1] * b[3 + c], z: Double = a[r + 2] * b[6 + c]
+                XCTAssertEqual(p[i].bitPattern, (0.0 + x + y + z).bitPattern)
+            }
+        }
+        XCTAssertEqual(Matrix3.product([1, 2, 3, 4, 5, 6, 7, 8, 9], [9, 8, 7, 6, 5, 4, 3, 2, 1]), [30, 24, 18, 84, 69, 54, 138, 114, 90])
+        let m = LogMath.matrix(from: .apple, to: .p3), one = Matrix3.product(m, LogMath.matrix(from: .p3, to: .apple))
+        for i in 0..<9 { XCTAssertEqual(one[i], i % 4 == 0 ? 1 : 0, accuracy: 1e-12) }
+    }
+
     func testLogBecomesANormalPicture() {
         // il grigio al 18% torna un grigio medio, le luci non si tagliano
         XCTAssertEqual(ColorSpaceMath.linear(LogMath.filmic(0.18)), 0.18, accuracy: 0.02)
@@ -472,7 +495,10 @@ final class VideoStudioTests: XCTestCase {
         for y in 0..<h { for x in 0..<w {
             let px = Double(x) - cx - dx, py = Double(y) - cy - dy
             let u = c * px - s * py, v = s * px + c * py
-            out[y * w + x] = Float(0.5 + 0.18 * sin(u * 0.13 + 1) * cos(v * 0.17) + 0.14 * sin(u * 0.041 + v * 0.063) + 0.12 * cos(u * 0.09 - v * 0.21 + 2))
+            let fine: Double = 0.18 * sin(u * 0.13 + 1) * cos(v * 0.17)
+            let wide: Double = 0.14 * sin(u * 0.041 + v * 0.063)
+            let cross: Double = 0.12 * cos(u * 0.09 - v * 0.21 + 2)
+            out[y * w + x] = Float(0.5 + fine + wide + cross)
         } }
         return out
     }
@@ -511,17 +537,21 @@ final class VideoStudioTests: XCTestCase {
 
     func testStabilisingNeverShowsTheEdges() {
         // scossoni enormi: la correzione si riduce, l'ingrandimento resta nel limite
-        let path = MotionPath(steps: (0..<200).map { i in MotionStep(at: i * 4000, dx: i % 2 == 0 ? 0.2 : -0.19, dy: 0.05 * sin(Double(i)), angle: 0.05 * cos(Double(i)), zoom: 0.02 * sin(Double(i))) })
+        let steps: [MotionStep] = (0..<200).map { (i: Int) -> MotionStep in
+            let t = Double(i), dx: Double = i % 2 == 0 ? 0.2 : -0.19
+            return MotionStep(at: i * 4000, dx: dx, dy: 0.05 * sin(t), angle: 0.05 * cos(t), zoom: 0.02 * sin(t))
+        }
+        let path = MotionPath(steps: steps)
         for ratio in [16.0 / 9, 9.0 / 16] {
             let s = SteadyPath(path, strength: 1, ratio: ratio)
             XCTAssertLessThanOrEqual(s.margin, SteadyPath.maxMargin)
-            let w = ratio >= 1 ? 1 : ratio, h = ratio >= 1 ? 1 / ratio : 1
+            let w: Double = ratio >= 1 ? 1 : ratio, h: Double = ratio >= 1 ? 1 / ratio : 1
             for i in 0..<400 {
-                let m = s.shift(at: i * 2000)
+                let m = s.shift(at: i * 2000), c: Double = cos(-m.angle), n: Double = sin(-m.angle)
                 // ogni angolo del quadro deve cadere dentro l'immagine spostata
                 for (x, y) in [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)] {
-                    let px = (x - m.dx * m.zoom) / m.zoom, py = (y - m.dy * m.zoom) / m.zoom
-                    let u = px * cos(-m.angle) - py * sin(-m.angle), v = px * sin(-m.angle) + py * cos(-m.angle)
+                    let px: Double = (x - m.dx * m.zoom) / m.zoom, py: Double = (y - m.dy * m.zoom) / m.zoom
+                    let u: Double = px * c - py * n, v: Double = px * n + py * c
                     XCTAssertLessThanOrEqual(abs(u), w / 2 + 1e-6)
                     XCTAssertLessThanOrEqual(abs(v), h / 2 + 1e-6)
                 }

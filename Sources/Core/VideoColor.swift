@@ -73,7 +73,19 @@ enum Matrix3 {
     }
 
     static func product(_ a: [Double], _ b: [Double]) -> [Double] {
-        (0..<9).map { i in (0..<3).reduce(0) { $0 + a[i / 3 * 3 + $1] * b[$1 * 3 + i % 3] } }
+        // Riga per colonna, un termine alla volta. In una riga sola il compilatore Swift 6.2 non ne veniva a capo
+        var out = [Double](repeating: 0, count: 9)
+        for row in 0..<3 {
+            for column in 0..<3 {
+                var sum: Double = 0
+                for k in 0..<3 {
+                    let left: Double = a[row * 3 + k], right: Double = b[k * 3 + column]
+                    sum += left * right
+                }
+                out[row * 3 + column] = sum
+            }
+        }
+        return out
     }
 
     static func inverse(_ m: [Double]) -> [Double] {

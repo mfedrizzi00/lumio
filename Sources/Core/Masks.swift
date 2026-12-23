@@ -340,9 +340,11 @@ final class BrushCanvas {
     func planes() -> [UInt8] {
         var out = [UInt8](repeating: 255, count: width * height * 4)
         for i in keep.indices {
-            let gone = 1 - keep[i]
-            out[i * 4] = UInt8(keep[i] * 255 + 0.5)
-            out[i * 4 + 1] = gone > 0.002 ? UInt8(min(max(add[i] / gone, 0), 1) * 255 + 0.5) : 0
+            let left: Float = keep[i], gone: Float = 1 - left
+            var paint: Float = 0
+            if gone > 0.002 { paint = min(max(add[i] / gone, 0), 1) }
+            out[i * 4] = UInt8(left * 255 + 0.5)
+            out[i * 4 + 1] = gone > 0.002 ? UInt8(paint * 255 + 0.5) : 0
             out[i * 4 + 2] = 0
         }
         return out

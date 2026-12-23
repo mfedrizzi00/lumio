@@ -121,6 +121,7 @@ final class VideoModel: ObservableObject {
         for c in p.allClips { for id in c.followed { kit.follow["\(c.id)/\(id)"] = Self.store.read(FollowPath.self, "segue-\(c.id)-\(id).json", in: p.id) } }
         busy = false
         work = ""
+        if base == nil { message = "Non riesco a preparare l'anteprima: libera un po' di spazio e riapri il montaggio" }
         if !lost.isEmpty { message = "Manca qualche originale: non è più in Foto, o LUMIO non può vederlo" }
         watch()
         refresh()

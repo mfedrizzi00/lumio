@@ -164,7 +164,8 @@ enum GridStyle: String, CaseIterable {
             let side = min(width, height) / 6
             func marks(_ length: Double) -> [Double] {
                 let n = Int(length / side / 2 + 0.001)
-                return (-n...n).map { 0.5 + Double($0) * side / length }.filter { $0 > 0.001 && $0 < 0.999 }
+                let all: [Double] = (-n...n).map { (i: Int) -> Double in 0.5 + Double(i) * side / length }
+                return all.filter { (v: Double) -> Bool in v > 0.001 && v < 0.999 }
             }
             return (marks(width), marks(height))
         }

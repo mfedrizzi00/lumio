@@ -48,7 +48,8 @@ enum ColorSpaceMath {
     }
 }
 
-struct DevelopMath {
+// solo valori fissati alla creazione: si può leggere da più processori insieme
+struct DevelopMath: @unchecked Sendable {
     // Nel RAW esposizione e bianco si applicano ai dati del sensore, non qui
     let raw: Bool
     private let gain: RGB

@@ -59,7 +59,8 @@ final class WaveformBuilder {
             high = max(high, abs(samples[i]), abs(samples[i + 1]))
             filled += 1
             if filled == hop {
-                peaks.append(UInt8(min(high, 1) * 255 + 0.5))
+                let top: Float = min(high, 1)
+                peaks.append(UInt8(top * 255 + 0.5))
                 high = 0
                 filled = 0
             }
