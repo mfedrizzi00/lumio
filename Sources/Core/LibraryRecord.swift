@@ -38,7 +38,7 @@ enum RecordFormat: String, Codable, CaseIterable {
 
 // Da quale parte di LUMIO arriva
 enum RecordOrigin: String, Codable, CaseIterable {
-    case camera = "Fotocamera", direct = "LUMIO DIRECT", video = "Video", fusion = "Focus Fusion", studio = "Studio", imported = "Importata"
+    case camera = "Fotocamera", direct = "LUMIO DIRECT", video = "Video", fusion = "Focus Fusion", studio = "Studio", montage = "Video Studio", imported = "Importata"
 }
 
 enum RecordFlag: String, Codable, CaseIterable {
