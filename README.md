@@ -638,7 +638,7 @@ Alla nascita di questo ramo non risulta ancora un esito di Codemagic per la Fase
 
 ### Home
 - La scheda «SCATTA – Fotocamera» mostra sempre la stessa foto, `Resources/HomeFotocamera.jpg`, compresa nell'app. Non legge più la Libreria. Forma, angoli, titolo e collegamento sono quelli di prima; logo e altre schede non cambiano.
-- La foto: «Canazei Granite Ridges» (Dolomiti), da Unsplash (`yrwpJwDNSHE`), pubblicata prima di giugno 2017 con licenza CC0, dalla raccolta elementary/wallpapers. Ritagliata in verticale e virata sui toni champagne. Per cambiarla basta sostituire il file tenendo il nome.
+- La foto: El Capitan nel parco di Yosemite, «Photo of Valley» di Aniket Doele, da Unsplash (`M6XC789HLe8`), con licenza Unsplash: uso e modifica liberi. Scelta dall'utente. Dalla raccolta elementary/wallpapers, ritagliata in verticale e virata sui toni champagne. Per cambiarla basta sostituire il file tenendo il nome.
 
 ### Com'era lo Studio
 C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset personali, RAW e ProRAW dal sensore, annulla e ripeti, esportazione JPEG/HEIF/TIFF con qualità, dimensioni e scelta sul GPS. Mancavano maschere, proporzioni 3:4 e 9:16, confronto affiancato, cronologia dentro l'editor.
