@@ -90,7 +90,7 @@ enum FrameRenderer {
         }
     }
 
-    private static func font(_ choice: FrameFont, size: Double, bold: Bool) -> UIFont {
+    static func font(_ choice: FrameFont, size: Double, bold: Bool) -> UIFont {
         let base = UIFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
         let design: UIFontDescriptor.SystemDesign
         switch choice {

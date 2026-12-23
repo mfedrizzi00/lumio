@@ -8,8 +8,8 @@ extension UTType {
 }
 
 // Archivio dei preset: anteprima sulla foto aperta, raccolte, intensità
-struct PresetPanel: View {
-    @ObservedObject var model: StudioModel
+struct PresetPanel<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     @ObservedObject private var library = PresetLibrary.shared
     @State private var group = Group.all
     @State private var editing: Draft?
@@ -137,7 +137,7 @@ struct PresetPanel: View {
     private func card(_ p: LumioPreset) -> some View {
         Button {
             Haptics.tap()
-            model.apply(p)
+            model.apply(p, strength: 1)
         } label: {
             VStack(spacing: 5) {
                 Color.graphite
@@ -213,8 +213,8 @@ struct SharedFile: Identifiable {
 }
 
 // Nome, descrizione, raccolta e copertina
-struct PresetEditor: View {
-    @ObservedObject var model: StudioModel
+struct PresetEditor<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     @ObservedObject private var library = PresetLibrary.shared
     @Environment(\.dismiss) private var dismiss
     private let draft: Draft
@@ -224,7 +224,7 @@ struct PresetEditor: View {
     @State private var cover: Data?
     @State private var item: PhotosPickerItem?
 
-    init(model: StudioModel, draft: Draft) {
+    init(model: Host, draft: Draft) {
         self.model = model
         self.draft = draft
         _name = State(initialValue: draft.isNew ? "" : draft.preset.name)

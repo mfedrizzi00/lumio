@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     let onClose: () -> Void
     let onEdit: (StudioEntry) -> Void
+    let onVideo: (String) -> Void
     @StateObject private var model = LibraryModel()
     @State private var tab = Tab.photos
     @State private var opened: Opened?
@@ -32,6 +33,15 @@ struct LibraryView: View {
         let items: [PhotoRecord]
     }
 
+    // lo Studio e Video Studio si aprono dopo la chiusura della foto
+    private func leave(_ then: @escaping @MainActor () -> Void) {
+        opened = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            then()
+        }
+    }
+
     var body: some View {
         content
         .foregroundStyle(.white)
@@ -41,14 +51,8 @@ struct LibraryView: View {
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
         .fullScreenCover(item: $opened) { o in
-            PhotoViewer(model: model, ids: o.ids, start: o.id) { entry in
-                opened = nil
-                // lo Studio si apre dopo la chiusura della foto
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    onEdit(entry)
-                }
-            }
+            PhotoViewer(model: model, ids: o.ids, start: o.id, onEdit: { entry in leave { onEdit(entry) } },
+                        onVideo: { asset in leave { onVideo(asset) } })
         }
         .sheet(isPresented: $showSearch) { LibrarySearchSheet(model: model) }
         .sheet(isPresented: $showSettings) { LibrarySettingsSheet(model: model) }

@@ -358,7 +358,7 @@ private struct DevelopView: View {
                 case .curves: CurvePanel(model: model)
                 case .frame:
                     ScrollView { FramePanel(style: $model.frame, metadata: model.metadata).padding(.horizontal, 18) }.frame(height: 210)
-                case .crop: cropBar
+                case .crop: CropBar(model: model)
                 default:
                     ParamStrip(params: visible, value: { model.recipe[$0] }, current: current) {
                         model.commit()
@@ -410,8 +410,13 @@ private struct DevelopView: View {
         default: return g.tools.contains { r[$0] != $0.neutral }
         }
     }
+}
 
-    private var cropBar: some View {
+// Rotazione, riflesso e proporzioni
+struct CropBar<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 IconButton(symbol: "rotate.right", label: "Ruota di 90°") { model.rotate() }
@@ -427,8 +432,8 @@ private struct DevelopView: View {
 }
 
 // Cursore con valore numerico, passi fini e ritorno al valore originale
-struct ParamDial: View {
-    @ObservedObject var model: StudioModel
+struct ParamDial<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     let param: Param
 
     var body: some View {
@@ -596,8 +601,8 @@ private struct PhotoStage: View {
 }
 
 // Riquadro di ritaglio: si trascina dal centro e dagli angoli
-private struct CropOverlay: View {
-    @ObservedObject var model: StudioModel
+struct CropOverlay<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     let size: CGSize
     @State private var start: Box?
 

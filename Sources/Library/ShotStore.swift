@@ -168,8 +168,8 @@ enum ShotStore {
     }
 
     // Miniatura e dati si leggono dal file prima che passi a Foto
-    static func addVideo(_ url: URL, summary: String) async {
-        var r = PhotoRecord(id: url.deletingPathExtension().lastPathComponent, date: Date(), origin: .video)
+    static func addVideo(_ url: URL, summary: String, kind: RecordKind = .original, origin: RecordOrigin = .video) async {
+        var r = PhotoRecord(id: url.deletingPathExtension().lastPathComponent, date: Date(), kind: kind, origin: origin)
         let asset = AVURLAsset(url: url)
         await PhotoOriginals.fill(&r, from: asset)
         r.detail = summary + " · " + Recording.clock(Int((r.duration ?? 0).rounded()))

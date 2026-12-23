@@ -6,6 +6,9 @@ import Vision
 struct MaskImages: @unchecked Sendable {
     var subject: CIImage?
     var sky: CIImage?
+    // nei video una maschera può seguire il soggetto: spostamento e ingrandimento rispetto a com'è stata disegnata
+    struct Pose { var x: Double, y: Double, dx: Double, dy: Double, scale: Double }
+    var poses: [String: Pose] = [:]
     static let none = MaskImages()
 
     subscript(_ kind: MaskKind) -> CIImage? {
@@ -77,7 +80,7 @@ enum MaskMaker {
     }
 
     // un canale, a 8 bit o in virgola mobile
-    private static func bitmap(_ buffer: CVPixelBuffer) -> MaskBitmap? {
+    static func bitmap(_ buffer: CVPixelBuffer) -> MaskBitmap? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let start = CVPixelBufferGetBaseAddress(buffer) else { return nil }
@@ -178,6 +181,15 @@ extension DevelopEngine {
 
     // La maschera in scala di grigi, grande come la foto prima di ritaglio e rotazioni. nil = zona non riconosciuta
     static func area(_ m: Mask, extent e: CGRect, images: MaskImages) -> CIImage? {
+        guard let still = drawnArea(m, extent: e, images: images) else { return nil }
+        guard let p = images.poses[m.id] else { return still }
+        let ox = Double(e.minX) + p.x * Double(e.width), oy = Double(e.minY) + (1 - p.y) * Double(e.height)
+        let move = CGAffineTransform(translationX: ox + p.dx * Double(e.width), y: oy - p.dy * Double(e.height))
+            .scaledBy(x: p.scale, y: p.scale).translatedBy(x: -ox, y: -oy)
+        return still.clampedToExtent().transformed(by: move).cropped(to: e)
+    }
+
+    private static func drawnArea(_ m: Mask, extent e: CGRect, images: MaskImages) -> CIImage? {
         let w = Double(e.width), h = Double(e.height), long = max(w, h)
         // dalle coordinate della maschera a quelle di Core Image, che contano dal basso
         func place(_ p: CurvePoint) -> CGPoint { CGPoint(x: Double(e.minX) + p.x * w, y: Double(e.minY) + (1 - p.y) * h) }
@@ -224,12 +236,12 @@ extension DevelopEngine {
     }
 
     // Applica le maschere una dopo l'altra
-    static func masked(_ source: CIImage, _ r: Recipe, images: MaskImages, fine: Bool, unit: Double) -> CIImage {
+    static func masked(_ source: CIImage, _ r: Recipe, images: MaskImages, fine: Bool, unit: Double, hdr: Bool = false) -> CIImage {
         var image = source
         let e = source.extent
         for m in r.masks where m.changes {
             guard let zone = area(m, extent: e, images: images) else { continue }
-            image = adjusted(image, m.recipe, raw: false, fine: fine, unit: unit)
+            image = adjusted(image, m.recipe, raw: false, fine: fine, unit: unit, hdr: hdr)
                 .applyingFilter("CIBlendWithMask", parameters: ["inputBackgroundImage": image, "inputMaskImage": zone]).cropped(to: e)
         }
         return image

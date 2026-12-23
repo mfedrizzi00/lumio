@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Colori uno per uno: tonalità, saturazione e luminanza
-struct HSLPanel: View {
-    @ObservedObject var model: StudioModel
+struct HSLPanel<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     @State private var band = HueBand.red
     @State private var part = Part.hue
 
@@ -76,8 +76,8 @@ struct HSLPanel: View {
 }
 
 // Curva complessiva e curve dei tre canali
-struct CurvePanel: View {
-    @ObservedObject var model: StudioModel
+struct CurvePanel<Host: RecipeHost>: View {
+    @ObservedObject var model: Host
     @State private var channel = CurveChannel.master
     @State private var held: Int?
 

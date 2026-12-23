@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Maschere: elenco, strumenti della maschera scelta e cursori. Un pannello alla volta
-struct MaskPanel: View {
-    @ObservedObject var model: StudioModel
+struct MaskPanel<Host: MaskHost>: View {
+    @ObservedObject var model: Host
     @State private var param = Param.exposure
     @State private var brushPart = BrushPart.size
 
@@ -45,13 +45,13 @@ struct MaskPanel: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if model.recipe.masks.isEmpty {
-                    ForEach(MaskKind.allCases, id: \.self) { k in
+                    ForEach(model.maskKinds, id: \.self) { k in
                         Button { add(k) } label: { label(k, nil, on: false, dim: false) }.buttonStyle(PressStyle())
                     }
                 } else {
                     Menu {
-                        ForEach(MaskKind.allCases, id: \.self) { k in
-                            Button { add(k) } label: { Label(k.title, systemImage: Self.icon(k)) }
+                        ForEach(model.maskKinds, id: \.self) { k in
+                            Button { add(k) } label: { Label(model.maskTitle(k), systemImage: Self.icon(k)) }
                         }
                     } label: {
                         Image(systemName: "plus").font(.system(size: 17, weight: .light)).foregroundStyle(Color.gold)
@@ -88,7 +88,7 @@ struct MaskPanel: View {
     private func label(_ k: MaskKind, _ n: Int?, on: Bool, dim: Bool) -> some View {
         HStack(spacing: 7) {
             Image(systemName: Self.icon(k)).font(.system(size: 14, weight: .light))
-            Text(n.map { "\(k.title) \($0)" } ?? k.title).font(.system(size: 13, weight: on ? .semibold : .regular))
+            Text(n.map { "\(model.maskTitle(k)) \($0)" } ?? model.maskTitle(k)).font(.system(size: 13, weight: on ? .semibold : .regular))
         }
         .foregroundStyle(on ? Color.ink : Color.white)
         .padding(.horizontal, 14).frame(height: 38)
@@ -240,8 +240,8 @@ struct ParamStrip: View {
 // MARK: maschera sulla foto
 
 // Sta dentro la foto ingrandita: le posizioni sono già quelle dell'immagine
-struct MaskOverlay: View {
-    @ObservedObject var model: StudioModel
+struct MaskOverlay<Host: MaskHost>: View {
+    @ObservedObject var model: Host
     let size: CGSize
     let zoom: CGFloat
     @Binding var pinched: Bool

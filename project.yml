@@ -15,6 +15,10 @@ targets:
         buildPhase: resources
       - path: Assets.xcassets
         optional: true
+    dependencies:
+      # filtro audio e codec del Video Studio
+      - sdk: MediaToolbox.framework
+      - sdk: VideoToolbox.framework
     info:
       path: Info.plist
       properties:

@@ -360,6 +360,8 @@ extension VideoProject {
 extension Clip {
     // il suono passa per il nostro filtro solo quando serve
     var needsEffects: Bool { !audio.isNeutral || volume > 1 }
+    // filtro e tonalità valgono per una traccia intera
+    var wantsOwnTrack: Bool { needsEffects || (!speed.isNormal && !speed.keepsPitch) }
 
     mutating func tidy(_ m: MediaItem?) {
         func fix(_ v: Double, _ lo: Double, _ hi: Double, _ other: Double) -> Double { v.isFinite ? min(max(v, lo), hi) : other }
@@ -405,6 +407,44 @@ extension TitleItem {
         x = fix(x, 0, 1, 0.5)
         y = fix(y, 0, 1, 0.5)
         if color.count != 3 { color = [1, 1, 1] }
+    }
+}
+
+// MARK: cronologia
+
+extension VideoProject {
+    // che cosa è cambiato tra due passi, a parole
+    static func summary(from a: VideoProject, to b: VideoProject) -> String {
+        let old = a.allClips, new = b.allClips, oldIDs = Set(old.map(\.id)), newIDs = Set(new.map(\.id))
+        func name(_ c: Clip, _ p: VideoProject) -> String { p.item(c.media)?.name ?? "clip" }
+        let added = new.filter { !oldIDs.contains($0.id) }, removed = old.filter { !newIDs.contains($0.id) }
+        if added.count > 1 { return "Aggiunte \(added.count) clip" }
+        if let c = added.first {
+            // la seconda metà comincia dove finisce la prima
+            if new.contains(where: { $0.id != c.id && $0.media == c.media && $0.to == c.from }) { return "Divisa «\(name(c, b))»" }
+            return "Aggiunta «\(name(c, b))»"
+        }
+        if let c = removed.first { return "Tolta «\(name(c, a))»" }
+        if a.titles.count != b.titles.count { return a.titles.count < b.titles.count ? "Nuovo titolo" : "Titolo tolto" }
+        for c in new {
+            guard let o = old.first(where: { $0.id == c.id }), o != c else { continue }
+            let what: String
+            if o.recipe != c.recipe { what = RecipeVersion.summary(from: o.recipe, FrameStyle(), to: c.recipe, FrameStyle()) }
+            else if o.speed != c.speed { what = "velocità" }
+            else if o.from != c.from || o.to != c.to { what = "durata" }
+            else if o.volume != c.volume || o.muted != c.muted { what = "volume" }
+            else if o.audio != c.audio || o.ducks != c.ducks || o.fadeIn != c.fadeIn || o.fadeOut != c.fadeOut { what = "suono" }
+            else if o.transition != c.transition { what = "transizione" }
+            else if o.steady != c.steady { what = "stabilizzazione" }
+            else if o.effects != c.effects { what = "effetti" }
+            else if o.lut != c.lut || o.lutAmount != c.lutAmount || o.gamma != c.gamma || o.lutFromLog != c.lutFromLog { what = "Log e LUT" }
+            else if o.start != c.start { what = "spostata" }
+            else { what = "posizione" }
+            return "«\(name(c, b))»: \(what)"
+        }
+        if a.titles != b.titles { return "Titolo modificato" }
+        if a.main.map(\.id) != b.main.map(\.id) { return "Cambiato l'ordine" }
+        return "Impostazioni del montaggio"
     }
 }
 

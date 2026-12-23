@@ -97,6 +97,8 @@ extension CIImage {
 enum DevelopEngine {
     static let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG)!
+    static let rec709 = CGColorSpace(name: CGColorSpace.itur_709)!
 
     // un contesto per l'anteprima (tiene in memoria i passaggi) e uno per l'esportazione (no)
     static let preview = CIContext(options: [.cacheIntermediates: true, .name: "studio-anteprima"])
@@ -135,23 +137,34 @@ enum DevelopEngine {
     // `base` viene da StudioSource.base. Tutte le misure sono relative alla foto intera:
     // l'anteprima ridotta e il file esportato hanno lo stesso aspetto
     static func develop(_ base: CIImage, _ r: Recipe, raw: Bool, fine: Bool, cropped: Bool = true,
-                        masks: MaskImages = .none, reveal shown: String? = nil) -> CIImage {
+                        masks: MaskImages = .none, reveal shown: String? = nil, hdr: Bool = false, seed: Int = 0) -> CIImage {
         let unit = base.long / 2400         // un "pixel" di riferimento
-        var image = adjusted(base, r, raw: raw, fine: fine, unit: unit)
+        var image = adjusted(base, r, raw: raw, fine: fine, unit: unit, hdr: hdr)
         // le maschere sono legate alla foto intera: vengono prima di ritaglio e rotazioni
-        image = masked(image, r, images: masks, fine: fine, unit: unit)
+        image = masked(image, r, images: masks, fine: fine, unit: unit, hdr: hdr)
         if let shown, let m = r.masks.first(where: { $0.id == shown }) { image = reveal(m, over: image, images: masks) }
         image = geometry(image, r, cropped: cropped)
         // vignettatura e grana seguono la foto finita, dopo il ritaglio
         if r[.vignette] != 0 { image = vignette(image, amount: r.amount(.vignette), size: r.amount(.vignetteSize)) }
-        if r[.grain] > 0 { image = grain(image, amount: r.amount(.grain), size: r.amount(.grainSize), unit: unit) }
+        if r[.grain] > 0 { image = grain(image, amount: r.amount(.grain), size: r.amount(.grainSize), unit: unit, seed: seed) }
         return image
     }
 
-    // Rumore, luce, colore e dettaglio: le stesse formule per la foto intera e per una maschera
-    static func adjusted(_ source: CIImage, _ r: Recipe, raw: Bool, fine: Bool, unit: Double) -> CIImage {
+    // Rumore, luce, colore e dettaglio: le stesse formule per la foto intera e per una maschera.
+    // Con `hdr` esposizione e bianco si fanno sulla luce lineare e la tabella lavora sul segnale HLG:
+    // le luci oltre il bianco dello schermo non si perdono
+    static func adjusted(_ source: CIImage, _ r: Recipe, raw given: Bool, fine: Bool, unit: Double, hdr: Bool = false) -> CIImage {
         var image = source
-        let extent = source.extent
+        let extent = source.extent, raw = given || hdr
+        if hdr {
+            if r[.exposure] != 0 { image = image.applyingFilter("CIExposureAdjust", parameters: ["inputEV": r[.exposure]]) }
+            if r[.temperature] != 0 || r[.tint] != 0 {
+                let g = DevelopMath.whiteBalance(temperature: r.amount(.temperature), tint: r.amount(.tint))
+                image = image.applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: g.r, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: g.g, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: g.b, w: 0)])
+            }
+        }
 
         if r[.noise] > 0 {
             image = image.applyingFilter("CINoiseReduction", parameters: [
@@ -161,7 +174,7 @@ enum DevelopEngine {
             let n = fine ? 64 : 33
             image = image.applyingFilter("CIColorCubeWithColorSpace", parameters: [
                 "inputCubeDimension": n, "inputCubeData": cubes.data(r, raw: raw, size: n) as NSData,
-                "inputColorSpace": p3])
+                "inputColorSpace": hdr ? hlg : p3])
         }
         if r[.clarity] != 0 { image = local(image, radius: 45 * unit, amount: r.amount(.clarity) * 0.55, extent) }
         if r[.texture] != 0 { image = local(image, radius: 5 * unit, amount: r.amount(.texture) * 0.75, extent) }
@@ -238,14 +251,16 @@ enum DevelopEngine {
             "inputBackgroundImage": image, "inputMaskImage": mask]).cropped(to: e)
     }
 
-    private static func grain(_ image: CIImage, amount: Double, size: Double, unit: Double) -> CIImage {
+    private static func grain(_ image: CIImage, amount: Double, size: Double, unit: Double, seed: Int) -> CIImage {
         guard let noise = CIFilter(name: "CIRandomGenerator")?.outputImage else { return image }
         let e = image.extent
         let k = max(0.6, (0.8 + size * 2.4) * unit)
         let strength = amount * 0.42
         // un solo canale di rumore, centrato sul grigio: cambia la luce, non il colore
         let row = CIVector(x: strength, y: 0, z: 0, w: 0)
-        let grey = noise.transformed(by: CGAffineTransform(scaleX: k, y: k)).cropped(to: e)
+        // in un video la grana cambia a ogni fotogramma, come sulla pellicola
+        let grey = noise.transformed(by: CGAffineTransform(translationX: -Double(seed % 97) * 53, y: -Double(seed % 89) * 61))
+            .transformed(by: CGAffineTransform(scaleX: k, y: k)).cropped(to: e)
             .applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": row, "inputGVector": row, "inputBVector": row,
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),

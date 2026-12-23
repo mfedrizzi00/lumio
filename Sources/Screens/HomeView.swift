@@ -10,15 +10,16 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Brand().padding(.top, 36)
+        VStack(spacing: 14) {
+            Brand().padding(.top, 32).padding(.bottom, 6)
             cameraCard
+            coachCard
             HStack(spacing: 0) {
-                tile("sparkles", "AI Coach", .coach)
-                divider
                 tile("slider.horizontal.3", "Studio", .editor)
                 divider
                 tile("square.3.layers.3d", "Fusion", .fusion)
+                divider
+                tile("film", "Video Studio", .video)
                 divider
                 tile("square.grid.2x2", "Libreria", .gallery)
             }
@@ -68,6 +69,34 @@ struct HomeView: View {
         .buttonStyle(PressStyle())
     }
 
+    // AI Coach ha uno spazio tutto suo, sotto la fotocamera
+    private var coachCard: some View {
+        Button {
+            Haptics.tap()
+            open(.coach)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "sparkles").font(.system(size: 21, weight: .light)).foregroundStyle(Color.gold)
+                    .frame(width: 46, height: 46)
+                    .background(Color.gold.opacity(0.10), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("AI Coach").font(.system(size: 18, weight: .light))
+                    Text("Il tuo assistente fotografico").font(.system(size: 12)).foregroundStyle(Color.muted)
+                }
+                Spacer()
+                Image(systemName: "arrow.right").font(.system(size: 17, weight: .light)).foregroundStyle(Color.gold)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            .frame(maxWidth: .infinity)
+            .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
+            .overlay(RoundedRectangle(cornerRadius: Radius.medium).strokeBorder(Color.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("AI Coach, il tuo assistente fotografico")
+    }
+
     private var divider: some View {
         Rectangle().fill(Color.hairline).frame(width: 1, height: 36)
     }
@@ -81,10 +110,10 @@ struct HomeView: View {
                 Image(systemName: symbol).font(.system(size: 22, weight: .light))
                     .foregroundStyle(Color.gold)
                     .frame(height: 26)
-                Text(title).font(.system(size: 13))
+                Text(title).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
+            .padding(.vertical, 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

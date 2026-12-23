@@ -7,6 +7,7 @@ struct PhotoViewer: View {
     @ObservedObject var model: LibraryModel
     let ids: [String]
     let onEdit: (StudioEntry) -> Void
+    let onVideo: (String) -> Void       // un video si monta in Video Studio
     @Environment(\.dismiss) private var dismiss
     @State private var current: String?
     @State private var bare = false             // solo la foto
@@ -28,10 +29,11 @@ struct PhotoViewer: View {
         var id: String { rawValue }
     }
 
-    init(model: LibraryModel, ids: [String], start: String, onEdit: @escaping (StudioEntry) -> Void) {
+    init(model: LibraryModel, ids: [String], start: String, onEdit: @escaping (StudioEntry) -> Void, onVideo: @escaping (String) -> Void) {
         self.model = model
         self.ids = ids
         self.onEdit = onEdit
+        self.onVideo = onVideo
         _current = State(initialValue: start)
     }
 
@@ -201,6 +203,9 @@ struct PhotoViewer: View {
                 if !r.isVideo {
                     Spacer()
                     GoldButton(title: r.isEdited ? "Riprendi" : "Studio") { edit(r) }.disabled(!busy.isEmpty)
+                } else if let asset = r.asset, !r.gone {
+                    Spacer()
+                    GoldButton(title: "Video Studio") { onVideo(asset) }
                 }
             }
             .padding(.horizontal, 14)

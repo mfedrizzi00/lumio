@@ -410,33 +410,6 @@ final class StudioModel: ObservableObject {
         maskTool = .look
     }
 
-    // MARK: ritaglio
-
-    func setAspect(_ a: Aspect) {
-        let canvas = self.canvas
-        perform {
-            $0.aspect = a
-            $0.crop = a == .original ? .full : CropMath.fit(a.ratio(canvas: canvas), canvas: canvas, around: $0.crop)
-        }
-    }
-
-    func rotate() {
-        perform {
-            // sempre in senso orario per chi guarda, anche se la foto è riflessa
-            $0.turns += $0.flipped ? 3 : 1
-            // il ritaglio gira insieme alla foto
-            $0.aspect = $0.aspect.turned
-            $0.crop = Box(x: 1 - $0.crop.y - $0.crop.height, y: $0.crop.x, width: $0.crop.height, height: $0.crop.width)
-        }
-    }
-
-    func flip() {
-        perform {
-            $0.flipped.toggle()
-            $0.crop.x = 1 - $0.crop.x - $0.crop.width
-        }
-    }
-
     // MARK: salvataggio automatico
 
     func saveNow() {

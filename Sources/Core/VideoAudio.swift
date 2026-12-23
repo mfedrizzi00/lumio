@@ -155,12 +155,12 @@ enum AudioPlan {
         var ends: [(end: Tick, own: Bool)] = [], out: [String: Int] = [:]
         for s in spans.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
             // con il filtro la clip ha una traccia tutta sua: le regolazioni valgono per la traccia intera
-            if !s.clip.needsEffects, let i = ends.firstIndex(where: { !$0.own && $0.end <= s.start }) {
+            if !s.clip.wantsOwnTrack, let i = ends.firstIndex(where: { !$0.own && $0.end <= s.start }) {
                 ends[i].end = s.end
                 out[s.id] = i
             } else {
                 out[s.id] = ends.count
-                ends.append((s.end, s.clip.needsEffects))
+                ends.append((s.end, s.clip.wantsOwnTrack))
             }
         }
         return out
