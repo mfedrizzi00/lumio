@@ -442,8 +442,11 @@ extension Recipe: Codable {
         let quarter = try c.decodeIfPresent(Int.self, forKey: Key("turns")) ?? 0
         turns = ((quarter % 4) + 4) % 4
         flipped = try c.decodeIfPresent(Bool.self, forKey: Key("flipped")) ?? false
-        aspect = (try c.decodeIfPresent(String.self, forKey: Key("ratio"))).flatMap { Aspect(rawValue: $0) }
-            ?? (try c.decodeIfPresent(String.self, forKey: Key("aspect"))).flatMap { Aspect.old($0) } ?? .original
+        if let name = try c.decodeIfPresent(String.self, forKey: Key("ratio")) {
+            aspect = Aspect(rawValue: name) ?? .original
+        } else if let name = try c.decodeIfPresent(String.self, forKey: Key("aspect")) {
+            aspect = Aspect.old(name) ?? .original
+        }
         if let b = try c.decodeIfPresent([Double].self, forKey: Key("crop")), b.count == 4 {
             crop = CropMath.clean(Box(x: b[0], y: b[1], width: b[2], height: b[3]))
         }
