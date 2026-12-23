@@ -190,6 +190,14 @@ struct PhotoRecord: Codable, Equatable, Identifiable {
         read = true
     }
 
+    // il luogo saputo dalla fotocamera, solo se il file non lo dice già
+    mutating func take(_ fix: GeoFix) {
+        guard latitude == nil, longitude == nil else { return }
+        latitude = fix.latitude
+        longitude = fix.longitude
+        altitude = fix.altitude
+    }
+
     var line: String {
         if let detail, isVideo || !read { return detail }
         typealias F = InfoFormat
