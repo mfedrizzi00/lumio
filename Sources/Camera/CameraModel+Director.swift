@@ -13,6 +13,8 @@ extension CameraModel {
             // pronto, ma fermo: l'analisi parte solo quando l'utente tocca il pulsante
             directActive = true
             director.reset()
+            // l'obiettivo lo sceglie DIRECT
+            queue.async { self.autoLens = AutoLens() }
         } else if !active && directActive {
             directActive = false
             coach.setDirector(false)

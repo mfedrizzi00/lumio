@@ -9,6 +9,10 @@ enum AVPermission {
         default: return false
         }
     }
+
+    @MainActor static func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
 }
 
 // Scatto automatico LUMIO: si inquadra, si preme una volta, la sequenza la fa l'app

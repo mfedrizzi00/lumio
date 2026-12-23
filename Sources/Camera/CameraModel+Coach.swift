@@ -60,6 +60,8 @@ extension CameraModel {
     func applyCoach(_ changes: [CoachChange]) {
         guard !changes.isEmpty, !recording, fusionStatus.isEmpty else { return }
         let alreadyApplied = beforeCoach != nil
+        // i valori cambiati devono essere visibili
+        if !isVideo { pro = true }
         queue.async {
             let previous = self.manual
             self.manual = previous.applying(changes)

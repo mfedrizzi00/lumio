@@ -154,7 +154,6 @@ struct LibrarySearchSheet: View {
 
 struct LibrarySettingsSheet: View {
     @ObservedObject var model: LibraryModel
-    @ObservedObject private var locator = Locator.shared
     @Environment(\.dismiss) private var dismiss
     @State private var picked: [PhotosPickerItem] = []
     @State private var showFiles = false
@@ -182,11 +181,7 @@ struct LibrarySettingsSheet: View {
                 if !model.reading.isEmpty { Text(model.reading).font(.footnote).foregroundStyle(Color.gold) }
 
                 Text("Posizione delle nuove foto").eyebrow(.gold)
-                Toggle("Scrivi dove scatto", isOn: Binding(get: { locator.enabled }, set: { locator.set($0) })).font(.footnote)
-                Text(locator.enabled && locator.denied
-                     ? "Consenti la posizione in Impostazioni, LUMIO, Posizione"
-                     : "Le coordinate finiscono nel file della foto, sul telefono. LUMIO non le invia a nessuno. Le foto già scattate non cambiano")
-                    .font(.caption2).foregroundStyle(locator.enabled && locator.denied ? Color.amber : Color.muted)
+                GPSRow()
 
                 Text("Spazio").eyebrow(.gold)
                 Text("\(model.total) elementi" + space).font(.footnote)

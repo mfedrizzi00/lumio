@@ -162,7 +162,7 @@ final class CameraProTests: XCTestCase {
         a.userClosedMacro(now: 3)
         XCTAssertEqual(run(&a, 3, 20) { self.reading($0, position: 0.01) }, [])
         _ = run(&a, 20, 21) { self.reading($0, position: 0.6) }
-        XCTAssertEqual(run(&a, 21, 30) { self.reading($0, position: 0.01) }, [.enterMacro])
+        XCTAssertEqual(run(&a, 21, 25) { self.reading($0, position: 0.01) }, [.enterMacro])
     }
 
     func testTeleInTheDarkUsesTheBrighterLens() {

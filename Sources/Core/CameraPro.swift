@@ -46,19 +46,24 @@ struct AutoLens {
     private var candidate: Move?
     private var since = 0.0
     private var lastMove = -1000.0
+    private var lastRead = -1000.0
     private(set) var avoidsTele = false
     private(set) var ownsMacro = false          // l'ha aperta l'automatismo: solo lui la richiude
     private var macroBlocked = false            // l'utente l'ha chiusa: non si riapre finché non si allontana
 
     mutating func step(_ r: Reading) -> Move? {
-        if !r.macro && ownsMacro { ownsMacro = false }
+        // subito dopo il cambio le letture sono ancora quelle dell'obiettivo di prima
+        if !r.macro && ownsMacro && r.now - lastMove > Self.rest { ownsMacro = false }
         if macroBlocked && !r.macro && !r.adjusting && r.position > 0.3 { macroBlocked = false }
         let wanted = r.adjusting ? nil : wish(r)
         guard let wanted else {
             candidate = nil
             return nil
         }
-        if candidate != wanted {
+        // dopo una pausa (fotocamera chiusa) il tempo di attesa riparte
+        let gap = r.now - lastRead
+        lastRead = r.now
+        if candidate != wanted || gap > 1.5 {
             candidate = wanted
             since = r.now
         }

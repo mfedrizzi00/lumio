@@ -30,6 +30,7 @@ extension CameraModel {
         if let value = profile.histogram { histogramOn = value }
         updateOverlays()
         isVideo = profile.video
+        if !profile.video { pro = !profile.manual.isAutomatic || profile.closed == true }
         values = [:]
         let (u, f) = (uhd, fps)
         let color = profile.videoColor.flatMap { VideoColor(rawValue: $0) }
@@ -45,6 +46,8 @@ extension CameraModel {
                 if let codec { self.videoCodec = codec }
                 if let stab { self.videoStab = stab }
                 self.manual = ManualSettings()
+                self.parked = ManualSettings()
+                self.autoLens = AutoLens()
                 if self.macro { self.leaveMacro() }
                 if self.videoOn != profile.video {
                     self.switchMode(profile.video, audio: audio)

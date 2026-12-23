@@ -193,14 +193,17 @@ struct LumioDirectControls: View {
     let scan: () -> Void
     let cancel: () -> Void
     let togglePanel: () -> Void
+    var showsCoach = true       // nella fotocamera principale DIRECT c'è, il Coach no
 
     var body: some View {
         HStack(spacing: 18) {
             IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT: modalità manuale" : "Accendi LUMIO DIRECT",
                        on: directOn, action: toggleDirect)
             if directOn { pearl } else { Color.clear.frame(width: 58, height: 58) }
-            IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
-                       on: panelOn, action: togglePanel)
+            if showsCoach {
+                IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
+                           on: panelOn, action: togglePanel)
+            } else { Color.clear.frame(width: 44, height: 44) }
         }
     }
 

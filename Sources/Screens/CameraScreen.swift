@@ -4,12 +4,19 @@ import AVKit
 
 struct CameraScreen: View {
     let startGuided: Bool
-    let onHome: () -> Void
+    let go: (Screen) -> Void
 
     @StateObject var camera = CameraModel()
     @StateObject var guide = GuideModel()
     @State var guideOn = false
     @AppStorage("grid") var showGrid = true
+    @AppStorage("gridStyle") var gridStyle = GridStyle.thirds.rawValue
+    @AppStorage("level") var showLevel = true
+    @ObservedObject var locator = Locator.shared
+    @State var toolTab = ToolTab.view
+    @State var reticleOn = false
+    @State var reticleRun = 0
+    @State var latest: UIImage?          // l'ultima foto della Libreria, prima del primo scatto
     @AppStorage("coach") var showCoach = true
     @Environment(\.scenePhase) var scenePhase
     @State var profiles = Profile.load()
@@ -25,9 +32,9 @@ struct CameraScreen: View {
     @State var exercise: Lesson?
     @Namespace var modeLine
 
-    init(startGuided: Bool, onHome: @escaping () -> Void) {
+    init(startGuided: Bool, go: @escaping (Screen) -> Void) {
         self.startGuided = startGuided
-        self.onHome = onHome
+        self.go = go
     }
 
     var busy: Bool { camera.recording || !camera.fusionStatus.isEmpty }
@@ -42,7 +49,8 @@ struct CameraScreen: View {
                     // con la lente di fuoco il mirino ingrandito non deve coprire i tasti
                     .zIndex(-1)
                 Spacer(minLength: 0)
-                valueStrip
+                if camera.mode == .pro { ExposureScale(offset: camera.meterOffset, focus: camera.focusState) }
+                if camera.mode != .auto { valueStrip }
                 shutterBar
             }
             if showTools {
@@ -63,6 +71,11 @@ struct CameraScreen: View {
             camera.setCoachDetail(startGuided)
             camera.start()
         }
+        .task {
+            latest = await Task.detached { () -> UIImage? in
+                Library.store.all.filter { $0.preview }.max { $0.added < $1.added }.flatMap { ShotStore.preview($0.id) }
+            }.value
+        }
         .onDisappear {
             guide.stop()
             camera.pause()
@@ -80,7 +93,8 @@ struct CameraScreen: View {
             if !on { showCoachPanel = false }
             camera.setAnalysis(on)
         }
-        .onChange(of: guideOn) { _, on in camera.setCoachDetail(on) }
+        // le misure del Coach servono solo in AI Coach, non a DIRECT
+        .onChange(of: guideOn) { _, on in camera.setCoachDetail(on && startGuided) }
         .sheet(isPresented: $showLessons) {
             LessonsView { exercise = $0 }
         }
@@ -97,7 +111,7 @@ struct CameraScreen: View {
 
     var topBar: some View {
         HStack {
-            IconButton(symbol: "chevron.left", label: "Home") { onHome() }
+            IconButton(symbol: "house", label: "Home") { go(.home) }
             Spacer()
             IconButton(symbol: camera.flash ? "bolt.fill" : "bolt.slash", label: "Flash",
                        on: camera.flash) { camera.flash.toggle() }
@@ -108,8 +122,16 @@ struct CameraScreen: View {
                 Haptics.tap()
                 nextFormat()
             } label: {
-                Text(formatLabel)
-                    .font(.system(size: 12, weight: .semibold)).tracking(1)
+                HStack(spacing: 5) {
+                    Text(formatLabel).tracking(1)
+                    // il luogo si scrive? si vede prima di scattare
+                    if locator.enabled {
+                        Image(systemName: locator.status.writes ? "location.fill" : "location.slash")
+                            .foregroundStyle(locator.status.writes ? Color.gold : Color.muted)
+                            .accessibilityLabel(locator.status.text)
+                    }
+                }
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.gold)
                     .padding(.horizontal, 12)
                     .frame(height: 28)

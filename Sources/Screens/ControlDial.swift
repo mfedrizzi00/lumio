@@ -4,7 +4,7 @@ import SwiftUI
 extension CameraScreen {
     var valueStrip: some View {
         HStack(spacing: 0) {
-            ForEach(camera.controls) { control in
+            ForEach(camera.mode.controls(camera.controls)) { control in
                 Button {
                     Haptics.tap()
                     withAnimation(.lumio) { openControl = openControl == control ? nil : control }

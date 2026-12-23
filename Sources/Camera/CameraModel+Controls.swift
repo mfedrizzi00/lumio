@@ -15,6 +15,8 @@ extension CameraModel {
 
     func resetOnQueue() {
         manual = ManualSettings()
+        parked = ManualSettings()
+        autoLens = AutoLens()
         let wasMacro = macro
         if wasMacro { leaveMacro() }
         guard let d = device else { return }
@@ -37,6 +39,8 @@ extension CameraModel {
     func applyManual() {
         guard let d = device, (try? d.lockForConfiguration()) != nil else { return }
         defer { d.unlockForConfiguration() }
+        // da qui fuoco ed esposizione tornano a muoversi: il blocco non vale più
+        DispatchQueue.main.async { if self.locked { self.locked = false } }
         let format = d.activeFormat
         if manual.manualExposure && d.isExposureModeSupported(.custom) {
             var time = AVCaptureDevice.currentExposureDuration
@@ -164,6 +168,7 @@ extension CameraModel {
         meter?.invalidate()
         meter = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
             self?.readValues()
+            self?.readIndicators()
         }
     }
 
@@ -200,11 +205,15 @@ extension CameraModel {
     }
 
     // Tocco per mettere a fuoco ed esporre (coordinate del sensore)
-    func focus(at point: CGPoint) {
+    // `keepFocus`: con il fuoco manuale aperto il tocco sposta solo l'esposizione
+    func focus(at point: CGPoint, keepFocus: Bool = false) {
+        locked = false
+        tapped = true
         queue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }
             defer { d.unlockForConfiguration() }
-            if d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.continuousAutoFocus) {
+            d.isSubjectAreaChangeMonitoringEnabled = true
+            if !keepFocus && d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.continuousAutoFocus) {
                 self.manual.focus = nil
                 d.focusPointOfInterest = point
                 d.focusMode = .continuousAutoFocus
@@ -228,7 +237,10 @@ extension CameraModel {
     func setZoom(_ z: CGFloat, byUser: Bool = true) {
         guard fusionStatus.isEmpty else { return }
         // una scelta dell'utente ferma per un po' la scelta automatica dell'obiettivo
-        if byUser { userZoomAt = Date() }
+        if byUser {
+            userZoomAt = Date()
+            queue.async { self.autoLens.userZoomed(now: Date().timeIntervalSinceReferenceDate) }
+        }
         zoomLock.lock()
         let busy = wantedZoom != nil
         wantedZoom = z
@@ -252,7 +264,7 @@ extension CameraModel {
         var lens = currentLens
         // durante la registrazione non si può cambiare obiettivo
         if !movie.isRecording {
-            let best = Lens.best(for: z, tele: tele)
+            let best = Lens.best(for: z, tele: tele, avoidTele: autoLens.avoidsTele)
             if best != lens && AVCaptureDevice.default(best.type, for: .video, position: .back) != nil {
                 use(best)
                 lens = best
@@ -362,6 +374,7 @@ extension CameraModel {
             if on {
                 self.enterMacro()
             } else if self.macro {
+                self.autoLens.userClosedMacro(now: Date().timeIntervalSinceReferenceDate)
                 self.leaveMacro()
                 self.zoomOnQueue(1)
             }

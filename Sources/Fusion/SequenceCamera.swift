@@ -549,7 +549,7 @@ private final class ShotCollector: NSObject, AVCapturePhotoCaptureDelegate, @unc
     init(_ done: @escaping ([File], ShotCollector) -> Void) { self.done = done }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        guard error == nil, let data = photo.fileDataRepresentation() else { return }
+        guard error == nil, let data = Locator.shared.file(photo).0 else { return }
         let hevc = output.availablePhotoCodecTypes.contains(.hevc)
         files.append(File(data: data, fileExtension: photo.isRawPhoto ? "dng" : hevc ? "heic" : "jpg", order: photo.sequenceCount))
     }

@@ -28,8 +28,11 @@ extension CameraModel {
         output.maxPhotoQualityPrioritization = .quality
         session.commitConfiguration()
         configured = use(.wide)
+        // aprendo l'app si parte sempre dalla principale a 1×; rientrando si ritrova lo zoom lasciato
         let savedZoom = UserDefaults.standard.double(forKey: "zoom")
-        if configured && savedZoom > 0 {
+        let first = !Self.opened
+        Self.opened = true
+        if configured && savedZoom > 0 && !first {
             DispatchQueue.main.async { self.setZoom(CGFloat(savedZoom), byUser: false) }
         }
     }
@@ -61,6 +64,7 @@ extension CameraModel {
             self.lens = newLens
             self.beforeCoach = nil
             self.values[.focus] = nil
+            self.tapped = false
         }
         applyFormat()
         return true
@@ -169,7 +173,9 @@ extension CameraModel {
                 let hot = ProcessInfo.processInfo.thermalState.rawValue
                     >= ProcessInfo.ThermalState.serious.rawValue
                 self?.warning = hot ? "Il telefono è caldo: meglio fare una pausa" : ""
-            }
+            },
+            center.addObserver(forName: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"),
+                               object: nil, queue: .main) { [weak self] _ in self?.subjectAreaChanged() }
         ]
     }
 }

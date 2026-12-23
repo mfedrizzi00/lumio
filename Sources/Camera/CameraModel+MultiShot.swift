@@ -282,7 +282,7 @@ final class SeriesDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didFinishProcessingPhoto photo: AVCapturePhoto,
                      error: Error?) {
-        if error == nil, let data = photo.fileDataRepresentation() { frames.append(data) }
+        if error == nil, let data = Locator.shared.file(photo).0 { frames.append(data) }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput,

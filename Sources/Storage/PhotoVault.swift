@@ -1,3 +1,4 @@
+import CoreLocation
 import Photos
 import UIKit
 
@@ -39,7 +40,7 @@ final class PhotoVault {
     }
 
     // Salva in Foto un file già preso in carico
-    func save(_ url: URL) async -> Bool {
+    func save(_ url: URL, place: GeoFix? = nil) async -> Bool {
         let task = await MainActor.run { UIApplication.shared.beginBackgroundTask(expirationHandler: nil) }
         var saved = false
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -48,6 +49,15 @@ final class PhotoVault {
             var asset: String?
             let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
             let name = PhotoRecord.fileName(date: made, id: url.deletingPathExtension().lastPathComponent) + "." + url.pathExtension
+            // il luogo va anche a Foto: per i RAW che non lo accettano è l'unico posto dove scriverlo
+            let known = Library.store.record(url.deletingPathExtension().lastPathComponent)
+            var spot: CLLocation?
+            if let place {
+                spot = place.location
+            } else if let lat = known?.latitude, let lon = known?.longitude {
+                spot = CLLocation(latitude: lat, longitude: lon)
+            }
+            let location = spot
             do {
                 try await PHPhotoLibrary.shared().performChanges {
                     let request = PHAssetCreationRequest.forAsset()
@@ -55,6 +65,7 @@ final class PhotoVault {
                     let options = PHAssetResourceCreationOptions()
                     options.originalFilename = name
                     request.addResource(with: type, fileURL: url, options: options)
+                    if let location { request.location = location }
                     asset = request.placeholderForCreatedAsset?.localIdentifier
                 }
                 saved = true

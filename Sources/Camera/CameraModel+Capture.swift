@@ -80,8 +80,16 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             }
             Locator.shared.tag(settings)
             self.orientPhoto()
+            self.shotsRunning += 1
+            self.lastShotAt = Date()
             self.output.capturePhoto(with: settings, delegate: self)
         }
+    }
+
+    // riuscito o no, lo scatto è finito
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        queue.async { self.shotsRunning = max(0, self.shotsRunning - 1) }
     }
 
     func orientPhoto() {
@@ -95,7 +103,8 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didFinishProcessingPhoto photo: AVCapturePhoto,
                      error: Error?) {
-        guard error == nil, let data = photo.fileDataRepresentation() else {
+        let (ready, place): (Data?, GeoFix?) = error == nil ? Locator.shared.file(photo) : (nil, nil)
+        guard let data = ready else {
             show("Scatto non riuscito")
             return
         }
@@ -109,7 +118,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             self.lastShot = thumbnail
         }
         ShotStore.add(data: data, id: id,
-                      origin: coachMode && directorOn ? .direct : .camera)
+                      origin: coachMode && directorOn ? .direct : .camera, place: place)
         // i valori letti dal file: quelli usati davvero per questo scatto
         let used = ShotInfo.text(photo.metadata)
         guard let file else {
@@ -117,7 +126,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             return
         }
         Task {
-            let saved = await vault.save(file)
+            let saved = await vault.save(file, place: place)
             let done = used.isEmpty ? "Foto salvata" : "Salvata · " + used
             show(saved ? done : "Non salvata in Foto: è al sicuro, riprovo più tardi")
         }

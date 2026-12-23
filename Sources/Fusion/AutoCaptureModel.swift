@@ -54,7 +54,7 @@ final class AutoCaptureModel: ObservableObject {
         limits = await camera.limits()
         message = ""
         ready = true
-        Locator.shared.start()
+        Locator.shared.start("sequenza")
         startWatch()
     }
 
@@ -68,7 +68,7 @@ final class AutoCaptureModel: ObservableObject {
         watch = nil
         ready = false
         camera.close()
-        Locator.shared.stop()
+        Locator.shared.stop("sequenza")
     }
 
     private func changeFormat() {

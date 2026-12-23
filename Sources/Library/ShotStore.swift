@@ -126,8 +126,12 @@ enum ShotStore {
     // MARK: nuove voci
 
     // `id` = nome del file al sicuro nel vault: con quello si ritrova l'originale in Foto
-    static func add(data: Data, id: String = UUID().uuidString, kind: RecordKind = .original, origin: RecordOrigin = .camera) {
-        queue.async { register(data, id: id, kind: kind, origin: origin) }
+    static func add(data: Data, id: String = UUID().uuidString, kind: RecordKind = .original, origin: RecordOrigin = .camera, place: GeoFix? = nil) {
+        queue.async {
+            register(data, id: id, kind: kind, origin: origin) { r in
+                if let place { r.take(place) }
+            }
+        }
     }
 
     // Un file già arrivato in Foto: esportazione dello Studio, risultato di Focus Fusion, importazione da File

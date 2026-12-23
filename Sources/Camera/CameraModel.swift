@@ -28,7 +28,10 @@ final class CameraModel: NSObject, ObservableObject {
         didSet { UserDefaults.standard.set(flash, forKey: "flash") }
     }
     @Published var format = PhotoFormat.heif {
-        didSet { UserDefaults.standard.set(format.rawValue, forKey: "format") }
+        didSet {
+            UserDefaults.standard.set(format.rawValue, forKey: "format")
+            if format != oldValue && format == .raw { leaveCrops() }
+        }
     }
     @Published var timer = 0 {
         didSet { UserDefaults.standard.set(timer, forKey: "timer") }
@@ -41,6 +44,19 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var lastShot: UIImage?
     var lastData: Data?
     var lastID: String?           // la sua voce in Libreria
+    // Auto o Pro: si ricorda la modalità, non i valori
+    @Published var pro = false {
+        didSet { UserDefaults.standard.set(pro, forKey: "pro") }
+    }
+    @Published var smartLens = true {
+        didSet { UserDefaults.standard.set(smartLens, forKey: "smartLens") }
+    }
+    @Published var denied = false           // permesso della fotocamera negato
+    @Published var locked = false           // fuoco ed esposizione bloccati
+    @Published var focusState = FocusState.ready
+    @Published var meterOffset = 0.0        // EV rispetto alla misura del telefono
+    var tapped = false
+    var dragStart = 0.0
     @Published var teleZoom: CGFloat = 4
     @Published var lens = Lens.wide
     @Published var zoom: CGFloat = 1
@@ -117,6 +133,7 @@ final class CameraModel: NSObject, ObservableObject {
     var input: AVCaptureDeviceInput?
     var rotation: AVCaptureDevice.RotationCoordinator?
     var configured = false
+    static var opened = false            // prima apertura da quando l'app è partita
     var macro = false
     var hasTele = false
     var minZoom: CGFloat = 1
@@ -124,6 +141,10 @@ final class CameraModel: NSObject, ObservableObject {
     var retriedAfterError = false
     var pressureObservation: NSKeyValueObservation?
     var manual = ManualSettings()
+    var parked = ManualSettings()       // i valori di Pro mentre si è in Auto
+    var autoLens = AutoLens()
+    var shotsRunning = 0
+    var lastShotAt = Date.distantPast
     var tele: CGFloat = 4
     var videoOn = false
     var videoUHD = true
@@ -144,6 +165,9 @@ final class CameraModel: NSObject, ObservableObject {
         videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
         videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc
         videoStab = StabMode(rawValue: saved.string(forKey: "stab") ?? "") ?? .auto
+        pro = saved.bool(forKey: "pro")
+        smartLens = saved.object(forKey: "smartLens") as? Bool ?? true
+        loadOverlays()
         observeSession()
         observeAudioRoute()
     }
@@ -154,7 +178,8 @@ final class CameraModel: NSObject, ObservableObject {
 
     func start() {
         level.start()
-        Locator.shared.start()
+        Locator.shared.start("fotocamera")
+        coach.setOverlays(zebra: zebra, peaking: peaking, histogram: histogramOn)
         startMeter()
         startAudioMeter()
         coach.onResult = { [weak self] result in
@@ -195,10 +220,8 @@ final class CameraModel: NSObject, ObservableObject {
             }
         }
         AVCaptureDevice.requestAccess(for: .video) { granted in
-            guard granted else {
-                self.show("Consenti la fotocamera in Impostazioni")
-                return
-            }
+            DispatchQueue.main.async { if self.denied == granted { self.denied = !granted } }
+            guard granted else { return }
             self.queue.async {
                 if !self.configured { self.configure() }
                 if self.videoOn && self.audioInput != nil { self.configureAudio() }
@@ -213,7 +236,7 @@ final class CameraModel: NSObject, ObservableObject {
         meter?.invalidate()
         audioMeter?.invalidate()
         level.stop()
-        Locator.shared.stop()
+        Locator.shared.stop("fotocamera")
         countdownRun += 1
         countdown = 0
         coach.cancelRequests()
@@ -264,6 +287,7 @@ final class CameraModel: NSObject, ObservableObject {
 
     func updateOverlays() {
         coach.setOverlays(zebra: zebra, peaking: peaking, histogram: histogramOn)
+        saveOverlays()
         if zebra == .off && peaking == .off { overlay = nil }
         if !histogramOn { histogram = nil }
     }

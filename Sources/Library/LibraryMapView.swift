@@ -27,7 +27,7 @@ struct LibraryMapView: View {
                 EmptyState(symbol: "mappin.slash", text: "Nessuna foto con la posizione" + (model.query.isEmpty ? "" : " in questa ricerca")
                            + ".\nLe foto senza coordinate non vengono messe a caso")
                 if !model.query.isEmpty { Chip(title: "Mostra tutte") { model.query = LibraryQuery() }.padding(.bottom, 12) }
-                if !locator.enabled { GoldButton(title: "Scrivi il luogo nelle nuove foto") { locator.set(true) }.padding(.bottom, 40) }
+                if !locator.enabled { GoldButton(title: "Salva posizione GPS nelle foto") { locator.set(true) }.padding(.bottom, 40) }
             }
         } else {
             map

@@ -8,9 +8,23 @@ extension CameraScreen {
         CameraPreview(session: camera.session,
                       onTap: { point, place in
                           focusAnchor = place
-                          camera.focus(at: point)
+                          // regolando il fuoco a mano il tocco sposta la lente, non il fuoco
+                          camera.focus(at: point, keepFocus: openControl == .focus && camera.values[.focus] != nil)
+                          showReticle()
                       },
-                      onPinch: { camera.pinch($0, began: $1) })
+                      onPinch: { camera.pinch($0, began: $1) },
+                      onHold: { point, place in
+                          guard !busy else { return }
+                          focusAnchor = place
+                          Haptics.success()
+                          camera.lockFocusExposure(at: point)
+                          showReticle()
+                      },
+                      onDrag: { moved, began in
+                          guard camera.mode == .auto, !busy else { return }
+                          camera.dragExposure(moved, began: began)
+                          if began || !reticleOn { showReticle() }
+                      })
             .aspectRatio(camera.isVideo ? 9.0 / 16.0 : 3.0 / 4.0, contentMode: .fit)
             .overlay {
                 if let image = camera.overlay {
@@ -20,8 +34,9 @@ extension CameraScreen {
             // lente di fuoco: ingrandisce il punto toccato mentre regoli il fuoco
             .scaleEffect(magnifying ? 4 : 1, anchor: focusAnchor)
             .animation(.lumio, value: magnifying)
-            .overlay { if showGrid && !magnifying { ThirdsGrid() } }
-            .overlay { LevelLine(level: camera.level) }
+            .overlay { if showGrid && !magnifying { ThirdsGrid(style: GridStyle(rawValue: gridStyle) ?? .thirds) } }
+            .overlay { if showLevel { LevelLine(level: camera.level) } }
+            .overlay { reticle }
             .overlay(alignment: .top) { topMessages }
             .overlay(alignment: .topTrailing) { histogramView }
             .overlay(alignment: .topLeading) {
@@ -44,6 +59,7 @@ extension CameraScreen {
                                        shootAnyway: { camera.shootAnyway() })
                 }
             }
+            .overlay { if camera.denied { CameraDenied() } }
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
             .animation(.lumio, value: camera.isVideo)
             .onChange(of: camera.lastShot) { _, shot in review(shot) }
@@ -51,8 +67,30 @@ extension CameraScreen {
 
     var magnifying: Bool { magnify && openControl == .focus }
 
+    @ViewBuilder var reticle: some View {
+        if (reticleOn || camera.locked) && !magnifying && !camera.directActive && !camera.denied {
+            GeometryReader { geo in
+                FocusReticle(state: camera.focusState, ev: camera.chosenEV, showsEV: camera.mode == .auto)
+                    .position(x: focusAnchor.x * geo.size.width, y: focusAnchor.y * geo.size.height)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    // resta tre secondi dall'ultimo tocco; con il blocco resta finché dura
+    func showReticle() {
+        reticleRun += 1
+        let run = reticleRun
+        reticleOn = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if run == reticleRun { reticleOn = false }
+        }
+    }
+
+    // voto e pareri del Coach: solo entrando da AI Coach
     func review(_ shot: UIImage?) {
-        guard guideOn, let shot, let image = shot.cgImage else { return }
+        guard startGuided, guideOn, let shot, let image = shot.cgImage else { return }
         let orientation = shot.imageOrientation
         let data = camera.lastData
         let detailed = guideOn
@@ -207,7 +245,7 @@ extension CameraScreen {
                 dialPanel(control)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-                if guideOn && showCoachPanel {
+                if startGuided && guideOn && showCoachPanel {
                     CoachPanel(camera: camera, guide: guide, exercise: exercise,
                                openLessons: { showLessons = true },
                                endExercise: { exercise = nil })
@@ -215,12 +253,17 @@ extension CameraScreen {
                 if guideOn && !camera.isVideo {
                     LumioDirectControls(director: camera.director, directOn: camera.directorOn,
                                         panelOn: showCoachPanel,
-                                        toggleDirect: { camera.directorOn.toggle() },
+                                        toggleDirect: { if startGuided { camera.directorOn.toggle() } else { guideOn = false } },
                                         scan: { camera.restartDirect() },
                                         cancel: { camera.cancelDirect() },
-                                        togglePanel: { withAnimation(.lumio) { showCoachPanel.toggle() } })
+                                        togglePanel: { withAnimation(.lumio) { showCoachPanel.toggle() } },
+                                        showsCoach: startGuided)
                 }
-                lensBar
+                HStack(spacing: 8) {
+                    lensBar
+                    // la macro può aprirsi da sola: si vede, e si chiude con un tocco
+                    if camera.macroOn { Chip(title: "Macro ✕", on: true) { camera.setMacro(false) } }
+                }
             }
         }
         .padding(10)
