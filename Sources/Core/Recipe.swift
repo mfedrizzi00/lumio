@@ -263,7 +263,7 @@ struct ToneCurve: Equatable {
 
 enum Aspect: String, CaseIterable {
     case original, free, square = "1:1", portrait34 = "3:4", portrait45 = "4:5", tall916 = "9:16", wide169 = "16:9"
-    case landscape43 = "4:3", landscape32 = "3:2", portrait23 = "2:3"
+    case landscape43 = "4:3", landscape32 = "3:2", portrait23 = "2:3", landscape54 = "5:4"
 
     var title: String {
         switch self {
@@ -286,6 +286,22 @@ enum Aspect: String, CaseIterable {
         case .landscape43: return 4.0 / 3
         case .landscape32: return 3.0 / 2
         case .portrait23: return 2.0 / 3
+        case .landscape54: return 5.0 / 4
+        }
+    }
+
+    // le stesse proporzioni dopo un quarto di giro
+    var turned: Aspect {
+        switch self {
+        case .portrait34: return .landscape43
+        case .landscape43: return .portrait34
+        case .portrait45: return .landscape54
+        case .landscape54: return .portrait45
+        case .tall916: return .wide169
+        case .wide169: return .tall916
+        case .landscape32: return .portrait23
+        case .portrait23: return .landscape32
+        case .original, .free, .square: return self
         }
     }
 

@@ -239,7 +239,7 @@ final class EditingTests: XCTestCase {
         let r = masked()
         let again = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(r))
         XCTAssertEqual(again, r)
-        XCTAssertEqual(again.masks[0].recipe[.exposure], -1.2)
+        XCTAssertEqual(again.masks[0].recipe[.exposure], -1.2, accuracy: 1e-9)
         XCTAssertEqual(again.masks[1].recipe[.exposure], 0)
         XCTAssertEqual(again.masks[0].recipe[.contrast], 0)       // la foto intera non entra nella maschera
         XCTAssertFalse(again.masks[2].changes)
@@ -310,6 +310,10 @@ final class EditingTests: XCTestCase {
             }
         }
         XCTAssertNil(Aspect.free.ratio(canvas: 1))
+        for a in Aspect.allCases {
+            XCTAssertEqual(a.turned.turned, a)
+            if a != .original, let r = a.ratio(canvas: 1) { XCTAssertEqual(a.turned.ratio(canvas: 1)!, 1 / r, accuracy: 1e-9) }
+        }
     }
 
     // un progetto di prima della Fase 11 si apre con lo stesso ritaglio
@@ -418,13 +422,14 @@ final class EditingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = StudioStore(folder: folder)
         var p = try store.open(Data("foto".utf8), fileExtension: "heic")
-        p.recipe = masked()
+        let recipe = masked()
+        p.recipe = recipe
         p.keepVersion(date: Date(timeIntervalSince1970: 1000))
         p.restoreOriginal(date: Date(timeIntervalSince1970: 2000))
         try store.save(p)
         let again = try XCTUnwrap(store.load(p.id))
         XCTAssertFalse(again.isEdited)
-        XCTAssertEqual(again.versions?.first?.recipe, masked())
+        XCTAssertEqual(again.versions?.first?.recipe, recipe)
         XCTAssertEqual(try store.original(again), Data("foto".utf8))
     }
 

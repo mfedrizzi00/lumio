@@ -425,6 +425,7 @@ final class StudioModel: ObservableObject {
             // sempre in senso orario per chi guarda, anche se la foto è riflessa
             $0.turns += $0.flipped ? 3 : 1
             // il ritaglio gira insieme alla foto
+            $0.aspect = $0.aspect.turned
             $0.crop = Box(x: 1 - $0.crop.y - $0.crop.height, y: $0.crop.x, width: $0.crop.height, height: $0.crop.width)
         }
     }
