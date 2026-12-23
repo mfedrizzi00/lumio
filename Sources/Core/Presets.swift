@@ -160,7 +160,7 @@ struct PresetFile {
 // Un file per preset: se uno si rovina, gli altri restano
 struct PresetStore {
     let folder: URL
-    static let suggested = ["Landscape", "Golden Hour", "Cinematic", "Nature", "Urban", "Black & White"]
+    static let suggested = ["Landscape", "Golden Hour", "Cinematic", "Nature", "Urban", "Black & White", "Portrait", "Film"]
 
     init(folder: URL) {
         self.folder = folder
@@ -335,6 +335,24 @@ extension LumioPreset {
             $0[.saturation] = -100; $0[.contrast] = 32; $0[.clarity] = 18; $0[.grain] = 20
             $0[HueBand.blue] = HueShift(luminance: -30)
             $0[HueBand.orange] = HueShift(luminance: 12)
+        },
+        make("ritratto", "Ritratto", "Pelle morbida, sfondo tranquillo", "Portrait") {
+            $0[.contrast] = -6; $0[.highlights] = -18; $0[.shadows] = 14; $0[.temperature] = 6; $0[.texture] = -18; $0[.vibrance] = 8
+            $0[HueBand.orange] = HueShift(saturation: -6, luminance: 10)
+            $0[HueBand.red] = HueShift(saturation: -8)
+        },
+        make("pellicola", "Pellicola", "Colori caldi e consumati, grana visibile", "Film") {
+            $0[.contrast] = 10; $0[.fade] = 32; $0[.temperature] = 10; $0[.saturation] = -10; $0[.grain] = 30; $0[.vignette] = -12
+            $0[CurveChannel.green] = ToneCurve([CurvePoint(x: 0.25, y: 0.265), CurvePoint(x: 0.75, y: 0.745)])
+            $0[CurveChannel.blue] = ToneCurve([CurvePoint(x: 0.2, y: 0.24), CurvePoint(x: 0.8, y: 0.76)])
+        },
+        make("notte", "Notte", "Neri puliti, luci trattenute, meno rumore", "Urban") {
+            $0[.highlights] = -35; $0[.blacks] = -18; $0[.contrast] = 15; $0[.temperature] = -12; $0[.noise] = 30; $0[.vibrance] = 14
+        },
+        make("neve", "Neve", "Bianchi luminosi senza dominante blu", "Landscape") {
+            $0[.exposure] = 0.35; $0[.highlights] = -20; $0[.whites] = 12; $0[.temperature] = 8; $0[.clarity] = 12
+            $0[HueBand.blue] = HueShift(saturation: -30, luminance: 6)
+            $0[HueBand.aqua] = HueShift(saturation: -20)
         }
     ]
 }

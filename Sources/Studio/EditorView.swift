@@ -174,29 +174,47 @@ private struct ProjectCell: View {
 // MARK: sviluppo
 
 enum StudioSection: String, CaseIterable {
-    case light = "Luce", color = "Colore", effects = "Effetti", detail = "Dettaglio", geometry = "Geometria"
-    case presets = "Preset", frame = "Cornice"
+    case look = "Look", adjust = "Regola", color = "Colore", masks = "Maschere", effects = "Effetti", crop = "Ritaglia"
 
     var icon: String {
         switch self {
-        case .light: return "sun.max"
+        case .look: return "camera.filters"
+        case .adjust: return "slider.horizontal.3"
         case .color: return "drop"
-        case .effects: return "circle.lefthalf.filled"
-        case .detail: return "triangle"
-        case .geometry: return "crop.rotate"
-        case .presets: return "square.stack.3d.up"
-        case .frame: return "photo.artframe"
+        case .masks: return "circle.dashed"
+        case .effects: return "sparkles"
+        case .crop: return "crop.rotate"
         }
     }
+}
+
+// Dentro una sezione i cursori stanno in gruppi piccoli
+enum ToolGroup: String {
+    case light = "Luce", detail = "Dettaglio"
+    case tint = "Bilanciamento", hsl = "HSL", curves = "Curve"
+    case effects = "Vignetta e grana", frame = "Cornice"
+    case crop = "Formato", straighten = "Raddrizza e prospettiva"
 
     var tools: [Param] {
         switch self {
         case .light: return [.exposure, .contrast, .highlights, .shadows, .whites, .blacks]
-        case .color: return [.temperature, .tint, .vibrance, .saturation]
-        case .effects: return [.vignette, .vignetteSize, .grain, .grainSize, .fade]
         case .detail: return [.sharpness, .sharpRadius, .texture, .clarity, .noise]
-        case .geometry: return [.straighten, .vertical, .horizontal]
-        case .presets, .frame: return []
+        case .tint: return [.temperature, .tint, .vibrance, .saturation]
+        case .effects: return [.vignette, .vignetteSize, .grain, .grainSize, .fade]
+        case .straighten: return [.straighten, .vertical, .horizontal]
+        case .hsl, .curves, .frame, .crop: return []
+        }
+    }
+}
+
+extension StudioSection {
+    var groups: [ToolGroup] {
+        switch self {
+        case .look, .masks: return []
+        case .adjust: return [.light, .detail]
+        case .color: return [.tint, .hsl, .curves]
+        case .effects: return [.effects, .frame]
+        case .crop: return [.crop, .straighten]
         }
     }
 }
@@ -204,22 +222,22 @@ enum StudioSection: String, CaseIterable {
 private struct DevelopView: View {
     @ObservedObject var model: StudioModel
     let onBack: () -> Void
-    @State private var section = StudioSection.light
-    @State private var tool: [StudioSection: Param] = [:]
-    @State private var extra: ColorExtra?
+    @State private var section = StudioSection.adjust
+    @State private var groups: [StudioSection: ToolGroup] = [:]
+    @State private var tool: [ToolGroup: Param] = [:]
+    @State private var showHistory = false
+    @State private var pressed = Date.distantPast
     @State private var comparing = false
     @State private var showExport = false
     @State private var showInfo = false
     @State private var askReset = false
 
-    enum ColorExtra { case hsl, curves }
-
     var body: some View {
         VStack(spacing: 8) {
             header
-            PhotoStage(model: model, comparing: $comparing, zoomable: section != .geometry)
+            PhotoStage(model: model, comparing: $comparing, zoomable: section != .crop)
             HStack(spacing: 2) {
-                Text(model.message.isEmpty ? (comparing ? "Originale" : model.summary) : model.message)
+                Text(caption)
                     .font(.caption2).foregroundStyle(comparing ? Color.gold : Color.muted)
                     .lineLimit(2).multilineTextAlignment(.center)
                 Button {
@@ -238,13 +256,22 @@ private struct DevelopView: View {
         }
         .sheet(isPresented: $showExport) { ExportSheet(model: model) }
         .sheet(isPresented: $showInfo) { if let info = model.info { InfoSheet(info: info, isRaw: model.isRaw) } }
+        .sheet(isPresented: $showHistory) { StudioHistorySheet(model: model) }
         .confirmationDialog("Tornare alla foto originale?", isPresented: $askReset, titleVisibility: .visible) {
             Button("Ripristina l'originale", role: .destructive) { model.reset() }
         } message: {
             Text("Si azzerano tutte le regolazioni. Puoi annullare subito dopo")
         }
-        .onChange(of: section) { _, new in model.cropping = new == .geometry }
-        .onAppear { model.cropping = section == .geometry }
+        .onChange(of: section) { _, _ in enter() }
+        .onAppear { enter() }
+    }
+
+    private func enter() {
+        model.cropping = section == .crop
+        model.masking = section == .masks
+        // ritaglio e maschere disegnano sulla foto: niente confronto affiancato
+        if section == .crop || section == .masks { model.splitting = false }
+        if section != .masks { model.maskTool = .look }
     }
 
     private var header: some View {
@@ -255,17 +282,42 @@ private struct DevelopView: View {
                 .disabled(!model.history.canUndo).opacity(model.history.canUndo ? 1 : 0.3)
             IconButton(symbol: "arrow.uturn.forward", label: "Ripeti") { model.redo() }
                 .disabled(!model.history.canRedo).opacity(model.history.canRedo ? 1 : 0.3)
-            IconButton(symbol: "arrow.counterclockwise", label: "Torna all'originale") { askReset = true }
-            Image(systemName: "rectangle.lefthalf.inset.filled")
-                .font(.system(size: 19, weight: .light)).foregroundStyle(comparing ? Color.gold : Color.white)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-                .onLongPressGesture(minimumDuration: 60, perform: {}, onPressingChanged: { comparing = $0 })
-                .accessibilityLabel("Tieni premuto per vedere l'originale")
+            Menu {
+                Button { showHistory = true } label: { Label("Cronologia", systemImage: "clock.arrow.circlepath") }
+                Button(role: .destructive) { askReset = true } label: { Label("Torna all'originale", systemImage: "arrow.counterclockwise") }
+            } label: {
+                Image(systemName: "clock.arrow.circlepath").font(.system(size: 19, weight: .light)).foregroundStyle(Color.white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Cronologia e originale")
+            compareButton
             Spacer()
             GoldButton(title: "Esporta") { showExport = true }
                 .disabled(model.busy).opacity(model.busy ? 0.35 : 1).padding(.trailing, 8)
         }
         .padding(.horizontal, 4)
+    }
+
+    private var compareButton: some View {
+        Image(systemName: "rectangle.lefthalf.inset.filled")
+            .font(.system(size: 19, weight: .light)).foregroundStyle(comparing || model.splitting ? Color.gold : Color.white)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+            // tenuto premuto mostra l'originale; un tocco breve mette le due foto fianco a fianco
+            .onLongPressGesture(minimumDuration: 60, perform: {}, onPressingChanged: { down in
+                comparing = down
+                if down { pressed = Date() } else if Date().timeIntervalSince(pressed) < 0.25, section != .crop, section != .masks {
+                    Haptics.tick()
+                    model.splitting.toggle()
+                }
+            })
+            .accessibilityLabel("Confronta con l'originale")
+            .accessibilityAction { if section != .crop && section != .masks { model.splitting.toggle() } }
+    }
+
+    private var caption: String {
+        if !model.message.isEmpty { return model.message }
+        if comparing { return "Originale" }
+        return model.splitting ? "Prima · Dopo: trascina la linea" : model.summary
     }
 
     private var sections: some View {
@@ -296,57 +348,70 @@ private struct DevelopView: View {
     // un solo cursore alla volta, grande e preciso
     @ViewBuilder private var panel: some View {
         switch section {
-        case .presets:
-            PresetPanel(model: model)
-        case .frame:
-            ScrollView { FramePanel(style: $model.frame, metadata: model.metadata).padding(.horizontal, 18) }
-                .frame(height: 230)
-        case .color where extra == .hsl:
-            HSLPanel(model: model) { extra = nil }
-        case .color where extra == .curves:
-            CurvePanel(model: model) { extra = nil }
+        case .look: PresetPanel(model: model)
+        case .masks: MaskPanel(model: model)
         default:
             VStack(spacing: 10) {
-                if section == .geometry { geometryBar }
-                strip
-                ParamDial(model: model, param: current)
+                groupBar
+                switch group {
+                case .hsl: HSLPanel(model: model)
+                case .curves: CurvePanel(model: model)
+                case .frame:
+                    ScrollView { FramePanel(style: $model.frame, metadata: model.metadata).padding(.horizontal, 18) }.frame(height: 210)
+                case .crop: cropBar
+                default:
+                    ParamStrip(params: visible, value: { model.recipe[$0] }, current: current) {
+                        model.commit()
+                        tool[group] = $0
+                    }
+                    ParamDial(model: model, param: current)
+                }
             }
             .padding(.bottom, 4)
         }
     }
 
-    private var current: Param { tool[section] ?? section.tools.first ?? .exposure }
+    private var group: ToolGroup { groups[section] ?? section.groups.first ?? .light }
 
-    private var strip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(section.tools, id: \.self) { p in
-                    // raggio e dimensioni compaiono solo quando servono
-                    if p.dependsOn.map({ model.recipe[$0] != 0 }) ?? true {
-                        toolChip(p.title, changed: model.recipe[p] != p.neutral, on: current == p) { tool[section] = p }
+    // raggio e dimensioni compaiono solo quando servono
+    private var visible: [Param] { group.tools.filter { $0.dependsOn.map { model.recipe[$0] != 0 } ?? true } }
+
+    private var current: Param { tool[group].flatMap { visible.contains($0) ? $0 : nil } ?? visible.first ?? .exposure }
+
+    private var groupBar: some View {
+        HStack(spacing: 22) {
+            ForEach(section.groups, id: \.self) { g in
+                Button {
+                    Haptics.tick()
+                    model.commit()
+                    groups[section] = g
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(g.rawValue).font(.system(size: 13, weight: group == g ? .semibold : .regular))
+                            .foregroundStyle(group == g ? Color.gold : Color.muted)
+                        if used(g) { Circle().fill(Color.amber).frame(width: 5, height: 5) }
                     }
+                    .frame(minHeight: 32).contentShape(Rectangle())
                 }
-                if section == .color {
-                    toolChip("HSL", changed: !model.recipe.hues.isEmpty, on: false) { extra = .hsl }
-                    toolChip("Curve", changed: !model.recipe.curves.isEmpty, on: false) { extra = .curves }
-                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(group == g ? .isSelected : [])
             }
-            .padding(.horizontal, 16)
         }
     }
 
-    // il punto dice che lo strumento è stato usato
-    private func toolChip(_ title: String, changed: Bool, on: Bool, action: @escaping () -> Void) -> some View {
-        Chip(title: title, on: on) {
-            model.commit()
-            action()
-        }
-        .overlay(alignment: .topTrailing) {
-            if changed { Circle().fill(Color.amber).frame(width: 7, height: 7).offset(x: -3, y: 1) }
+    // il punto dice che in quel gruppo c'è qualcosa di cambiato
+    private func used(_ g: ToolGroup) -> Bool {
+        let r = model.recipe
+        switch g {
+        case .hsl: return !r.hues.isEmpty
+        case .curves: return !r.curves.isEmpty
+        case .frame: return model.frame.enabled
+        case .crop: return r.crop != .full || r.turns != 0 || r.flipped
+        default: return g.tools.contains { r[$0] != $0.neutral }
         }
     }
 
-    private var geometryBar: some View {
+    private var cropBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 IconButton(symbol: "rotate.right", label: "Ruota di 90°") { model.rotate() }
@@ -434,6 +499,11 @@ private struct PhotoStage: View {
     @State private var startScale: CGFloat = 1
     @State private var offset = CGSize.zero
     @State private var startOffset = CGSize.zero
+    @State private var pinched = false
+    @State private var split = 0.5
+
+    // quando il dito dipinge o sposta una forma, la foto resta ferma
+    private var drawing: Bool { model.masking && model.maskTool != .look && model.mask != nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -444,6 +514,8 @@ private struct PhotoStage: View {
                         .frame(width: fitted.width, height: fitted.height)
                         .overlay {
                             if model.cropping && !comparing { CropOverlay(model: model, size: fitted) }
+                            if model.splitting && !comparing, let before = model.before { splitView(before, fitted) }
+                            if drawing && !comparing { MaskOverlay(model: model, size: fitted, zoom: scale, pinched: $pinched) }
                         }
                         .scaleEffect(zoomable ? scale : 1)
                         .offset(zoomable ? offset : .zero)
@@ -457,26 +529,55 @@ private struct PhotoStage: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
-            .gesture(zoomable ? zoom : nil)
-            .onTapGesture(count: 2) { if zoomable { reset() } }
+            .simultaneousGesture(magnify, including: zoomable ? .all : .subviews)
+            .simultaneousGesture(pan, including: zoomable && !drawing ? .all : .subviews)
+            .onTapGesture(count: 2) { if zoomable && !drawing { reset() } }
         }
         .clipped()
         .onChange(of: zoomable) { _, on in if !on { reset() } }
     }
 
-    private var zoom: some Gesture {
+    // a sinistra della linea c'è l'originale
+    private func splitView(_ before: CGImage, _ size: CGSize) -> some View {
+        let x = size.width * split
+        return ZStack(alignment: .topLeading) {
+            Image(decorative: before, scale: 1).resizable().frame(width: size.width, height: size.height)
+                .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                .allowsHitTesting(false)
+            Rectangle().fill(Color.gold).frame(width: 1.5 / scale, height: size.height)
+                .overlay {
+                    Image(systemName: "arrow.left.and.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.ink)
+                        .frame(width: 34, height: 34).background(Color.gold, in: Circle()).scaleEffect(1 / scale)
+                }
+                .frame(width: 44, height: size.height).contentShape(Rectangle())
+                .position(x: x, y: size.height / 2)
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("confronto"))
+                    .onChanged { split = min(max(Double($0.location.x / size.width), 0.02), 0.98) })
+                .accessibilityLabel("Linea di confronto")
+        }
+        .frame(width: size.width, height: size.height)
+        .coordinateSpace(name: "confronto")
+    }
+
+    private var magnify: some Gesture {
         MagnifyGesture()
-            .onChanged { scale = max(1, min(8, startScale * $0.magnification)) }
+            .onChanged {
+                if drawing { pinched = true }
+                scale = max(1, min(8, startScale * $0.magnification))
+            }
             .onEnded { _ in
                 startScale = scale
                 if scale == 1 { reset() }
             }
-            .simultaneously(with: DragGesture(minimumDistance: 8)
-                .onChanged {
-                    guard scale > 1 else { return }
-                    offset = CGSize(width: startOffset.width + $0.translation.width, height: startOffset.height + $0.translation.height)
-                }
-                .onEnded { _ in startOffset = offset })
+    }
+
+    private var pan: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged {
+                guard scale > 1 else { return }
+                offset = CGSize(width: startOffset.width + $0.translation.width, height: startOffset.height + $0.translation.height)
+            }
+            .onEnded { _ in startOffset = offset }
     }
 
     private func reset() {

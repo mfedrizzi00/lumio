@@ -26,6 +26,19 @@ final class StudioModel: ObservableObject {
     // durante la geometria si vede la foto intera, con il ritaglio disegnato sopra
     @Published var cropping = false { didSet { if cropping != oldValue { schedule() } } }
 
+    // Maschere: quella scelta, se si vede la zona colorata e che cosa fa il dito sulla foto
+    enum MaskTool { case look, shape, brush, eraser }
+    @Published var masking = false { didSet { if masking != oldValue { schedule() } } }
+    @Published var selected: String? { didSet { if selected != oldValue { schedule() } } }
+    @Published var revealing = false { didSet { if revealing != oldValue { schedule() } } }
+    @Published var maskTool = MaskTool.look
+    @Published var brushSize = 0.05
+    @Published var brushHardness = 0.4
+    @Published var brushFlow = 1.0
+    private var maskImages = MaskImages.none
+    // confronto affiancato: la cornice si toglie, così le due foto combaciano
+    @Published var splitting = false { didSet { if splitting != oldValue { schedule() } } }
+
     // preset
     @Published private(set) var thumbnails: [String: CGImage] = [:]
     @Published private(set) var applied: LumioPreset?
@@ -42,6 +55,8 @@ final class StudioModel: ObservableObject {
     private var loading = false
     private var rendering = false
     private var stale = false
+    private var shownIsFinal = false        // l'anteprima è la foto finita, senza riquadri o zone colorate
+    private var oldCover = false
     private var commitTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
     private nonisolated static let previewSide = 2000.0
@@ -69,6 +84,9 @@ final class StudioModel: ObservableObject {
         let r = Double(source.width) / Double(source.height)
         return recipe.turns % 2 == 0 ? r : 1 / r
     }
+
+    // larghezza / altezza dell'originale dritto
+    var sourceRatio: Double { source.map { Double($0.width) / Double($0.height) } ?? 1 }
 
     // MARK: progetti
 
@@ -132,7 +150,13 @@ final class StudioModel: ObservableObject {
                 message = "Non riesco ad aprire questa foto"
             }
         case .success(let (p, s)):
+            let needed = await Task.detached { MaskMaker.images(for: p.recipe, project: p, store: Self.store, source: s) }.value
             loading = true
+            maskImages = needed
+            selected = nil
+            revealing = false
+            maskTool = .look
+            splitting = false
             project = p
             source = s
             // aperta dalla raccolta dello Studio: si cerca la sua voce in Libreria
@@ -179,6 +203,8 @@ final class StudioModel: ObservableObject {
             if p != project { p = (try? Self.store.save(p, date: p.modified)) ?? p }
             Library.link(record: record, project: p)
         }
+        let cover = oldCover ? project : nil
+        oldCover = false
         record = nil
         project = nil
         source = nil
@@ -188,8 +214,14 @@ final class StudioModel: ObservableObject {
         shown = nil
         before = nil
         message = ""
+        maskImages = .none
+        selected = nil
+        DevelopEngine.brushes.clear()
         DevelopEngine.preview.clearCaches()
-        Task { await refresh() }
+        Task {
+            if let cover { await StudioRender.cover(cover) }
+            await refresh()
+        }
     }
 
     func delete(_ p: StudioProject) async {
@@ -246,29 +278,136 @@ final class StudioModel: ObservableObject {
     func undo() { travel { $0.undo() } }
     func redo() { travel { $0.redo() } }
 
+    // Un passo qualsiasi della sessione
+    func jump(to index: Int) { travel { $0.go(to: index) } }
+
     private func travel(_ step: (inout EditHistory<Edit>) -> Void) {
         commit()
         step(&history)
+        show(history.current)
+    }
+
+    private func show(_ edit: Edit) {
         applied = nil
         loading = true
-        recipe = history.current.recipe
-        frame = history.current.frame
+        recipe = edit.recipe
+        frame = edit.frame
         loading = false
+        if let selected, !recipe.masks.contains(where: { $0.id == selected }) {
+            self.selected = nil
+            maskTool = .look
+        }
         schedule()
         saveNow()
+        fillMasks()
+    }
+
+    // Un momento salvato nelle sessioni di prima. È una modifica come le altre: si può annullare
+    func restore(_ v: RecipeVersion) {
+        commit()
+        show(Edit(recipe: v.recipe, frame: v.frame))
+        commit()
+    }
+
+    // tornando indietro può servire una zona riconosciuta non ancora letta
+    private func fillMasks() {
+        guard let source, let project, recipe.masks.contains(where: { $0.kind.isDetected && maskImages[$0.kind] == nil }) else { return }
+        let recipe = self.recipe
+        Task {
+            let images = await Task.detached { MaskMaker.images(for: recipe, project: project, store: Self.store, source: source) }.value
+            guard self.project?.id == project.id else { return }
+            for kind in [MaskKind.subject, .sky] where maskImages[kind] == nil { maskImages[kind] = images[kind] }
+            schedule()
+        }
     }
 
     // Torna all'originale; si può annullare
     func reset() {
         commit()
-        applied = nil
-        loading = true
-        recipe = Recipe()
-        frame = FrameStyle()
-        loading = false
+        show(Edit())
         commit()
-        schedule()
-        saveNow()
+    }
+
+    // MARK: maschere
+
+    var mask: Mask? { recipe.masks.first { $0.id == selected } }
+
+    func addMask(_ kind: MaskKind) async {
+        guard let source, let project, !busy else { return }
+        guard recipe.masks.count < Mask.limit else {
+            message = "Al massimo \(Mask.limit) maschere per foto"
+            return
+        }
+        message = ""
+        if kind.isDetected && maskImages[kind] == nil {
+            busy = true
+            message = kind == .sky ? "Cerco il cielo…" : "Cerco il soggetto…"
+            let found = await Task.detached(priority: .userInitiated) { () -> (image: CIImage, sure: Bool)? in
+                guard let made = MaskMaker.find(kind, in: source) else { return nil }
+                try? Self.store.keep(made.mask, kind, in: project)
+                return (MaskMaker.image(made.mask), made.sure)
+            }.value
+            busy = false
+            guard self.project?.id == project.id else { return }
+            guard let found else {
+                message = kind == .sky ? "Non trovo un cielo in questa foto: usa la maschera lineare o il pennello"
+                    : "Non trovo un soggetto staccato dallo sfondo: usa il pennello"
+                return
+            }
+            maskImages[kind] = found.image
+            message = found.sure ? "" : "Non sono sicuro che questo sia cielo: controlla la zona colorata"
+        }
+        let new = Mask(kind)
+        editMasks { $0.append(new) }
+        selected = new.id
+        revealing = true
+        maskTool = kind == .brush ? .brush : kind.hasShape ? .shape : .look
+        Haptics.success()
+    }
+
+    private func editMasks(_ change: (inout [Mask]) -> Void) {
+        commit()
+        update { change(&$0.masks) }
+        commit()
+    }
+
+    // dal vivo, sulla maschera scelta
+    func updateMask(_ change: (inout Mask) -> Void) {
+        guard let i = recipe.masks.firstIndex(where: { $0.id == selected }) else { return }
+        update { change(&$0.masks[i]) }
+    }
+
+    // in un colpo solo
+    func performMask(_ change: (inout Mask) -> Void) {
+        commit()
+        updateMask(change)
+        commit()
+    }
+
+    // mentre si regola si deve vedere la foto, non la zona colorata
+    func setMask(_ p: Param, _ value: Double) {
+        revealing = false
+        updateMask { $0[p] = value }
+    }
+
+    func paint(_ points: [CurvePoint]) {
+        let stroke = MaskStroke(erase: maskTool == .eraser, radius: brushSize, hardness: brushHardness, flow: brushFlow, points: points)
+        var full = false
+        performMask { full = !$0.paint(stroke) }
+        if full { message = "Questa maschera ha troppe pennellate: aggiungine un'altra" }
+    }
+
+    func duplicateMask() {
+        guard let new = mask?.duplicate(), recipe.masks.count < Mask.limit else { return }
+        editMasks { $0.append(new) }
+        selected = new.id
+    }
+
+    func deleteMask() {
+        let id = selected
+        editMasks { $0.removeAll { $0.id == id } }
+        selected = nil
+        maskTool = .look
     }
 
     // MARK: ritaglio
@@ -314,8 +453,9 @@ final class StudioModel: ObservableObject {
             message = "Non riesco a salvare le modifiche: memoria piena?"
             return
         }
-        // copertina del progetto, fuori dall'interfaccia
-        if let shown {
+        // copertina del progetto, fuori dall'interfaccia. Se a schermo c'è altro si rifà alla chiusura
+        oldCover = !shownIsFinal
+        if let shown, shownIsFinal {
             let url = Self.store.thumbnailURL(p)
             Task.detached {
                 let small = CIImage(cgImage: shown)
@@ -348,16 +488,18 @@ final class StudioModel: ObservableObject {
     private func render(fine: Bool) async {
         guard let source, let id = project?.id else { return }
         let recipe = self.recipe, frame = self.frame, info = metadata, cropping = self.cropping
+        let bare = cropping || masking || splitting, masks = maskImages
+        let reveal = masking && revealing ? selected : nil
         let key = source.rawKey(recipe)
         let kept = base?.key == key ? base?.image : nil
         // il "prima" ha lo stesso ritaglio del "dopo": cambia solo lo sviluppo
-        let shape = recipe.applying(Recipe())
+        let shape = recipe.shapeOnly
         let first = neutral, needsBefore = beforeShape != shape && (fine || before == nil)
         let out = await Task.detached { () -> (base: CIImage, shown: CGImage?, neutral: CIImage?, before: CGImage?)? in
             guard let start = kept ?? source.base(recipe, longSide: Self.previewSide).flatMap(DevelopEngine.frozen) else { return nil }
-            let image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: fine, cropped: !cropping)
+            let image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: fine, cropped: !cropping, masks: masks, reveal: reveal)
             guard var drawn = DevelopEngine.image(image) else { return (start, nil, nil, nil) }
-            if frame.enabled && !cropping { drawn = FrameRenderer.render(drawn, style: frame, metadata: info) ?? drawn }
+            if frame.enabled && !bare { drawn = FrameRenderer.render(drawn, style: frame, metadata: info) ?? drawn }
             guard needsBefore else { return (start, drawn, nil, nil) }
             let plain = first ?? source.base(Recipe(), longSide: Self.previewSide).flatMap(DevelopEngine.frozen)
             let old = plain.flatMap { DevelopEngine.image(DevelopEngine.geometry($0, shape, cropped: true)) }
@@ -368,7 +510,10 @@ final class StudioModel: ObservableObject {
             return
         }
         base = (key, out.base)
-        if let image = out.shown { shown = image }
+        if let image = out.shown {
+            shown = image
+            shownIsFinal = !bare && reveal == nil
+        }
         if let plain = out.neutral { neutral = plain }
         if let old = out.before {
             before = old
@@ -428,14 +573,14 @@ final class StudioModel: ObservableObject {
         saveNow()
         busy = true
         message = "Sviluppo a piena risoluzione…"
-        let recipe = self.recipe, frame = self.frame, info = metadata
+        let recipe = self.recipe, frame = self.frame, info = metadata, masks = maskImages
         let result = await Task.detached(priority: .userInitiated) { () -> (url: URL, missing: [String])? in
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-esporta")
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("LUMIO-\(project.id.prefix(8)).\(settings.format.fileExtension)")
             guard let start = source.base(recipe, longSide: nil) else { return nil }
-            var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: true)
+            var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: true, masks: masks)
             if frame.enabled {
                 guard let photo = DevelopEngine.image(image, context: DevelopEngine.export),
                       let framed = FrameRenderer.render(photo, style: frame, metadata: info) else { return nil }
@@ -492,9 +637,10 @@ struct StudioEntry {
 enum StudioRender {
     static func picture(_ p: StudioProject, side: Double = 2400) async -> CGImage? {
         await Task.detached(priority: .userInitiated) { () -> CGImage? in
-            guard let source = try? StudioSource(data: StudioModel.store.original(p)), let base = source.base(p.recipe, longSide: side),
-                  let image = DevelopEngine.image(DevelopEngine.develop(base, p.recipe, raw: source.isRaw, fine: true), context: DevelopEngine.export)
-            else { return nil }
+            guard let source = try? StudioSource(data: StudioModel.store.original(p)), let base = source.base(p.recipe, longSide: side) else { return nil }
+            let masks = MaskMaker.images(for: p.recipe, project: p, store: StudioModel.store, source: source)
+            let developed = DevelopEngine.develop(base, p.recipe, raw: source.isRaw, fine: true, masks: masks)
+            guard let image = DevelopEngine.image(developed, context: DevelopEngine.export) else { return nil }
             let framed = p.frame.enabled ? FrameRenderer.render(image, style: p.frame, metadata: PhotoMetadata(properties: source.properties)) : nil
             DevelopEngine.export.clearCaches()
             return framed ?? image
@@ -507,12 +653,16 @@ enum StudioRender {
             guard var p = StudioModel.store.load(id) else { return nil }
             work(&p)
             guard let saved = try? StudioModel.store.save(p) else { return nil }
-            if let image = await picture(saved, side: 500) {
-                try? DevelopEngine.export.writeJPEGRepresentation(of: CIImage(cgImage: image), to: StudioModel.store.thumbnailURL(saved),
-                                                                  colorSpace: DevelopEngine.p3, options: [:])
-            }
+            await cover(saved)
             return saved
         }.value
+    }
+
+    // rifà la copertina dallo stato salvato
+    static func cover(_ p: StudioProject) async {
+        guard let image = await picture(p, side: 500) else { return }
+        try? DevelopEngine.export.writeJPEGRepresentation(of: CIImage(cgImage: image), to: StudioModel.store.thumbnailURL(p),
+                                                          colorSpace: DevelopEngine.p3, options: [:])
     }
 }
 

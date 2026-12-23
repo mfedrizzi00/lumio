@@ -175,6 +175,80 @@ final class StudioMacImageTests: XCTestCase {
         print("MOTORE fusione RAW: \(raw.image.width) × \(raw.image.height), luce \(FrameFacts.brightness(raw.image))")
     }
 
+    // la GPU disegna le forme e le pennellate come la formula provata su Linux
+    func testMasksOnGPUMatchTheFormula() throws {
+        let e = CGRect(x: 0, y: 0, width: 360, height: 240), ratio = 1.5
+        var radial = Mask(.radial), linear = Mask(.linear)
+        radial.center = CurvePoint(x: 0.35, y: 0.6)
+        radial.radiusX = 0.35
+        radial.radiusY = 0.15
+        radial.angle = 30
+        linear.start = CurvePoint(x: 0.2, y: 0.1)
+        linear.end = CurvePoint(x: 0.7, y: 0.9)
+        var inverted = radial
+        inverted.invert()
+        func plane(_ i: CIImage) -> [UInt8] {
+            var b = [UInt8](repeating: 0, count: 360 * 240 * 4)
+            DevelopEngine.preview.render(i, toBitmap: &b, rowBytes: 360 * 4, bounds: e, format: .RGBA8, colorSpace: nil)
+            return b
+        }
+        for m in [radial, linear, inverted] {
+            let b = plane(try XCTUnwrap(DevelopEngine.area(m, extent: e, images: .none)))
+            var total = 0.0, n = 0.0
+            for y in stride(from: 2, to: 240, by: 7) { for x in stride(from: 2, to: 360, by: 7) {
+                let v = try XCTUnwrap(m.shapeValue(at: CurvePoint(x: (Double(x) + 0.5) / 360, y: (Double(y) + 0.5) / 240), ratio: ratio))
+                total += abs(v - Double(b[(y * 360 + x) * 4]) / 255)
+                n += 1
+            } }
+            print("MASCHERE GPU \(m.kind.title): errore medio \(total / n)")
+            XCTAssertLessThan(total / n, 0.02)
+        }
+        var painted = radial
+        painted.paint(MaskStroke(erase: false, radius: 0.08, hardness: 0.5, flow: 1, points: [CurvePoint(x: 0.8, y: 0.15), CurvePoint(x: 0.9, y: 0.15)]))
+        painted.paint(MaskStroke(erase: true, radius: 0.05, hardness: 0.5, flow: 1, points: [CurvePoint(x: 0.35, y: 0.6)]))
+        let b = plane(try XCTUnwrap(DevelopEngine.area(painted, extent: e, images: .none)))
+        XCTAssertGreaterThan(b[(36 * 360 + 306) * 4], 240)      // aggiunto in alto a destra
+        XCTAssertLessThan(b[(144 * 360 + 126) * 4], 15)         // tolto al centro
+    }
+
+    // fuori dalla maschera la foto non cambia; dentro sì, anche dopo ritaglio e rotazione
+    func testMaskChangesOnlyItsArea() throws {
+        let source = try StudioSource(data: jpeg("china"))
+        let base = try XCTUnwrap(source.base(Recipe(), longSide: nil))
+        var r = Recipe(), m = Mask(.radial)
+        m.center = CurvePoint(x: 0.25, y: 0.25)
+        m.radiusX = 0.12
+        m.radiusY = 0.12
+        m[.exposure] = -3
+        r.masks = [m]
+        let w = Int(base.extent.width), h = Int(base.extent.height)
+        let a = pixels(base), b = pixels(DevelopEngine.develop(base, r, raw: false, fine: true))
+        func change(_ x: Double, _ y: Double) -> Int { let i = (Int(y * Double(h)) * w + Int(x * Double(w))) * 4 + 1; return abs(Int(a[i]) - Int(b[i])) }
+        XCTAssertGreaterThan(change(0.25, 0.25), 30)
+        XCTAssertLessThan(change(0.75, 0.25), 2)
+        XCTAssertLessThan(change(0.25, 0.75), 2)
+        // il punto sull'immagine finita è quello che dice GeometryMap
+        r.turns = 1
+        r[.straighten] = 8
+        r[.vertical] = 25
+        r.crop = Box(x: 0.1, y: 0.05, width: 0.85, height: 0.8)
+        var plain = r
+        plain.masks = []
+        let after = DevelopEngine.develop(base, r, raw: false, fine: true), before = DevelopEngine.develop(base, plain, raw: false, fine: true)
+        let p = GeometryMap(r, ratio: Double(w) / Double(h)).shown(m.center)
+        let c = pixels(after), d = pixels(before), ww = Int(after.extent.width), hh = Int(after.extent.height)
+        let i = (Int(p.y * Double(hh)) * ww + Int(p.x * Double(ww))) * 4 + 1
+        XCTAssertGreaterThan(abs(Int(c[i]) - Int(d[i])), 30)
+    }
+
+    func testSubjectAndSkyOnTheMac() throws {
+        for (name, kind) in [("china", MaskKind.sky), ("cat", .subject), ("coffee", .subject)] {
+            let found = MaskMaker.find(kind, in: try StudioSource(data: jpeg(name)))
+            print("MASCHERE \(kind.title) in \(name): \(found.map { "\($0.mask.width) × \($0.mask.height), \($0.mask.share), sicuro \($0.sure)" } ?? "non trovato")")
+            if kind == .sky { XCTAssertNotNil(found) }
+        }
+    }
+
     func testHighResolutionTime() throws {
         let source = try StudioSource(data: jpeg("coffee", scale: 32))     // 5760 × 7680, 44 MP
         var r = LumioPreset.starters[4].recipe

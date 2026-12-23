@@ -18,9 +18,40 @@ struct RecipeVersion: Codable, Equatable, Identifiable {
         if a.hues != b.hues { parts.append("HSL") }
         if a.curves != b.curves { parts.append("Curve") }
         if a.crop != b.crop || a.turns != b.turns || a.flipped != b.flipped { parts.append("Ritaglio") }
+        parts += maskParts(a.masks, b.masks)
         if oldFrame != new.frame { parts.append("Cornice") }
         if parts.isEmpty { return "Nessuna differenza" }
         return parts.count > 4 ? parts.prefix(4).joined(separator: ", ") + " e altre \(parts.count - 4)" : parts.joined(separator: ", ")
+    }
+
+    // le differenze tra due momenti della stessa sessione
+    static func summary(from old: Recipe, _ oldFrame: FrameStyle, to new: Recipe, _ newFrame: FrameStyle) -> String {
+        summary(RecipeVersion(date: Date(timeIntervalSince1970: 0), recipe: new, frame: newFrame),
+                after: RecipeVersion(date: Date(timeIntervalSince1970: 0), recipe: old, frame: oldFrame))
+    }
+
+    private static func maskParts(_ old: [Mask], _ new: [Mask]) -> [String] {
+        var out: [String] = []
+        for m in new {
+            let name = "Maschera " + m.kind.title
+            guard let before = old.first(where: { $0.id == m.id }) else {
+                out.append(name)
+                continue
+            }
+            guard before != m else { continue }
+            let changed = Mask.params.filter { before[$0] != m[$0] }
+            if let p = changed.first {
+                out.append("\(name): \(p.title) \(p.text(m[p]))" + (changed.count > 1 ? " e altre \(changed.count - 1)" : ""))
+            } else if before.on != m.on {
+                out.append(name + (m.on ? " accesa" : " spenta"))
+            } else if before.strokes.count != m.strokes.count {
+                out.append(name + ": pennello")
+            } else {
+                out.append(name + ": forma")
+            }
+        }
+        out += old.filter { m in !new.contains { $0.id == m.id } }.map { "Maschera \($0.kind.title) tolta" }
+        return out
     }
 }
 
@@ -115,6 +146,17 @@ struct StudioStore {
     private func home(_ id: String) -> URL { folder.appendingPathComponent(id, isDirectory: true) }
     private func recipeFile(_ id: String) -> URL { home(id).appendingPathComponent("ricetta.json") }
     func originalURL(_ p: StudioProject) -> URL { home(p.id).appendingPathComponent(p.original) }
+    // le zone riconosciute (soggetto, cielo) stanno accanto all'originale
+    func maskURL(_ p: StudioProject, _ kind: MaskKind) -> URL { home(p.id).appendingPathComponent("maschera-\(kind.rawValue).lmk") }
+
+    func mask(_ p: StudioProject, _ kind: MaskKind) -> MaskBitmap? {
+        (try? Data(contentsOf: maskURL(p, kind))).flatMap { MaskBitmap(encoded: $0) }
+    }
+
+    func keep(_ m: MaskBitmap, _ kind: MaskKind, in p: StudioProject) throws {
+        try m.encoded().write(to: maskURL(p, kind), options: .atomic)
+    }
+
     func thumbnailURL(_ p: StudioProject) -> URL { home(p.id).appendingPathComponent("miniatura.jpg") }
 
     // La stessa foto riapre lo stesso progetto, con le modifiche di prima

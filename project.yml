@@ -10,6 +10,9 @@ targets:
     sources:
       - path: Sources
       - path: Native
+      # immagini fisse dell'app
+      - path: Resources
+        buildPhase: resources
       - path: Assets.xcassets
         optional: true
     info:

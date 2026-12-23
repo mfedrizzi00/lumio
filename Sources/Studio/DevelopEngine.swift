@@ -122,7 +122,7 @@ enum DevelopEngine {
             let data = cube.withUnsafeBytes { Data($0) }
             lock.lock()
             kept.insert((key, raw, size, data), at: 0)
-            if kept.count > 12 { kept.removeLast() }
+            if kept.count > 24 { kept.removeLast() }
             lock.unlock()
             return data
         }
@@ -134,10 +134,24 @@ enum DevelopEngine {
 
     // `base` viene da StudioSource.base. Tutte le misure sono relative alla foto intera:
     // l'anteprima ridotta e il file esportato hanno lo stesso aspetto
-    static func develop(_ base: CIImage, _ r: Recipe, raw: Bool, fine: Bool, cropped: Bool = true) -> CIImage {
-        var image = base
-        let extent = base.extent
+    static func develop(_ base: CIImage, _ r: Recipe, raw: Bool, fine: Bool, cropped: Bool = true,
+                        masks: MaskImages = .none, reveal shown: String? = nil) -> CIImage {
         let unit = base.long / 2400         // un "pixel" di riferimento
+        var image = adjusted(base, r, raw: raw, fine: fine, unit: unit)
+        // le maschere sono legate alla foto intera: vengono prima di ritaglio e rotazioni
+        image = masked(image, r, images: masks, fine: fine, unit: unit)
+        if let shown, let m = r.masks.first(where: { $0.id == shown }) { image = reveal(m, over: image, images: masks) }
+        image = geometry(image, r, cropped: cropped)
+        // vignettatura e grana seguono la foto finita, dopo il ritaglio
+        if r[.vignette] != 0 { image = vignette(image, amount: r.amount(.vignette), size: r.amount(.vignetteSize)) }
+        if r[.grain] > 0 { image = grain(image, amount: r.amount(.grain), size: r.amount(.grainSize), unit: unit) }
+        return image
+    }
+
+    // Rumore, luce, colore e dettaglio: le stesse formule per la foto intera e per una maschera
+    static func adjusted(_ source: CIImage, _ r: Recipe, raw: Bool, fine: Bool, unit: Double) -> CIImage {
+        var image = source
+        let extent = source.extent
 
         if r[.noise] > 0 {
             image = image.applyingFilter("CINoiseReduction", parameters: [
@@ -156,10 +170,6 @@ enum DevelopEngine {
                 "inputSharpness": r.amount(.sharpness) * 1.6,
                 "inputRadius": max(0.3, (0.6 + r.amount(.sharpRadius) * 3) * unit)]).cropped(to: extent)
         }
-        image = geometry(image, r, cropped: cropped)
-        // vignettatura e grana seguono la foto finita, dopo il ritaglio
-        if r[.vignette] != 0 { image = vignette(image, amount: r.amount(.vignette), size: r.amount(.vignetteSize)) }
-        if r[.grain] > 0 { image = grain(image, amount: r.amount(.grain), size: r.amount(.grainSize), unit: unit) }
         return image
     }
 

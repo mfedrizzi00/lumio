@@ -262,31 +262,42 @@ struct ToneCurve: Equatable {
 // MARK: ritaglio
 
 enum Aspect: String, CaseIterable {
-    case original, free, square, portrait45, landscape32, wide169
+    case original, free, square = "1:1", portrait34 = "3:4", portrait45 = "4:5", tall916 = "9:16", wide169 = "16:9"
+    case landscape43 = "4:3", landscape32 = "3:2", portrait23 = "2:3"
 
     var title: String {
         switch self {
         case .original: return "Originale"
         case .free: return "Libero"
-        case .square: return "1:1"
-        case .portrait45: return "4:5"
-        case .landscape32: return "3:2"
-        case .wide169: return "16:9"
+        default: return rawValue
         }
     }
 
-    // larghezza / altezza, orientata come la foto. nil = libero
+    // larghezza / altezza, così come si legge. nil = libero
     func ratio(canvas: Double) -> Double? {
-        let value: Double
         switch self {
         case .original: return canvas
         case .free: return nil
         case .square: return 1
-        case .portrait45: value = 5.0 / 4
-        case .landscape32: value = 3.0 / 2
-        case .wide169: value = 16.0 / 9
+        case .portrait34: return 3.0 / 4
+        case .portrait45: return 4.0 / 5
+        case .tall916: return 9.0 / 16
+        case .wide169: return 16.0 / 9
+        case .landscape43: return 4.0 / 3
+        case .landscape32: return 3.0 / 2
+        case .portrait23: return 2.0 / 3
         }
-        return canvas >= 1 ? value : 1 / value
+    }
+
+    // Prima della Fase 11 le proporzioni seguivano il verso della foto, che qui non si conosce:
+    // il ritaglio resta identico, ma diventa libero
+    static func old(_ name: String) -> Aspect? {
+        switch name {
+        case "original": return .original
+        case "square": return .square
+        case "free", "portrait45", "landscape32", "wide169": return .free
+        default: return nil
+        }
     }
 }
 
@@ -301,6 +312,7 @@ struct Recipe: Equatable {
     var flipped = false
     var aspect = Aspect.original
     var crop = Box.full                                 // sulla foto già raddrizzata, origine in alto a sinistra
+    var masks: [Mask] = []                              // regolazioni in una zona sola
 
     subscript(_ p: Param) -> Double {
         get { values[p] ?? p.neutral }
@@ -323,14 +335,19 @@ struct Recipe: Equatable {
         set { curves[c] = newValue.isIdentity && newValue.points.count == 2 ? nil : newValue }
     }
 
-    var isNeutral: Bool { self == Recipe() }
+    // una maschera senza regolazioni non cambia la foto
+    var isNeutral: Bool {
+        var r = self
+        r.masks.removeAll { !$0.changes }
+        return r == Recipe()
+    }
     var hasGeometry: Bool {
         turns != 0 || flipped || crop != .full || Param.allCases.contains { $0.isGeometry && self[$0] != 0 }
     }
 
     // MARK: preset
 
-    // solo lo stile: ritaglio e raddrizzamento appartengono alla singola foto
+    // solo lo stile: ritaglio, raddrizzamento e maschere appartengono alla singola foto
     var look: Recipe {
         var r = Recipe()
         r.values = values.filter { !$0.key.isGeometry }
@@ -348,6 +365,14 @@ struct Recipe: Equatable {
         r.flipped = flipped
         r.aspect = aspect
         r.crop = crop
+        r.masks = masks
+        return r
+    }
+
+    // solo ritaglio e rotazioni: per confrontare con l'originale
+    var shapeOnly: Recipe {
+        var r = applying(Recipe())
+        r.masks = []
         return r
     }
 
@@ -397,8 +422,9 @@ extension Recipe: Codable {
         }
         if turns != 0 { try c.encode(turns, forKey: Key("turns")) }
         if flipped { try c.encode(flipped, forKey: Key("flipped")) }
-        if aspect != .original { try c.encode(aspect.rawValue, forKey: Key("aspect")) }
+        if aspect != .original { try c.encode(aspect.rawValue, forKey: Key("ratio")) }
         if crop != .full { try c.encode([crop.x, crop.y, crop.width, crop.height], forKey: Key("crop")) }
+        if !masks.isEmpty { try c.encode(masks, forKey: Key("masks")) }
     }
 
     init(from decoder: Decoder) throws {
@@ -416,10 +442,12 @@ extension Recipe: Codable {
         let quarter = try c.decodeIfPresent(Int.self, forKey: Key("turns")) ?? 0
         turns = ((quarter % 4) + 4) % 4
         flipped = try c.decodeIfPresent(Bool.self, forKey: Key("flipped")) ?? false
-        aspect = Aspect(rawValue: try c.decodeIfPresent(String.self, forKey: Key("aspect")) ?? "") ?? .original
+        aspect = (try c.decodeIfPresent(String.self, forKey: Key("ratio"))).flatMap { Aspect(rawValue: $0) }
+            ?? (try c.decodeIfPresent(String.self, forKey: Key("aspect"))).flatMap { Aspect.old($0) } ?? .original
         if let b = try c.decodeIfPresent([Double].self, forKey: Key("crop")), b.count == 4 {
             crop = CropMath.clean(Box(x: b[0], y: b[1], width: b[2], height: b[3]))
         }
+        masks = Array((try c.decodeIfPresent([Mask.Safe].self, forKey: Key("masks")) ?? []).compactMap(\.mask).prefix(Mask.limit))
     }
 
     // nomi presenti nel file che questa versione non conosce
@@ -427,7 +455,7 @@ extension Recipe: Codable {
         func extra(_ key: String, _ known: [String]) -> [String] {
             ((json[key] as? [String: Any])?.keys).map { $0.filter { !known.contains($0) } } ?? []
         }
-        let sections = ["values", "hsl", "curves", "turns", "flipped", "aspect", "crop"]
+        let sections = ["values", "hsl", "curves", "turns", "flipped", "aspect", "ratio", "crop", "masks"]
         return (json.keys.filter { !sections.contains($0) } + extra("values", Param.allCases.map(\.rawValue))
             + extra("hsl", HueBand.allCases.map(\.rawValue)) + extra("curves", CurveChannel.allCases.map(\.rawValue))).sorted()
     }
@@ -442,6 +470,17 @@ struct EditHistory<T: Equatable> {
     private(set) var current: T
 
     init(_ first: T) { current = first }
+
+    // tutti i passi della sessione, dal più vecchio, e dove ci si trova
+    var steps: [T] { past + [current] + future.reversed() }
+    var position: Int { past.count }
+
+    // Va a un passo qualsiasi: quelli dopo restano, si può tornare avanti
+    mutating func go(to index: Int) {
+        guard steps.indices.contains(index) else { return }
+        while position > index { undo() }
+        while position < index { redo() }
+    }
 
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }

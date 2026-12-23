@@ -2,7 +2,8 @@ import SwiftUI
 
 struct HomeView: View {
     let open: (Screen) -> Void
-    @State private var photo: UIImage?
+    // sempre la stessa: fa parte dell'app, non viene dalla Libreria
+    private static let cover = UIImage(named: "HomeFotocamera.jpg")
 
     init(open: @escaping (Screen) -> Void) {
         self.open = open
@@ -28,15 +29,9 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(.white)
-        .task {
-            // l'ultimo scatto con LUMIO, letto fuori dall'interfaccia
-            photo = await Task.detached { () -> UIImage? in
-                Library.store.all.filter { $0.preview }.max { $0.added < $1.added }.flatMap { ShotStore.preview($0.id) }
-            }.value
-        }
     }
 
-    // L'ultimo scatto fa da copertina alla fotocamera
+    // Copertina fissa della fotocamera
     private var cameraCard: some View {
         Button {
             Haptics.tap()
@@ -44,8 +39,8 @@ struct HomeView: View {
         } label: {
             Color.graphite
                 .overlay {
-                    if let photo {
-                        Image(uiImage: photo).resizable().scaledToFill()
+                    if let cover = Self.cover {
+                        Image(uiImage: cover).resizable().scaledToFill()
                     } else {
                         Image(systemName: "camera.aperture")
                             .font(.system(size: 90, weight: .ultraLight))

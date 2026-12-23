@@ -3,7 +3,6 @@ import SwiftUI
 // Colori uno per uno: tonalità, saturazione e luminanza
 struct HSLPanel: View {
     @ObservedObject var model: StudioModel
-    let onBack: () -> Void
     @State private var band = HueBand.red
     @State private var part = Part.hue
 
@@ -12,7 +11,6 @@ struct HSLPanel: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 0) {
-                IconButton(symbol: "chevron.left", label: "Torna al colore", action: onBack)
                 ForEach(HueBand.allCases, id: \.self) { b in
                     Button {
                         Haptics.tick()
@@ -80,14 +78,12 @@ struct HSLPanel: View {
 // Curva complessiva e curve dei tre canali
 struct CurvePanel: View {
     @ObservedObject var model: StudioModel
-    let onBack: () -> Void
     @State private var channel = CurveChannel.master
     @State private var held: Int?
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
-                IconButton(symbol: "chevron.left", label: "Torna al colore", action: onBack)
                 ForEach(CurveChannel.allCases, id: \.self) { c in
                     Chip(title: c.title, on: channel == c) {
                         model.commit()
@@ -100,7 +96,7 @@ struct CurvePanel: View {
             }
             .padding(.horizontal, 4)
             GeometryReader { geo in graph(geo.size) }
-                .frame(height: 190)
+                .frame(height: 170)
                 .padding(.horizontal, 24)
             Text("Tocca per aggiungere un punto · due tocchi per toglierlo").font(.caption2).foregroundStyle(Color.muted)
         }
