@@ -540,6 +540,8 @@ La vecchia Galleria viene letta alla prima apertura e lasciata dov'è.
 - Condividendo un originale con la posizione, l'app avvisa.
 
 ### Verifiche
+**Aggiornamento 23 dicembre 2026:** compilata su Codemagic e provata dall'utente, che riferisce «andava tutto». Le righe qui sotto sono lo stato alla consegna.
+
 | Tipo | Stato |
 |---|---|
 | `swift test` su Linux | **197 test, 0 fallimenti** (24 nuovi) |
