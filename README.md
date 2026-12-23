@@ -12,7 +12,8 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
 | `Sources/Fusion` | Focus Fusion: interfaccia e file; fusione rapida della fotocamera |
-| `Native` | calcoli della fusione in C |
+| `Native` | calcoli in C: fusione, pennello e cielo |
+| `Resources` | foto fissa della Home |
 | `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
 | `Sources/Library` | libreria: foto, album, ricerca, mappa (Fase 9) |
 | `Sources/Fusion` | HDR e focus stacking |
@@ -633,7 +634,7 @@ I test hanno trovato due errori nell'obiettivo automatico, corretti: la macro ap
 
 ## Fase 11 – Editing Advanced e Home (ramo `fase-11-editing-advanced`, da `fase-10-camera-pro-advanced`)
 
-La Fase 10 non è stata ancora compilata su Codemagic quando questo ramo è nato: la prima compilazione di questo ramo prova insieme le due fasi. La fotocamera non è stata toccata.
+Alla nascita di questo ramo non risulta ancora un esito di Codemagic per la Fase 10: un errore di compilazione può venire da una delle due fasi. La fotocamera non è stata toccata.
 
 ### Home
 - La scheda «SCATTA – Fotocamera» mostra sempre la stessa foto, `Resources/HomeFotocamera.jpg`, compresa nell'app. Non legge più la Libreria. Forma, angoli, titolo e collegamento sono quelli di prima; logo e altre schede non cambiano.
@@ -657,7 +658,7 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - Soggetto e cielo si calcolano una volta e restano accanto all'originale nel progetto: anteprima, esportazione e Libreria usano la stessa maschera.
 
 ### Verifiche
-- **Test locali (Linux):** NUMERO_TEST test su NUMERO_TEST, 23 nuovi: pennello, gomma, inversione, forme, cielo, file della maschera, ricette vecchie e rovinate, Look, proporzioni, posizione del tocco dopo rotazione, prospettiva e ritaglio, cronologia, privacy GPS in esportazione, foto della Home.
+- **Test locali (Linux):** 237 test su 237, 23 nuovi: pennello, gomma, inversione, forme, cielo, file della maschera, ricette vecchie e rovinate, Look, proporzioni, posizione del tocco dopo rotazione, prospettiva e ritaglio, cronologia, privacy GPS in esportazione, foto della Home.
 - **Controllo dei tipi (Linux):** editor, modello, maschere e motore passano il compilatore Swift con librerie Apple *finte*. Trova gli errori di scrittura, **non** è una compilazione iOS.
 - **Cielo provato su foto vere:** bene su 8 paesaggi, in parte su 3 (nuvole molto luminose, aurora, crepuscolo), sbagliato su un canyon dove il cielo non tocca il bordo alto.
 - **Compilazione iOS:** non eseguita. Si fa su Codemagic.
