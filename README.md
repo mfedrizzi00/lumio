@@ -630,3 +630,50 @@ I test hanno trovato due errori nell'obiettivo automatico, corretti: la macro ap
 5. Pro: ogni comando su ogni obiettivo, scala di esposizione, passaggio Auto → Pro.
 6. DIRECT dal pulsante nuovo e da AI Coach.
 7. Video, bracketing, HDR, Fusion, Studio, Libreria, profili C1–C3.
+
+## Fase 11 – Editing Advanced e Home (ramo `fase-11-editing-advanced`, da `fase-10-camera-pro-advanced`)
+
+La Fase 10 non è stata ancora compilata su Codemagic quando questo ramo è nato: la prima compilazione di questo ramo prova insieme le due fasi. La fotocamera non è stata toccata.
+
+### Home
+- La scheda «SCATTA – Fotocamera» mostra sempre la stessa foto, `Resources/HomeFotocamera.jpg`, compresa nell'app. Non legge più la Libreria. Forma, angoli, titolo e collegamento sono quelli di prima; logo e altre schede non cambiano.
+- La foto: «Canazei Granite Ridges» (Dolomiti), da Unsplash (`yrwpJwDNSHE`), pubblicata prima di giugno 2017 con licenza CC0, dalla raccolta elementary/wallpapers. Ritagliata in verticale e virata sui toni champagne. Per cambiarla basta sostituire il file tenendo il nome.
+
+### Com'era lo Studio
+C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset personali, RAW e ProRAW dal sensore, annulla e ripeti, esportazione JPEG/HEIF/TIFF con qualità, dimensioni e scelta sul GPS. Mancavano maschere, proporzioni 3:4 e 9:16, confronto affiancato, cronologia dentro l'editor.
+
+### Cosa cambia
+- **Sei sezioni:** Look, Regola (Luce, Dettaglio), Colore (Bilanciamento, HSL, Curve), Maschere, Effetti (Vignetta e grana, Cornice), Ritaglia (Formato, Raddrizza e prospettiva). Un pannello e un cursore alla volta; il valore si legge sullo strumento già usato.
+- **Maschere:** soggetto, cielo, pennello, radiale, lineare, fino a 8 per foto. Ognuna ha 14 regolazioni sue. Pennello e gomma correggono qualsiasi maschera, anche quelle riconosciute. Si possono invertire, spegnere, duplicare, eliminare.
+- Le maschere sono legate alla foto originale: ritagliare, ruotare o raddrizzare dopo non le sposta. Non entrano nei Look.
+- **Look:** quattro nuovi (Ritratto, Pellicola, Notte, Neve). Creazione, modifica e condivisione restano come prima.
+- **Confronto:** tenere premuto mostra l'originale; un tocco breve mette prima e dopo fianco a fianco con la linea da trascinare.
+- **Cronologia:** passi della sessione, a cui saltare senza perdere quelli dopo, e momenti salvati nelle sessioni di prima.
+- **Ritaglio:** 3:4, 4:5, 1:1, 9:16, 16:9 più 4:3, 3:2, 2:3, 5:4. Le proporzioni sono quelle scritte, non seguono più il verso della foto. I progetti vecchi tengono il loro ritaglio.
+
+### File
+- `Core/Masks.swift` (maschere, pennellate, file `.lmk`), `Core/GeometryMap.swift` (dal dito al punto dell'originale), `Native/lumiomask.c` (pennello e cielo).
+- `Studio/MaskMaker.swift` (soggetto con Vision, cielo, maschere sulla GPU), `Studio/MaskPanel.swift`, `Studio/StudioHistorySheet.swift`.
+- Soggetto e cielo si calcolano una volta e restano accanto all'originale nel progetto: anteprima, esportazione e Libreria usano la stessa maschera.
+
+### Verifiche
+- **Test locali (Linux):** NUMERO_TEST test su NUMERO_TEST, 23 nuovi: pennello, gomma, inversione, forme, cielo, file della maschera, ricette vecchie e rovinate, Look, proporzioni, posizione del tocco dopo rotazione, prospettiva e ritaglio, cronologia, privacy GPS in esportazione, foto della Home.
+- **Controllo dei tipi (Linux):** editor, modello, maschere e motore passano il compilatore Swift con librerie Apple *finte*. Trova gli errori di scrittura, **non** è una compilazione iOS.
+- **Cielo provato su foto vere:** bene su 8 paesaggi, in parte su 3 (nuvole molto luminose, aurora, crepuscolo), sbagliato su un canyon dove il cielo non tocca il bordo alto.
+- **Compilazione iOS:** non eseguita. Si fa su Codemagic.
+- **iPhone:** niente di questa fase è stato provato.
+- Aggiunti test per Mac (solo informativi su Codemagic): maschere sulla GPU contro la formula, zona fuori dalla maschera invariata, soggetto e cielo con i motori Apple.
+
+### Limiti
+- iOS non offre un riconoscimento del cielo per foto qualsiasi: il metodo è nostro. Se la foto contiene già la maschera del cielo di Apple si usa quella. In foto senza cielo può scegliere uno sfondo liscio: LUMIO avvisa quando Vision non vede un cielo.
+- Con i RAW, scurire una zona con una maschera non recupera luci già bruciate nello sviluppo generale: prima si abbassa l'esposizione generale.
+- Le foto iPhone lavorano in gamma standard: la parte HDR dello schermo non si modifica.
+
+### Da provare su iPhone
+- Home: stessa foto dopo nuovi scatti e dopo il riavvio.
+- Soggetto e cielo su JPEG, HEIF, RAW e ProRAW, e tempo di attesa.
+- Pennello e gomma con un dito, zoom con due, anche a foto ingrandita; fluidità con più maschere.
+- Maschera radiale e lineare su una foto già ritagliata e ruotata.
+- Esportazione con maschere uguale all'anteprima, con e senza GPS.
+- Foto da LUMIO DIRECT, HDR e Focus Stacking aperte nello Studio.
+- Progetti della Fase 7–9: si riaprono con le stesse modifiche.
