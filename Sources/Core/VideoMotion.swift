@@ -42,7 +42,7 @@ final class MotionMeter {
     var path: MotionPath { MotionPath(steps: steps) }
 }
 
-struct Steadiness: Equatable {
+struct SteadyPath: Equatable {
     struct Shift: Equatable { var dx = 0.0, dy = 0.0, angle = 0.0, zoom = 1.0 }
     private var times: [Tick] = []
     private var moves: [Shift] = []         // zoom qui è il logaritmo

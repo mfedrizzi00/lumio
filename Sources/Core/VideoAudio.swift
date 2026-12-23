@@ -89,7 +89,7 @@ enum AudioPlan {
     static let duckLevel = 0.25, duckDown = Ticks.rate * 3 / 10, duckUp = Ticks.rate * 7 / 10
 
     // Volume di una clip lungo il montaggio. Tra un punto e l'altro cambia in modo uniforme
-    static func volume(_ s: Span, voices: [Range<Tick>] = []) -> [VolumePoint] {
+    static func volume(_ s: ClipSpan, voices: [Range<Tick>] = []) -> [VolumePoint] {
         let c = s.clip
         let level = c.muted ? 0 : min(c.volume, 1)      // oltre 1 ci pensa il filtro
         var times: Set<Tick> = [s.start, s.end]
@@ -151,7 +151,7 @@ enum AudioPlan {
 
     // Tracce della composizione: due suoni che si toccano o con filtri diversi non stanno insieme.
     // Restituisce, per ogni clip, il numero della traccia
-    static func lanes(_ spans: [Span]) -> [String: Int] {
+    static func lanes(_ spans: [ClipSpan]) -> [String: Int] {
         var ends: [(end: Tick, own: Bool)] = [], out: [String: Int] = [:]
         for s in spans.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
             // con il filtro la clip ha una traccia tutta sua: le regolazioni valgono per la traccia intera

@@ -62,7 +62,7 @@ extension VideoProject {
         work(&self)
         let now = VideoLayout(self).main
         // se nessuna clip si è mossa (per esempio cambia solo il colore) non si tocca nulla
-        func shape(_ s: [Span]) -> [String] { s.map { "\($0.id) \($0.start) \($0.end) \($0.clip.from) \($0.clip.to)" } }
+        func shape(_ s: [ClipSpan]) -> [String] { s.map { "\($0.id) \($0.start) \($0.end) \($0.clip.from) \($0.clip.to)" } }
         guard !before.isEmpty, shape(before) != shape(now) else { return }
         let after = Dictionary(uniqueKeysWithValues: now.map { ($0.id, $0) })
         func place(_ id: String, _ old: Tick) -> Tick {

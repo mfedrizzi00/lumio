@@ -86,7 +86,7 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual(p.main.map(\.id), ids)
         let copy = p.duplicate(ids[0])!
         XCTAssertEqual(p.main.map(\.id), [ids[0], copy, ids[1], ids[2]])
-        p.main[2].transition = Transition()
+        p.main[2].transition = ClipTransition()
         p.delete(ids[2])
         XCTAssertNil(p.main.last!.transition)
         XCTAssertEqual(p.main.count, 3)
@@ -95,7 +95,7 @@ final class VideoTests: XCTestCase {
 
     func testTransitionsOverlapAndNeverEatAClip() {
         var (p, ids) = three()
-        p.change(ids[0]) { $0.transition = Transition(kind: .dissolve, length: self.second) }
+        p.change(ids[0]) { $0.transition = ClipTransition(kind: .dissolve, length: self.second) }
         var l = VideoLayout(p)
         XCTAssertEqual(l.main[1].start, 3 * second)
         XCTAssertEqual(l.main[1].lead?.length, second)
@@ -106,7 +106,7 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual(l.main[0].tail?.length, second / 2)
         checkValid(p)
         // l'ultima clip non ha con chi dissolversi
-        p.change(ids[2]) { $0.transition = Transition() }
+        p.change(ids[2]) { $0.transition = ClipTransition() }
         XCTAssertNil(VideoLayout(p).main.last!.tail)
     }
 
@@ -186,7 +186,7 @@ final class VideoTests: XCTestCase {
             case 5: p.move(id, to: Int.random(in: 0...6))
             case 6: p.slide(id, to: t)
             case 7: p.change(id) { $0.speed = ClipSpeed(base: [0.25, 1, 3].randomElement()!, curve: ClipSpeed.ramps.randomElement()!.points) }
-            case 8: p.change(id) { $0.transition = Transition(kind: .push, length: t / 5) }
+            case 8: p.change(id) { $0.transition = ClipTransition(kind: .push, length: t / 5) }
             case 9: if all.count > 3 { p.delete(id) }
             case 10: if Bool.random() { p.lift(id) } else { p.lower(id) }
             default: p.detachSound(id)
@@ -307,7 +307,7 @@ final class VideoTests: XCTestCase {
         p.change(ids[0]) {
             $0.fadeIn = self.second
             $0.volume = 0.8
-            $0.transition = Transition(kind: .dissolve, length: self.second)
+            $0.transition = ClipTransition(kind: .dissolve, length: self.second)
         }
         let l = VideoLayout(p), a = AudioPlan.volume(l.main[0]), b = AudioPlan.volume(l.main[1])
         XCTAssertEqual(a.first!.value, 0)
@@ -344,7 +344,7 @@ final class VideoTests: XCTestCase {
 
     func testAudioLanes() {
         var (p, ids) = three()
-        p.change(ids[0]) { $0.transition = Transition() }
+        p.change(ids[0]) { $0.transition = ClipTransition() }
         var l = AudioPlan.lanes(VideoLayout(p).main)
         XCTAssertNotEqual(l[ids[0]], l[ids[1]])             // si sovrappongono
         XCTAssertEqual(l[ids[0]], l[ids[2]])
@@ -403,7 +403,7 @@ final class VideoTests: XCTestCase {
         for r in [-0.05, 0, 0.005, 0.01, 0.18, 1, 8] { XCTAssertEqual(LogMath.decode(LogMath.encode(r)), r, accuracy: 1e-6) }
         // il bianco resta bianco cambiando spazio colore
         for a in [LogMath.Primaries.apple, .bt2020] { for b in [LogMath.Primaries.p3, .bt2020] {
-            let w = Matrix.apply(LogMath.matrix(from: a, to: b), 1, 1, 1)
+            let w = Matrix3.apply(LogMath.matrix(from: a, to: b), 1, 1, 1)
             for v in [w.0, w.1, w.2] { XCTAssertEqual(v, 1, accuracy: 1e-9) }
         } }
     }
@@ -495,7 +495,7 @@ final class VideoTests: XCTestCase {
             XCTAssertEqual(steps[i].dy * 192, b.1 - a.1, accuracy: 0.5)
             XCTAssertEqual(steps[i].angle, b.2 - a.2, accuracy: 0.002)
         }
-        let s = Steadiness(meter.path, strength: 0.5, ratio: 16.0 / 9)
+        let s = SteadyPath(meter.path, strength: 0.5, ratio: 16.0 / 9)
         // dopo la correzione tra un fotogramma e l'altro resta quasi solo la panoramica
         var before = 0.0, after = 0.0
         for i in 11..<50 {
@@ -505,16 +505,16 @@ final class VideoTests: XCTestCase {
         }
         print("VIDEO tremolio \(before / 39) → \(after / 39) pixel, ingrandimento \(s.margin)")
         XCTAssertLessThan(after, before * 0.15)
-        XCTAssertTrue(s.margin > 1 && s.margin <= Steadiness.maxMargin)
-        XCTAssertEqual(Steadiness(meter.path, strength: 0, ratio: 1).shift(at: 0), Steadiness.Shift())
+        XCTAssertTrue(s.margin > 1 && s.margin <= SteadyPath.maxMargin)
+        XCTAssertEqual(SteadyPath(meter.path, strength: 0, ratio: 1).shift(at: 0), SteadyPath.Shift())
     }
 
     func testStabilisingNeverShowsTheEdges() {
         // scossoni enormi: la correzione si riduce, l'ingrandimento resta nel limite
         let path = MotionPath(steps: (0..<200).map { i in MotionStep(at: i * 4000, dx: i % 2 == 0 ? 0.2 : -0.19, dy: 0.05 * sin(Double(i)), angle: 0.05 * cos(Double(i)), zoom: 0.02 * sin(Double(i))) })
         for ratio in [16.0 / 9, 9.0 / 16] {
-            let s = Steadiness(path, strength: 1, ratio: ratio)
-            XCTAssertLessThanOrEqual(s.margin, Steadiness.maxMargin)
+            let s = SteadyPath(path, strength: 1, ratio: ratio)
+            XCTAssertLessThanOrEqual(s.margin, SteadyPath.maxMargin)
             let w = ratio >= 1 ? 1 : ratio, h = ratio >= 1 ? 1 / ratio : 1
             for i in 0..<400 {
                 let m = s.shift(at: i * 2000)

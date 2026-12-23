@@ -32,12 +32,12 @@ enum LogMath {
             let a = column(r), b = column(g), c = column(self.b)
             let m = [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]]
             let white = [0.3127 / 0.3290, 1, (1 - 0.3127 - 0.3290) / 0.3290]
-            let i = Matrix.inverse(m), s = Matrix.apply(i, white[0], white[1], white[2])
+            let i = Matrix3.inverse(m), s = Matrix3.apply(i, white[0], white[1], white[2])
             return [m[0] * s.0, m[1] * s.1, m[2] * s.2, m[3] * s.0, m[4] * s.1, m[5] * s.2, m[6] * s.0, m[7] * s.1, m[8] * s.2]
         }
     }
 
-    static func matrix(from a: Primaries, to b: Primaries) -> [Double] { Matrix.product(Matrix.inverse(b.toXYZ), a.toXYZ) }
+    static func matrix(from a: Primaries, to b: Primaries) -> [Double] { Matrix3.product(Matrix3.inverse(b.toXYZ), a.toXYZ) }
 
     // MARK: resa
 
@@ -60,14 +60,14 @@ enum LogMath {
     // Tabella: valori del file → Display P3 con curva sRGB, oppure BT.2020 HLG
     static func cube(size n: Int, log2: Bool, hdr: Bool) -> [Float] {
         let m = matrix(from: log2 ? .apple : .bt2020, to: hdr ? .bt2020 : .p3)
-        return Cube.make(size: n) { r, g, b in
-            let c = Matrix.apply(m, decode(r), decode(g), decode(b))
+        return ColorCube.make(size: n) { r, g, b in
+            let c = Matrix3.apply(m, decode(r), decode(g), decode(b))
             return hdr ? (hlg(c.0), hlg(c.1), hlg(c.2), 1) : (filmic(c.0), filmic(c.1), filmic(c.2), 1)
         }
     }
 }
 
-enum Matrix {
+enum Matrix3 {
     static func apply(_ m: [Double], _ x: Double, _ y: Double, _ z: Double) -> (Double, Double, Double) {
         (m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z)
     }
@@ -85,7 +85,7 @@ enum Matrix {
     }
 }
 
-enum Cube {
+enum ColorCube {
     // RGBA Float32, il rosso scorre per primo, come vuole Core Image. Il colore è già moltiplicato per l'alfa
     static func make(size n: Int, _ f: (Double, Double, Double) -> (Double, Double, Double, Double)) -> [Float] {
         var out: [Float] = []
@@ -188,7 +188,7 @@ struct LUT3D: Equatable {
     // Per la GPU, con l'intensità già dentro. Le LUT da 65 punti si riportano a 64, il massimo che va ovunque
     func cube(amount: Double, blendsWithInput: Bool = true) -> (size: Int, values: [Float]) {
         let n = min(64, max(size, 17)), k = min(max(amount, 0), 1)
-        return (n, Cube.make(size: n) { r, g, b in
+        return (n, ColorCube.make(size: n) { r, g, b in
             let v = sample(r, g, b)
             guard blendsWithInput else { return (v.0, v.1, v.2, 1) }
             return (r + (v.0 - r) * k, g + (v.1 - g) * k, b + (v.2 - b) * k, 1)
@@ -215,7 +215,7 @@ extension ChromaKey {
 
     func cube(size n: Int) -> [Float] {
         let angle = hue * .pi / 180, green = (cos(angle), sin(angle))
-        return Cube.make(size: n) { r, g, b in
+        return ColorCube.make(size: n) { r, g, b in
             let a = alpha(r, g, b)
             var lab = ColorSpaceMath.lab(RGB(r: ColorSpaceMath.linear(r), g: ColorSpaceMath.linear(g), b: ColorSpaceMath.linear(b)))
             // il riflesso verde sui bordi e sulla pelle si toglie

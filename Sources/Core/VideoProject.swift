@@ -207,7 +207,7 @@ enum TransitionKind: String, Codable, CaseIterable {
     case dissolve = "Dissolvenza", black = "Al nero", white = "Al bianco", push = "Spinta", wipe = "Tendina", zoom = "Zoom", blur = "Sfocatura"
 }
 
-struct Transition: Codable, Equatable {
+struct ClipTransition: Codable, Equatable {
     var kind = TransitionKind.dissolve
     var length = Ticks.rate / 2
 }
@@ -242,7 +242,7 @@ struct Clip: Codable, Equatable, Identifiable {
     var appear = 0, vanish = 0      // comparsa e scomparsa, tracce sovrapposte
     var steady = 0.0                // stabilizzazione, 0...1
     var followed: [String] = []     // maschere che seguono il soggetto
-    var transition: Transition?     // verso la clip dopo
+    var transition: ClipTransition?     // verso la clip dopo
 
     var pieces: [SpeedPiece] { speed.pieces(from: from, length: max(1, to - from)) }
     var length: Tick { pieces.reduce(0) { $0 + $1.out } }
@@ -422,14 +422,14 @@ struct VideoProject: Codable, Equatable, Identifiable {
 
 enum Lane: Hashable { case main, overlay(Int), sound(Int) }
 
-struct Span: Equatable, Identifiable {
+struct ClipSpan: Equatable, Identifiable {
     var clip: Clip
     var media: MediaItem
     var lane: Lane
     var index: Int
     var start: Tick, end: Tick
-    var lead: Transition?           // transizione con la clip prima, con la durata vera
-    var tail: Transition?           // e con quella dopo
+    var lead: ClipTransition?           // transizione con la clip prima, con la durata vera
+    var tail: ClipTransition?           // e con quella dopo
     var id: String { clip.id }
     var length: Tick { end - start }
 
@@ -439,9 +439,9 @@ struct Span: Equatable, Identifiable {
 }
 
 struct VideoLayout: Equatable {
-    var main: [Span] = []
-    var overlays: [[Span]] = []
-    var sounds: [[Span]] = []
+    var main: [ClipSpan] = []
+    var overlays: [[ClipSpan]] = []
+    var sounds: [[ClipSpan]] = []
     var titles: [TitleItem] = []
     var length: Tick = 0
 
@@ -451,19 +451,19 @@ struct VideoLayout: Equatable {
         let lengths = known.map(\.0.length)
         var at = 0
         for (i, pair) in known.enumerated() {
-            var tail: Transition?
+            var tail: ClipTransition?
             if var t = pair.0.transition, i + 1 < known.count {
                 // mai più di metà di una delle due clip: resta sempre un pezzo intero
                 t.length = min(t.length, lengths[i] / 2, lengths[i + 1] / 2)
                 if t.length > 0 { tail = t }
             }
-            main.append(Span(clip: pair.0, media: pair.1, lane: .main, index: i, start: at, end: at + lengths[i], lead: main.last?.tail, tail: tail))
+            main.append(ClipSpan(clip: pair.0, media: pair.1, lane: .main, index: i, start: at, end: at + lengths[i], lead: main.last?.tail, tail: tail))
             at += lengths[i] - (tail?.length ?? 0)
         }
-        func free(_ lanes: [[Clip]], _ lane: (Int) -> Lane) -> [[Span]] {
+        func free(_ lanes: [[Clip]], _ lane: (Int) -> Lane) -> [[ClipSpan]] {
             lanes.enumerated().map { n, clips in
                 clips.sorted { $0.start < $1.start }.enumerated().compactMap { i, c in
-                    p.item(c.media).map { Span(clip: c, media: $0, lane: lane(n), index: i, start: c.start, end: c.start + c.length) }
+                    p.item(c.media).map { ClipSpan(clip: c, media: $0, lane: lane(n), index: i, start: c.start, end: c.start + c.length) }
                 }
             }
         }
@@ -485,8 +485,8 @@ struct VideoLayout: Equatable {
         }
     }
 
-    var all: [Span] { main + overlays.flatMap { $0 } + sounds.flatMap { $0 } }
-    func span(_ id: String?) -> Span? { id.flatMap { wanted in all.first { $0.id == wanted } } }
+    var all: [ClipSpan] { main + overlays.flatMap { $0 } + sounds.flatMap { $0 } }
+    func span(_ id: String?) -> ClipSpan? { id.flatMap { wanted in all.first { $0.id == wanted } } }
 
     // gli istanti in cui cambia l'elenco di ciò che si vede
     var cuts: [Tick] {
@@ -496,5 +496,5 @@ struct VideoLayout: Equatable {
         return set.filter { $0 >= 0 && $0 <= length }.sorted()
     }
 
-    func main(at t: Tick) -> Span? { main.last { $0.contains(t) } }
+    func main(at t: Tick) -> ClipSpan? { main.last { $0.contains(t) } }
 }
