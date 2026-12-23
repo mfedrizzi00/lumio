@@ -705,11 +705,26 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - **Pro:** progetto HDR HLG, Apple Log e Log 2 convertiti da soli, LUT .cube, ProRes.
 - **Esportazione:** 720p, 1080p, 1440p, 4K; da 23,976 a 120 fotogrammi; HEVC, H.264, ProRes; qualità o bitrate a mano; spazio previsto, tempo rimasto, annullamento; Foto, Libreria e condivisione.
 
+### Correzione dopo la prima consegna
+- **Errore:** `Sources/Core/VideoColor.swift`, riga 76, moltiplicazione di due matrici colore scritta in una riga sola. Swift 6.2.1 rinunciava a verificarla («unable to type-check this expression in reasonable time»).
+- **Perché era sfuggito:** i test giravano solo con Swift 6.4.3, che ci riesce. Riprodotto con la 6.2.1 prima di correggere.
+- **Correzione:** la stessa moltiplicazione in tre cicli con tipi espliciti, sommando nello stesso ordine. Un test nuovo confronta 500 matrici a caso: risultati identici fino all'ultimo bit.
+- **Stesso problema altrove:** il compilatore ha misurato ogni espressione. Una nei test (`VideoStudioTests`, riga 535) si sarebbe bloccata allo stesso modo ed è corretta. Alleggerite anche quattro più lente, che compilavano già: `CameraPro`, `CapturePlan`, `FusionSequence`, `Masks`. I conti non cambiano.
+- **Swift 6:** `DevelopMath` dichiarato leggibile da più processori insieme. L'app resta in modalità Swift 5, come prima.
+- Se l'anteprima video non si può preparare, ora LUMIO lo dice invece di restare nera.
+- Nessuna funzione tolta, semplificata o spenta. Home invariata.
+
 ### Verifiche
-- **Test Core (Linux):** 272 superati su 272, 35 nuovi. Tra questi: 400 modifiche a caso che lasciano sempre un progetto valido, somma esatta dei tempi con la velocità variabile, volume percepito contro la norma ITU, curva di Apple Log, allineamento di due registrazioni, tremolio simulato ridotto da 3,1 a 0,2 pixel senza bordi visibili.
-- **Controllo dei tipi (Linux):** Home, Studio e Video Studio passano il compilatore Swift con librerie Apple *finte*. **Non** è una compilazione iOS.
-- **Compilazione iOS:** non eseguita. Si fa su Codemagic.
-- **Prova sul Mac di Codemagic (informativa):** monta due video finti, esporta in HEVC, H.264, HDR e ProRes, rilegge durata e colori. Non ancora eseguita.
+- **Test Core (Linux): 273 eseguiti, 273 superati, 0 falliti**, con Swift 6.2.1 e con Swift 6.4.3. Sono i 272 di prima più quello sulle matrici.
+- **Test non eseguiti: 13.** Servono i motori Apple e girano solo su un Mac: 1 sul GPS nei file (parte con `swift test` su Codemagic) e 12 tra sviluppo foto, Vision e montaggio video (passo informativo di Codemagic). Quelli del montaggio video non sono mai stati eseguiti.
+- **Tempi del compilatore (6.2.1):** nel codice dell'app nessuna espressione oltre 0,4 secondi.
+- **Modalità Swift 6:** la parte Core compila senza errori.
+- **Codice C:** pennello, cielo, filtro audio, volume, allineamento e movimento provati con dati a caso e controlli di memoria: nessun errore.
+- **Progetto Xcode:** generato con XcodeGen su Linux. 127 sorgenti su 127 presenti, più foto della Home, MediaToolbox e VideoToolbox.
+- **Controllo dei tipi (Linux, 6.2.1):** navigazione, Home, Studio e Video Studio passano il compilatore con librerie Apple *finte*. **Non** è una compilazione iOS: un nome sbagliato in una API di Apple può sfuggire.
+- **AI Coach, DIRECT, fotocamera e Fusion:** le cartelle `Camera`, `Coach` e `Fusion` sono identiche alla Fase 11, che Codemagic ha compilato. In Core sono cambiate solo le espressioni alleggerite, coperte dai test.
+- **Libreria:** cambiati solo il pulsante «Video Studio» sui video e la registrazione dei montaggi esportati. Queste righe non sono nel controllo dei tipi.
+- **Compilazione iOS completa: NON eseguita.** Tentata su due Mac di GitHub, rimasti in coda. Si fa su Codemagic.
 - **iPhone:** niente di questa fase è stato provato.
 
 ### Limiti
