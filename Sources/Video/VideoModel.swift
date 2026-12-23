@@ -473,6 +473,8 @@ final class VideoModel: ObservableObject {
 
     // la copia segue lo stesso soggetto dell'originale
     private func inherit(from old: String, to new: String) {
+        // anche la stabilizzazione si ricalcola per la clip nuova, dalla misura già fatta
+        defer { measure() }
         guard let p = project, let c = p.clip(new) else { return }
         for m in c.followed {
             guard let path = kit.follow["\(old)/\(m)"] else { continue }

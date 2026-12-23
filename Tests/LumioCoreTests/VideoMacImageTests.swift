@@ -12,8 +12,8 @@ final class VideoMacImageTests: XCTestCase {
     override func setUp() { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
-    // un secondo colore pieno con un tono di accompagnamento
-    func film(_ name: String, _ rgb: (UInt8, UInt8, UInt8), seconds: Int, tone: Double) async throws -> URL {
+    // un colore pieno, senza suono
+    func film(_ name: String, _ rgb: (UInt8, UInt8, UInt8), seconds: Int) async throws -> URL {
         let url = folder.appendingPathComponent(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360])
@@ -59,7 +59,7 @@ final class VideoMacImageTests: XCTestCase {
     func testMontageExportsWhatWasAsked() async throws {
         let store = VideoStore(folder: folder.appendingPathComponent("progetti"))
         var p = VideoProject()
-        let red = try await film("rosso.mov", (200, 40, 40), seconds: 3, tone: 440), blue = try await film("blu.mov", (40, 60, 200), seconds: 4, tone: 880)
+        let red = try await film("rosso.mov", (200, 40, 40), seconds: 3), blue = try await film("blu.mov", (40, 60, 200), seconds: 4)
         var kit = VideoKit()
         for url in [red, blue] {
             let to = try store.newMedia(extension: "mov", in: p.id)

@@ -12,8 +12,9 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Screens` | schermata Home e Fotocamera |
 | `Sources/Coach` | consigli, guida, voto |
 | `Sources/Fusion` | Focus Fusion: interfaccia e file; fusione rapida della fotocamera |
-| `Native` | calcoli in C: fusione, pennello e cielo |
+| `Native` | calcoli in C: fusione, pennello, cielo, filtro audio, stabilizzazione |
 | `Resources` | foto fissa della Home |
+| `Sources/Video` | Video Studio: montaggio, motore, esportazione (Fase 12) |
 | `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
 | `Sources/Library` | libreria: foto, album, ricerca, mappa (Fase 9) |
 | `Sources/Fusion` | HDR e focus stacking |
@@ -661,8 +662,8 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - **Test locali (Linux):** 237 test su 237, 23 nuovi: pennello, gomma, inversione, forme, cielo, file della maschera, ricette vecchie e rovinate, Look, proporzioni, posizione del tocco dopo rotazione, prospettiva e ritaglio, cronologia, privacy GPS in esportazione, foto della Home.
 - **Controllo dei tipi (Linux):** editor, modello, maschere e motore passano il compilatore Swift con librerie Apple *finte*. Trova gli errori di scrittura, **non** è una compilazione iOS.
 - **Cielo provato su foto vere:** bene su 8 paesaggi, in parte su 3 (nuvole molto luminose, aurora, crepuscolo), sbagliato su un canyon dove il cielo non tocca il bordo alto.
-- **Compilazione iOS:** non eseguita. Si fa su Codemagic.
-- **iPhone:** niente di questa fase è stato provato.
+- **Compilazione iOS:** riuscita su Codemagic il 23 dicembre 2026 (commit 59eea7f, insieme alla Fase 10), comprese le prove con i motori Apple.
+- **iPhone:** in attesa di riscontro.
 - Aggiunti test per Mac (solo informativi su Codemagic): maschere sulla GPU contro la formula, zona fuori dalla maschera invariata, soggetto e cielo con i motori Apple.
 
 ### Limiti
@@ -678,3 +679,55 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - Esportazione con maschere uguale all'anteprima, con e senza GPS.
 - Foto da LUMIO DIRECT, HDR e Focus Stacking aperte nello Studio.
 - Progetti della Fase 7–9: si riaprono con le stesse modifiche.
+
+## Fase 12 – Video Studio Pro e nuova Home (ramo `fase-12-video-studio-pro`, da `fase-11-editing-advanced`)
+
+### Home
+- In alto la scheda Fotocamera, con la stessa foto, titolo e collegamento. Sotto, **AI Coach** in un pulsante a tutta larghezza. Poi quattro pulsanti: Studio, Fusion, Video Studio, Libreria.
+- Per far posto ad AI Coach la scheda Fotocamera è un po' più bassa (circa 450 punti invece di 525 su iPhone 18 Pro). La larghezza è uguale.
+- LUMIO DIRECT resta nella fotocamera e AI Coach resta com'era: cambia solo il punto da cui si apre.
+- Video Studio apre l'editor. Per registrare si usa sempre la Fotocamera in modalità Video.
+
+### Com'è fatto
+- `Core/VideoProject.swift`, `VideoEditing.swift`: il progetto e le operazioni. Il tempo è un numero intero (120 000 parti al secondo), così ogni frequenza ha fotogrammi esatti.
+- `Core/VideoColor.swift` (Apple Log, LUT, sfondo verde), `VideoAudio.swift` (volumi, voce sopra la musica, allineamento), `VideoMotion.swift` (stabilizzazione, maschere che seguono), `VideoExport.swift`, `VideoStore.swift`.
+- `Native/lumioaudio.c` (equalizzatore, compressore, volume percepito, allineamento), `Native/lumiomotion.c` (movimento tra due fotogrammi).
+- `Sources/Video`: lettura dei file, motore dei fotogrammi con Core Image, composizione, esportazione, interfaccia.
+- I pannelli Look, HSL, Curve, Ritaglio e Maschere sono **gli stessi dello Studio** (`Studio/EditHost.swift`), non copie. Anche il motore del colore è lo stesso, con un percorso in più per l'HDR.
+- I video presi da Foto non si copiano, se LUMIO può leggere Foto: il progetto tiene solo il riferimento. Se cancelli l'originale da Foto, la clip resta vuota e LUMIO avvisa.
+
+### Funzioni
+- **Livelli** Semplice, Avanzato, Pro: ognuno aggiunge strumenti. Tornare a un livello più semplice nasconde gli strumenti, non le modifiche.
+- **Montaggio:** più video e foto, traccia principale, 3 tracce sovrapposte, 4 audio, titoli. Dividere, accorciare, spostare, duplicare, staccare il suono. Annulla, ripeti, cronologia. Progetti salvati da soli.
+- **Colore per clip:** tutte le regolazioni dello Studio, Look personali, HSL, curve, maschere (persone, pennello, radiale, lineare). Pennello e radiale possono seguire il soggetto.
+- **Audio:** volume fino al 200%, dissolvenze, equalizzatore, compressore, riduzione del fondo, lato, volume uguale per tutti, musica che si abbassa sotto la voce, allineamento automatico di un microfono esterno.
+- **Effetti:** 7 transizioni, 7 animazioni dei titoli, velocità da 0,1× a 16×, velocità variabile con curva, movimento nel quadro, sfocatura, bagliore, grana, fusioni, sfondo verde, stabilizzazione.
+- **Pro:** progetto HDR HLG, Apple Log e Log 2 convertiti da soli, LUT .cube, ProRes.
+- **Esportazione:** 720p, 1080p, 1440p, 4K; da 23,976 a 120 fotogrammi; HEVC, H.264, ProRes; qualità o bitrate a mano; spazio previsto, tempo rimasto, annullamento; Foto, Libreria e condivisione.
+
+### Verifiche
+- **Test Core (Linux):** 272 superati su 272, 35 nuovi. Tra questi: 400 modifiche a caso che lasciano sempre un progetto valido, somma esatta dei tempi con la velocità variabile, volume percepito contro la norma ITU, curva di Apple Log, allineamento di due registrazioni, tremolio simulato ridotto da 3,1 a 0,2 pixel senza bordi visibili.
+- **Controllo dei tipi (Linux):** Home, Studio e Video Studio passano il compilatore Swift con librerie Apple *finte*. **Non** è una compilazione iOS.
+- **Compilazione iOS:** non eseguita. Si fa su Codemagic.
+- **Prova sul Mac di Codemagic (informativa):** monta due video finti, esporta in HEVC, H.264, HDR e ProRes, rilegge durata e colori. Non ancora eseguita.
+- **iPhone:** niente di questa fase è stato provato.
+
+### Limiti
+- **Slow motion:** rallentare un video a 30 fotogrammi ripete i fotogrammi. Per un rallentatore fluido serve una ripresa a 60 o 120.
+- **HDR:** HLG a 10 bit. I dati Dolby Vision degli originali non si riscrivono.
+- **Log 2:** la conversione usa i valori pubblicati da Apple; la resa è nostra, non identica ad altre app.
+- **ProRes:** solo se iOS dice che il telefono sa scriverlo. Non si può esportare in Apple Log.
+- **Cielo** come maschera: solo nelle foto. Nei video tremerebbe.
+- **Musica:** file audio e video. I brani di Apple Music sono protetti e non si possono usare.
+- **Esportazione:** LUMIO deve restare aperta sullo schermo, altrimenti si ferma e lo dice.
+- La cronologia passo per passo vale per la sessione aperta. Il montaggio invece resta.
+
+### Da provare su iPhone
+- Importare un video HDR della fotocamera, uno in Log e uno in ProRes: colori giusti in progetto standard e HDR.
+- Fluidità dell'anteprima con due clip in dissolvenza e un video sopra.
+- Linea del tempo: scorrere, pizzicare, trascinare i bordi, tenere premuto e spostare.
+- Equalizzatore e compressore: suono in anteprima uguale a quello esportato.
+- Stabilizzazione e maschera che segue su una ripresa a mano.
+- Esportazione 4K: durata, sincronia del suono, calore, tempo.
+- Chiudere e riaprire un progetto. Aprire Video Studio da un video della Libreria.
+- Pannelli dello Studio foto: devono funzionare come prima, perché ora sono condivisi.
