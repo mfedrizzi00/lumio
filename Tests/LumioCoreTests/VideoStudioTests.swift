@@ -3,7 +3,7 @@ import XCTest
 @testable import LumioCore
 
 // Fase 12: montaggio, velocità, suono, Log e LUT, stabilizzazione, esportazione, progetti
-final class VideoTests: XCTestCase {
+final class VideoStudioTests: XCTestCase {
     let second = Ticks.rate
 
     func video(_ s: Double, _ name: String = "v", sound: Bool = true, w: Int = 1920, h: Int = 1080, fps: Double = 30) -> MediaItem {
