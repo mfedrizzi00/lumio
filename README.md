@@ -567,3 +567,64 @@ La vecchia Galleria viene letta alla prima apertura e lasciata dov'è.
 7. Eliminare nei due modi e controllare in Foto. Esportare un album.
 8. Chiudere l'app di colpo durante un'importazione e riaprirla.
 9. Fotocamera, DIRECT, Video, Studio e Fusion come prima.
+
+## Fase 10 – GPS e Camera Pro Advanced (ramo `fase-10-camera-pro-advanced`, da `fase-9-library-pro`)
+
+### Problemi trovati prima di iniziare
+| Problema | Correzione |
+|---|---|
+| GPS già scritto dalla Fase 9, ma con l'interruttore solo nella Libreria e senza controlli | interruttore «Salva posizione GPS nelle foto» anche nella fotocamera, stato leggibile, file riletto dopo lo scatto |
+| Auto e Pro non esistevano | due modalità vere, sotto lo scatto insieme a Video |
+| Permesso della fotocamera negato: schermo nero e un avviso di 3 secondi | schermata con il pulsante per Impostazioni |
+| Zebra, peaking e istogramma si spegnevano a ogni uscita | si ricordano |
+| Nessun segno del punto toccato né dell'esposizione reale | riquadro di fuoco e scala di esposizione |
+
+ISO, tempo, fuoco, WB, ƒ continua, RAW, ProRAW, motore di DIRECT, Video, Studio, Fusion e Libreria non sono stati riscritti.
+
+### GPS
+- **Permessi:** mai chiesto, consentito, negato, bloccato da restrizioni, solo approssimativo. Ogni stato ha il suo testo e, dove serve, il pulsante per Impostazioni. Con la posizione approssimativa l'errore è di chilometri: non si scrive.
+- **Quando:** la posizione si legge alla pressione, non quando il file è pronto. Vale solo se ha meno di 60 secondi e un errore fino a 200 m. Altrimenti si scatta lo stesso, senza luogo.
+- **Come:** solo il blocco GPS dell'EXIF, gli altri dati passano identici. Dopo lo scatto LUMIO rilegge il file: se il luogo manca, chiede a iOS di riscriverlo con i dati originali più il GPS.
+- **Privacy:** il codice della posizione non usa la rete. La cartografia resta di Apple, come spiegato nella Fase 9. Se usi iCloud Foto, è iOS a sincronizzare le foto, luogo compreso.
+
+| Formato | Luogo nel file | Se il file non lo accetta |
+|---|---|---|
+| HEIF, JPEG | sì | luogo in Foto e nella Libreria |
+| RAW, ProRAW (DNG) | richiesto a iOS e controllato; **da confermare su iPhone** | luogo in Foto e nella Libreria, ma non nel DNG copiato altrove |
+| Video | nei dati QuickTime, dall'inizio della ripresa | video senza luogo |
+
+### Fotocamera
+- **Avvio:** l'app si apre sulla fotocamera principale a 1×. La casetta in alto porta alla Home. La miniatura apre l'ultimo scatto nello Studio, o la Libreria se non hai ancora scattato.
+- **Auto:** nessun valore a schermo. Tocco = fuoco e luce, dito su e giù = luminosità, tenere premuto = blocco AE/AF.
+- **Obiettivo automatico** (solo in Auto, si spegne): apre la macro da molto vicino; al buio sostituisce il tele con l'obiettivo più luminoso. Si ferma se scegli tu lo zoom, durante uno scatto, con DIRECT e con il RAW del sensore.
+- **Pro:** solo i comandi che l'obiettivo offre, più la scala di esposizione da −3 a +3 EV e lo stato del fuoco. Passando ad Auto i valori si mettono da parte e tornano rientrando in Pro, tranne il fuoco.
+- **Pannello:** Mirino, Scatto o Ripresa, Altro. Griglie: terzi, aurea, quadrati, centro. La livella si può spegnere.
+- **DIRECT:** pulsante accanto allo scatto, con lo stesso funzionamento di prima. Consigli e voti del Coach restano solo in AI Coach.
+
+### File
+`Core/GeoFix.swift`, `Core/CameraPro.swift` (regole), `Storage/Locator.swift` (riscritto), `Camera/CameraModel+Pro.swift`, `Screens/CameraIndicators.swift`, `Screens/ToolsSheet.swift` (riordinato).
+
+### Verifiche
+| Tipo | Stato |
+|---|---|
+| `swift test` su Linux | **214 test, 0 fallimenti** (17 nuovi) |
+| JPEG e HEIF veri scritti e riletti con il GPS | test pronto, gira solo sul Mac: lo esegue Codemagic (righe `GPS …`) |
+| Sintassi di tutti i file | controllata; **non** equivale alla compilazione |
+| Compilazione iOS completa | **non eseguita** |
+| Fotocamera, GPS, obiettivo automatico su iPhone | **non provati** |
+
+I test hanno trovato due errori nell'obiettivo automatico, corretti: la macro aperta da sola non si richiudeva, e dopo una pausa cambiava obiettivo senza aspettare.
+
+### Limiti
+- La posizione del fuoco non è una distanza in metri: le soglie della macro automatica (0,04 e 0,80) e del buio (ISO 1600 e 320) vanno tarate su iPhone.
+- EV agisce solo con l'esposizione automatica; con ISO e tempo manuali si guarda la scala.
+- Il RAW del sensore non accetta zoom: si scatta all'obiettivo pieno.
+
+### Da provare su iPhone
+1. Primo avvio: permesso della fotocamera, anche negandolo.
+2. Accendere il GPS, scattare all'aperto in HEIF, JPEG, RAW e ProRAW. In ⓘ e sulla mappa deve esserci il punto giusto. Poi spegnerlo e riscattare.
+3. GPS con permesso negato e con «Posizione esatta» spenta.
+4. Auto: tocco, dito su e giù, blocco, fiore a pochi centimetri, tele di sera.
+5. Pro: ogni comando su ogni obiettivo, scala di esposizione, passaggio Auto → Pro.
+6. DIRECT dal pulsante nuovo e da AI Coach.
+7. Video, bracketing, HDR, Fusion, Studio, Libreria, profili C1–C3.
