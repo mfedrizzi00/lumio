@@ -109,6 +109,15 @@ static void guess(const float *I, const float *J, int w, int h, double q[4]) {
     }
 }
 
+static float descend(float **A, float **B, const int *w, const int *h, int levels, double q[4]) {
+    float sure = 0;
+    for (int i = levels - 1; i >= 0; i--) {
+        sure = refine(A[i], B[i], w[i], h[i], q, i == 0 ? 6 : 14);
+        if (i > 0) { q[2] = q[2] * w[i - 1] / w[i]; q[3] = q[3] * h[i - 1] / h[i]; }
+    }
+    return sure;
+}
+
 float lv_motion(const float *before, const float *after, int w, int h, float out[4]) {
     memset(out, 0, sizeof(float) * 4);
     if (w < 32 || h < 32) return 0;
@@ -136,12 +145,14 @@ float lv_motion(const float *before, const float *after, int w, int h, float out
     }
     for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) texture += fabsf(A[0][y * w + x + 1] - A[0][y * w + x - 1]);
     texture /= (double)w * h;
-    double q[4] = {0};
-    float sure = 0;
-    guess(A[levels - 1], B[levels - 1], lw[levels - 1], lh[levels - 1], q);
-    for (int i = levels - 1; i >= 0; i--) {
-        sure = refine(A[i], B[i], lw[i], lh[i], q, i == 0 ? 6 : 14);
-        if (i > 0) { q[2] = q[2] * lw[i - 1] / lw[i]; q[3] = q[3] * lh[i - 1] / lh[i]; }
+    // si parte da "quasi fermo". Solo se non convince si cerca lontano, e si accetta se è molto meglio:
+    // un filare o una ringhiera somigliano a se stessi anche spostati di un passo
+    double q[4] = {0}, far[4] = {0};
+    float sure = descend(A, B, lw, lh, levels, q);
+    if (sure < 0.93f) {
+        guess(A[levels - 1], B[levels - 1], lw[levels - 1], lh[levels - 1], far);
+        float other = descend(A, B, lw, lh, levels, far);
+        if (other > sure + 0.08f) { sure = other; memcpy(q, far, sizeof q); }
     }
     free(mem);
     double s = hypot(1 + q[0], q[1]);

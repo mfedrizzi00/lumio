@@ -136,9 +136,13 @@ struct ClipSpeed: Codable, Equatable {
     func split(at x: Double) -> (ClipSpeed, ClipSpeed) {
         guard !curve.isEmpty, x > 0, x < 1 else { return (self, self) }
         var a = self, b = self
-        let here = speed(at: x) / base
-        a.curve = curve.filter { $0.x < x }.map { SpeedPoint(x: $0.x / x, speed: $0.speed) } + [SpeedPoint(x: 1, speed: here)]
-        b.curve = [SpeedPoint(x: 0, speed: here)] + curve.filter { $0.x > x }.map { SpeedPoint(x: ($0.x - x) / (1 - x), speed: $0.speed) }
+        // il tratto tagliato si riscrive con qualche punto in più, così il ritmo resta quello
+        let left = curve.last { $0.x < x }?.x ?? 0, right = curve.first { $0.x > x }?.x ?? 1
+        func points(_ from: Double, _ to: Double) -> [SpeedPoint] {
+            (0...6).map { let v = from + (to - from) * Double($0) / 6; return SpeedPoint(x: v, speed: speed(at: v) / base) }
+        }
+        a.curve = (curve.filter { $0.x < left } + points(left, x)).map { SpeedPoint(x: $0.x / x, speed: $0.speed) }
+        b.curve = (points(x, right) + curve.filter { $0.x > right }).map { SpeedPoint(x: ($0.x - x) / (1 - x), speed: $0.speed) }
         return (a, b)
     }
 

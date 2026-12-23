@@ -85,9 +85,14 @@ struct SteadyPath: Equatable {
                          angle: s.angle / total - walked[i].angle, zoom: s.zoom / total - walked[i].zoom)
         }
         let w = ratio >= 1 ? 1 : ratio, h = ratio >= 1 ? 1 / ratio : 1
+        // Ingrandimento con cui ogni angolo del quadro cade ancora dentro l'immagine spostata e girata
         func need(_ m: Shift) -> Double {
-            let a = abs(m.angle), turn = cos(a) + sin(a) * max(w / h, h / w)
-            return (turn + 2 * max(abs(m.dx) / w, abs(m.dy) / h)) * exp(max(0, -m.zoom))
+            let c = cos(m.angle), s = sin(m.angle)
+            let dx = abs(c * m.dx + s * m.dy), dy = abs(-s * m.dx + c * m.dy)
+            guard dx < w / 2, dy < h / 2 else { return .infinity }
+            let wide = (w * abs(c) + h * abs(s)) / 2 / (w / 2 - dx), tall = (w * abs(s) + h * abs(c)) / 2 / (h / 2 - dy)
+            // un soffio in più: tra un fotogramma misurato e l'altro si va in linea retta
+            return max(wide, tall) * exp(-m.zoom) * 1.004
         }
         margin = moves.map(need).max() ?? 1
         if margin > Self.maxMargin {
