@@ -11,6 +11,7 @@ struct BuiltVideo: @unchecked Sendable {
     var mix: AVMutableAudioMix
     var layout: VideoLayout
     var canvas: CGSize
+    var unread: Set<String> = []        // materiale che iOS non ha saputo leggere: al suo posto ci sarebbe nero o silenzio
 }
 
 struct VideoLook {
@@ -46,15 +47,18 @@ enum VideoBuilder {
         under.scaleTimeRange(CMTimeRange(start: .zero, duration: base.videoRange.duration), toDuration: VideoFiles.time(layout.length))
 
         // immagini
-        var tracks: [CMPersistentTrackID: AVMutableCompositionTrack] = [:], ids: [String: CMPersistentTrackID] = [:]
+        var tracks: [CMPersistentTrackID: AVMutableCompositionTrack] = [:], ids: [String: CMPersistentTrackID] = [:], unread: Set<String> = []
         for s in layout.main + layout.overlays.flatMap({ $0 }) where s.media.kind == .video {
-            guard let open = kit.media[s.media.id], let source = open.video else { continue }
+            guard let open = kit.media[s.media.id], let source = open.video else {
+                unread.insert(s.media.id)
+                continue
+            }
             let id: CMPersistentTrackID
             if case .overlay(let n) = s.lane { id = Track.overlay(n) } else { id = Track.main(s.index) }
             guard let track = tracks[id] ?? composition.addMutableTrack(withMediaType: .video, preferredTrackID: id) else { continue }
             tracks[id] = track
             ids[s.id] = id
-            insert(s, source, open.videoRange, into: track)
+            if !insert(s, source, open.videoRange, into: track) { unread.insert(s.media.id) }
         }
 
         // suoni
@@ -68,7 +72,7 @@ enum VideoBuilder {
                 sounds[lane] = (track, AVMutableAudioMixInputParameters(track: track))
             }
             guard let (track, input) = sounds[lane] else { continue }
-            insert(s, source, open.audioRange, into: track)
+            if !insert(s, source, open.audioRange, into: track) { unread.insert(s.media.id) }
             input.audioTimePitchAlgorithm = s.clip.speed.keepsPitch ? .spectral : .varispeed
             let points = AudioPlan.volume(s, voices: voices)
             for (a, b) in zip(points, points.dropFirst()) where b.at > a.at {
@@ -96,16 +100,16 @@ enum VideoBuilder {
                                    frame: look.rate.frame, fine: look.fine, reveal: look.reveal, whole: look.whole)
             return VideoInstruction(scene, from: a, to: b, grab: look.grab)
         }
-        return BuiltVideo(composition: composition, video: video, mix: mix, layout: layout, canvas: look.canvas)
+        return BuiltVideo(composition: composition, video: video, mix: mix, layout: layout, canvas: look.canvas, unread: unread)
     }
 
-    // I tratti a velocità costante, uno dopo l'altro
-    private static func insert(_ s: ClipSpan, _ source: AVAssetTrack, _ range: CMTimeRange, into track: AVMutableCompositionTrack) {
+    // I tratti a velocità costante, uno dopo l'altro. Falso se iOS ne rifiuta uno
+    private static func insert(_ s: ClipSpan, _ source: AVAssetTrack, _ range: CMTimeRange, into track: AVMutableCompositionTrack) -> Bool {
         var at = s.start
         for p in s.clip.pieces {
             // la musica può essere tagliata dalla fine del montaggio
             let out = min(p.out, s.end - at)
-            guard out > 0 else { return }
+            guard out > 0 else { return true }
             let length = out == p.out ? p.length : max(1, p.length * out / p.out)
             let wanted = CMTimeRange(start: range.start + VideoFiles.time(p.from), duration: VideoFiles.time(length))
             // l'audio di un video può finire un attimo prima dell'immagine
@@ -113,12 +117,14 @@ enum VideoBuilder {
             if real.duration.seconds > 0.0005 {
                 let k = real.duration.seconds / wanted.duration.seconds
                 let start = VideoFiles.time(at), target = k > 0.999 ? VideoFiles.time(out) : VideoFiles.time(max(1, Int((Double(out) * k).rounded())))
-                if (try? track.insertTimeRange(real, of: source, at: start)) != nil, CMTimeCompare(real.duration, target) != 0 {
+                do { try track.insertTimeRange(real, of: source, at: start) } catch { return false }
+                if CMTimeCompare(real.duration, target) != 0 {
                     track.scaleTimeRange(CMTimeRange(start: start, duration: real.duration), toDuration: target)
                 }
             }
             at += out
         }
+        return true
     }
 
     // MARK: la traccia nera

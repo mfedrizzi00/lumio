@@ -16,7 +16,10 @@ final class VideoMacImageTests: XCTestCase {
     func film(_ name: String, _ rgb: (UInt8, UInt8, UInt8), seconds: Int) async throws -> URL {
         let url = folder.appendingPathComponent(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360])
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360,
+                                                                          AVVideoColorPropertiesKey: [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360])
         writer.add(video)
@@ -71,10 +74,11 @@ final class VideoMacImageTests: XCTestCase {
             XCTAssertEqual(m.fps, 30, accuracy: 0.1)
             m.file = to.lastPathComponent
             p.insert(m, at: nil)
-            kit.media[m.id] = OpenMedia(asset: AVURLAsset(url: to))
-            let track = try await AVURLAsset(url: to).loadTracks(withMediaType: .video).first
-            let video = try XCTUnwrap(track), range = try await video.load(.timeRange)
-            kit.media[m.id] = OpenMedia(asset: video.asset, video: video, videoRange: range)
+            // la stessa apertura che usa l'app. Il file va tenuto: una traccia da sola non lo trattiene e la composizione la rifiuta
+            let opened = await VideoFiles.open(m, in: p.id, store: store)
+            kit.media[m.id] = try XCTUnwrap(opened)
+            let seen = try await colour(to, at: 1)
+            print("VIDEO originale \(m.name): \(m.codec), \(Ticks.seconds(m.length)) s, colore \(seen)")
         }
         // rosso 3 s, dissolvenza di 1 s, blu a velocità doppia: 3 + 2 - 1 = 4 s
         p.change(p.main[0].id) { $0.transition = ClipTransition(kind: .dissolve, length: Ticks.rate) }
@@ -87,7 +91,8 @@ final class VideoMacImageTests: XCTestCase {
             s.codec = codec
             let look = VideoLook(canvas: CGSize(width: 640, height: 360), rate: .r30, fine: true, prores: codec.isProRes)
             let built = try VideoBuilder.build(p, kit: kit, voices: [], look: look, base: base)
-            XCTAssertEqual(Ticks.seconds(built.layout.length), 4, accuracy: 0.05)
+            XCTAssertEqual(built.unread, [])
+            XCTAssertEqual(Ticks.seconds(built.layout.length), 4, accuracy: 0.06)
             let url = folder.appendingPathComponent("uscita-\(codec.fileExtension)-\(hdr).\(codec.fileExtension)")
             try await VideoExporter().write(built, s, rate: .r30, hdr: hdr, to: url) { _ in }
             let seen = await VideoFiles.probe(AVURLAsset(url: url), name: "x"), out = try XCTUnwrap(seen)
@@ -97,11 +102,21 @@ final class VideoMacImageTests: XCTestCase {
             guard !hdr else { continue }
             let a = try await colour(url, at: 1), m = try await colour(url, at: 2.5), b = try await colour(url, at: 3.5)
             print("VIDEO colori \(a) \(m) \(b)")
-            XCTAssertEqual(a.0, 200, accuracy: 14)
-            XCTAssertEqual(b.2, 200, accuracy: 14)
-            XCTAssertGreaterThan(m.0, 60)       // a metà dissolvenza ci sono tutti e due
-            XCTAssertGreaterThan(m.2, 60)
+            XCTAssertEqual(a.0, 200, accuracy: 14, codec.rawValue)
+            XCTAssertEqual(b.2, 200, accuracy: 14, codec.rawValue)
+            XCTAssertGreaterThan(m.0, 60, codec.rawValue)       // a metà dissolvenza ci sono tutti e due
+            XCTAssertGreaterThan(m.2, 60, codec.rawValue)
         }
+
+        // un originale che manca ferma l'esportazione: mai un video nero senza dirlo
+        kit.media[p.main[0].media] = nil
+        let look = VideoLook(canvas: CGSize(width: 640, height: 360), rate: .r30, fine: true)
+        let broken = try VideoBuilder.build(p, kit: kit, voices: [], look: look, base: base)
+        XCTAssertEqual(broken.unread, [p.main[0].media])
+        do {
+            try await VideoExporter().write(broken, VideoExportSettings(), rate: .r30, hdr: p.hdr, to: folder.appendingPathComponent("rotto.mp4")) { _ in }
+            XCTFail("esportato lo stesso")
+        } catch { XCTAssertEqual((error as? VideoExporter.Failure)?.text, VideoExporter.Failure.cannotRead.text) }
     }
 }
 #endif

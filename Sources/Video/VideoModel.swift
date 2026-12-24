@@ -760,6 +760,7 @@ final class VideoModel: ObservableObject {
             message = "Anteprima non riuscita"
             return
         }
+        if let id = b.unread.subtracting(lost).first, let m = p.media.first(where: { $0.id == id }) { message = "Non riesco a leggere «\(m.name)»" }
         if structure == built, let item = player.currentItem {
             // stesse tracce: cambiano solo immagini e volumi, il video non si ricarica
             item.videoComposition = b.video

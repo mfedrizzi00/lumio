@@ -716,7 +716,7 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 
 ### Verifiche
 - **Test Core (Linux): 273 eseguiti, 273 superati, 0 falliti**, con Swift 6.2.1 e con Swift 6.4.3. Sono i 272 di prima più quello sulle matrici.
-- **Test non eseguiti: 13.** Servono i motori Apple e girano solo su un Mac: 1 sul GPS nei file (parte con `swift test` su Codemagic) e 12 tra sviluppo foto, Vision e montaggio video (passo informativo di Codemagic). Quelli del montaggio video non sono mai stati eseguiti.
+- **Test non eseguiti su Linux: 13.** Servono i motori Apple e girano solo su un Mac: 1 sul GPS nei file (parte con `swift test` su Codemagic) e 12 tra sviluppo foto, Vision e montaggio video (passo informativo di Codemagic). Risultati sotto.
 - **Tempi del compilatore (6.2.1):** nel codice dell'app nessuna espressione oltre 0,4 secondi.
 - **Modalità Swift 6:** la parte Core compila senza errori.
 - **Codice C:** pennello, cielo, filtro audio, volume, allineamento e movimento provati con dati a caso e controlli di memoria: nessun errore.
@@ -724,8 +724,10 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - **Controllo dei tipi (Linux, 6.2.1):** navigazione, Home, Studio e Video Studio passano il compilatore con librerie Apple *finte*. **Non** è una compilazione iOS: un nome sbagliato in una API di Apple può sfuggire.
 - **AI Coach, DIRECT, fotocamera e Fusion:** le cartelle `Camera`, `Coach` e `Fusion` sono identiche alla Fase 11, che Codemagic ha compilato. In Core sono cambiate solo le espressioni alleggerite, coperte dai test.
 - **Libreria:** cambiati solo il pulsante «Video Studio» sui video e la registrazione dei montaggi esportati. Queste righe non sono nel controllo dei tipi.
-- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Xcode, configurazione Release, commit `afdf982`), IPA creata. Superato lì anche `swift test`, con il test sul GPS nei file.
-- **Prove con i motori Apple (passo informativo): almeno un test su 12 fallito.** Non blocca l'IPA.
+- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Xcode, configurazione Release, commit `afdf982`), IPA creata. Le correzioni qui sotto sono successive e non ancora compilate per iOS. Superato lì anche `swift test`, con il test sul GPS nei file.
+- **Prove con i motori Apple (Codemagic, 24 dicembre): 12 eseguite, 11 superate, 1 fallita.** Passano sviluppo foto, RAW, maschere, metadati, Fusion e riconoscimento delle scene. Il montaggio video usciva con durata, codec e HDR giusti, ma **nero**.
+  - Causa più probabile: la prova apriva i video di esempio senza trattenerne il file, che iOS quindi liberava. L'app lo trattiene. Ora la prova usa la stessa apertura dell'app. **Da confermare alla prossima compilazione.**
+  - Difetto vero trovato nell'app: se una clip non si leggeva, LUMIO esportava nero senza dirlo. Ora l'esportazione si ferma con un messaggio, e l'anteprima dice quale file non si legge. Non ancora provato su Mac o iPhone.
 - **iPhone:** niente di questa fase è stato provato.
 
 ### Limiti

@@ -73,6 +73,8 @@ final class VideoExporter: @unchecked Sendable {
     }
 
     func write(_ built: BuiltVideo, _ s: VideoExportSettings, rate: VideoRate, hdr: Bool, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        // meglio fermarsi che consegnare un video con pezzi neri
+        guard built.unread.isEmpty else { throw Failure.cannotRead }
         try? FileManager.default.removeItem(at: url)
         guard let reader = try? AVAssetReader(asset: built.composition), let writer = try? AVAssetWriter(outputURL: url, fileType: s.codec.isProRes ? .mov : .mp4) else {
             throw Failure.cannotWrite

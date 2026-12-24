@@ -30,7 +30,7 @@ enum VideoFiles {
 
     // MARK: aprire
 
-    static func open(_ m: MediaItem, in project: String) async -> OpenMedia? {
+    static func open(_ m: MediaItem, in project: String, store: VideoStore = VideoFiles.store) async -> OpenMedia? {
         if m.kind == .photo {
             guard let name = m.file, let still = photo(store.media(name, in: project)) else { return nil }
             return OpenMedia(still: still)
