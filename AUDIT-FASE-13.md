@@ -88,7 +88,7 @@ Nessuno blocca l’app.
 - **M10 – Codice inutilizzato.** La scheda dei vecchi consigli rapidi, l’interruttore `coach` nei profili e altre sei funzioni non sono più collegate. Si tolgono solo con il tuo via libera.
 - **M11 – Codice ripetuto.** Il salvataggio in Foto è scritto tre volte e la condivisione due. Ci sono altri sei blocchi quasi uguali.
 - **M12 – Avvisi del compilatore.** Due in `VideoExporter.swift` diventerebbero errori con Swift 6. La mappa usa una funzione superata (`placemark`).
-- **M13 – Riferimenti ad altre app.** Commenti e README citano Pearl Camera, e il repository è pubblico.
+- **M13 – Riferimenti ad altre app.** Commenti e README citano un'app di terzi, e il repository è pubblico.
 
 ## Funzioni già complete
 

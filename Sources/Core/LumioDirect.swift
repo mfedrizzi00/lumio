@@ -1,6 +1,6 @@
 import Foundation
 
-// LUMIO DIRECT: logica pura, senza fotocamera, così si può provare con i test.
+// «Scatta per me»: logica pura, senza fotocamera, così si può provare con i test.
 // Sistema di coordinate: normalizzate sul mirino, origine in alto a sinistra (come `Box`).
 
 enum SubjectSource: String, Equatable {

@@ -221,9 +221,9 @@ Non toccati: Fotocamera Pro, Video Pro, selettore ƒ variabile, Cornice, modalit
 
 **Risultato test (22 dicembre 2026): `swift test` su Linux, 77 test, 0 errori** (sessione Analyze/Guide/Ready, obiettivo, composizione). Compilazione iOS: non eseguita.
 
-## LUMIO DIRECT – Fase 6 «Pearl» (ramo `fase-6-direct-pearl`, da `fase-5-direct-3`) – superata, vedi l'ultima sezione
+## LUMIO DIRECT – Fase 6 (ramo `fase-6-direct-pearl`, da `fase-5-direct-3`) – superata, vedi l'ultima sezione
 
-**Riferimento.** Pearl Camera: Camera Coach. Dalla scheda App Store si osserva solo il flusso: si punta il telefono e si tocca il pulsante, il coach individua il soggetto migliore, indica dove puntare e in che direzione muoversi, e *«quando la mira è giusta lo scatto si blocca e l'obiettivo zooma»*. Il funzionamento interno non è documentato e non è stato copiato: questa è un'implementazione nostra, costruita su quel flusso.
+**Riferimento.** Il flusso delle guide allo scatto già note: si punta il telefono e si tocca il pulsante, il coach individua il soggetto migliore, indica dove puntare e in che direzione muoversi, poi blocca l'inquadratura e sceglie lo zoom. Questa è un'implementazione nostra.
 
 ### Perché la versione precedente era incerta (analisi del codice)
 1. **L'analisi partiva da sola** appena si entrava in AI Coach, mentre l'utente muoveva ancora il telefono: leggeva una scena in movimento e poteva bocciarla o sceglierla a caso.

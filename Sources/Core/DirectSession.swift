@@ -1,6 +1,6 @@
 import Foundation
 
-// LUMIO DIRECT – ANALYZE & SHOOT.
+// «Scatta per me» – ANALYZE & SHOOT.
 // Una sola analisi iniziale, una composizione e un obiettivo decisi una volta, una guida che non cambia
 // idea finché non si raggiunge la posizione. Logica pura (solo Foundation): si prova con i test.
 
@@ -450,7 +450,7 @@ struct DirectSession {
 
     private mutating func lose(_ text: String) {
         plan = nil
-        view = DirectView(stage: .lost, turn: view.turn, message: text, tip: "Tocca il pulsante per una nuova analisi")
+        view = DirectView(stage: .lost, turn: view.turn, message: text, tip: "Premi Avvia per una nuova analisi")
     }
 
     private mutating func guide(_ input: DirectorInput, _ env: DirectEnv) {

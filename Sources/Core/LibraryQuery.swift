@@ -152,7 +152,7 @@ final class LibrarySearch: @unchecked Sendable {
     private func hay(_ r: PhotoRecord, _ cal: Calendar) -> String {
         if let known = texts[r.id], known.record == r { return known.text }
         let c = cal.dateComponents([.year, .month, .day], from: r.date)
-        let text = Self.fold([r.name, r.place, r.camera, r.lens, r.format?.rawValue, r.kind.title, r.origin.rawValue, r.isEdited ? "modificata" : nil,
+        let text = Self.fold([r.name, r.place, r.camera, r.lens, r.format?.rawValue, r.kind.title, r.origin.rawValue, r.origin.title, r.isEdited ? "modificata" : nil,
                               r.iso.map { "iso" + InfoFormat.short($0) },
                               "\(c.day ?? 0) \(ExifDate.months[max(0, min(11, (c.month ?? 1) - 1))]) \(c.year ?? 0)"]
             .compactMap { $0 }.joined(separator: "\n"))

@@ -13,7 +13,7 @@ struct HomeView: View {
         VStack(spacing: 14) {
             Brand().padding(.top, 32).padding(.bottom, 6)
             cameraCard
-            coachCard
+            assistCard
             HStack(spacing: 0) {
                 tile("slider.horizontal.3", "Studio", .editor)
                 divider
@@ -69,11 +69,11 @@ struct HomeView: View {
         .buttonStyle(PressStyle())
     }
 
-    // AI Coach ha uno spazio tutto suo, sotto la fotocamera
-    private var coachCard: some View {
+    // Tutto l'aiuto dell'IA sta qui: imparare o farsi guidare fino allo scatto
+    private var assistCard: some View {
         Button {
             Haptics.tap()
-            open(.coach)
+            open(.assist)
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "sparkles").font(.system(size: 21, weight: .light)).foregroundStyle(Color.gold)
@@ -81,7 +81,7 @@ struct HomeView: View {
                     .background(Color.gold.opacity(0.10), in: Circle())
                     .overlay(Circle().strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("AI Coach").font(.system(size: 18, weight: .light))
+                    Text("LUMIO Assist").font(.system(size: 18, weight: .light))
                     Text("Il tuo assistente fotografico").font(.system(size: 12)).foregroundStyle(Color.muted)
                 }
                 Spacer()
@@ -94,7 +94,7 @@ struct HomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel("AI Coach, il tuo assistente fotografico")
+        .accessibilityLabel("LUMIO Assist, il tuo assistente fotografico")
     }
 
     private var divider: some View {

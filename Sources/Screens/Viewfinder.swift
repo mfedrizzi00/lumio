@@ -48,27 +48,15 @@ extension CameraScreen {
                         .contentTransition(.numericText())
                 }
             }
-            .overlay {
-                if guideOn && !camera.isVideo && !magnifying && !camera.directorOn {
-                    SubjectGuide(level: camera.level, subject: camera.subject)
-                }
-            }
-            .overlay {
-                if guideOn && camera.directorOn && !camera.isVideo && !magnifying {
-                    LumioDirectOverlay(director: camera.director,
-                                       shootAnyway: { camera.shootAnyway() })
-                }
-            }
             .overlay { if camera.denied { CameraDenied() } }
             .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
             .animation(.lumio, value: camera.isVideo)
-            .onChange(of: camera.lastShot) { _, shot in review(shot) }
     }
 
     var magnifying: Bool { magnify && openControl == .focus }
 
     @ViewBuilder var reticle: some View {
-        if (reticleOn || camera.locked) && !magnifying && !camera.directActive && !camera.denied {
+        if (reticleOn || camera.locked) && !magnifying && !camera.denied {
             GeometryReader { geo in
                 FocusReticle(state: camera.focusState, ev: camera.chosenEV, showsEV: camera.mode == .auto)
                     .position(x: focusAnchor.x * geo.size.width, y: focusAnchor.y * geo.size.height)
@@ -86,74 +74,6 @@ extension CameraScreen {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if run == reticleRun { reticleOn = false }
         }
-    }
-
-    // voto e pareri del Coach: solo entrando da AI Coach
-    func review(_ shot: UIImage?) {
-        guard startGuided, guideOn, let shot, let image = shot.cgImage else { return }
-        let orientation = shot.imageOrientation
-        let data = camera.lastData
-        let detailed = guideOn
-        Task {
-            guard var result = await ShotReview.make(image, orientation: orientation) else { return }
-            if detailed, let checked = await Task.detached(operation: { ShotReview.inspect(shot, data: data) }).value {
-                result.measured = true
-                result.issues = checked.issues
-                result.doubts = checked.doubts
-            }
-            withAnimation { lastReview = result }
-            // il voto se ne va da solo, per liberare il mirino
-            try? await Task.sleep(nanoseconds: detailed ? 20_000_000_000 : 8_000_000_000)
-            if lastReview == result { withAnimation { lastReview = nil } }
-        }
-    }
-
-    // tre cose diverse, tenute separate: punteggio estetico, commento dell'IA, misure
-    func reviewCard(_ item: ShotReview) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Dopo lo scatto").eyebrow(.gold)
-                Spacer()
-                Button { withAnimation { lastReview = nil } } label: { Image(systemName: "xmark") }
-                    .accessibilityLabel("Chiudi")
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.score.map { "Estetica automatica: \($0)/10" } ?? "Estetica automatica non disponibile")
-                            .font(.subheadline)
-                        Text("Stima di Apple sul gradimento: non misura errori tecnici")
-                            .font(.caption2).foregroundStyle(Color.muted)
-                    }
-                    if item.measured {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Problemi misurati").eyebrow()
-                            if item.issues.isEmpty { Text("Nessuno rilevato dalle misure") }
-                            ForEach(item.issues, id: \.self) { Label($0, systemImage: "scope") }
-                            ForEach(item.doubts, id: \.self) {
-                                Label($0 + " (non sono sicuro)", systemImage: "questionmark.circle")
-                                    .foregroundStyle(Color.muted)
-                            }
-                        }
-                    }
-                    if !item.good.isEmpty || !item.improve.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Parere dell'IA (può sbagliare)").eyebrow()
-                            if !item.good.isEmpty { Label(item.good, systemImage: "hand.thumbsup") }
-                            if !item.improve.isEmpty { Label(item.improve, systemImage: "arrow.up.circle") }
-                        }
-                    } else if item.measured && !item.aiNote.isEmpty {
-                        Text(item.aiNote).font(.caption2).foregroundStyle(Color.muted)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: item.measured ? 210 : 130)
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .font(.caption)
-        .padding(12)
-        .glass(cornerRadius: 18)
     }
 
     var topMessages: some View {
@@ -175,32 +95,11 @@ extension CameraScreen {
                 Label(camera.fusionStatus, systemImage: "square.3.layers.3d")
                     .font(.subheadline).padding(12).glass()
             }
-            if let item = lastReview { reviewCard(item) }
             if !camera.message.isEmpty {
                 Text(camera.message).font(.subheadline).padding(10).glass()
             }
         }
         .padding(10)
-    }
-
-    func adviceCard(_ advice: Advice) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Button {
-                    showWhy.toggle()
-                } label: {
-                    Label(advice.title, systemImage: "lightbulb").font(.subheadline)
-                }
-                if let action = advice.action {
-                    GoldButton(title: "Applica") { camera.apply(action) }
-                }
-            }
-            if showWhy {
-                Text(advice.why).font(.caption).multilineTextAlignment(.center)
-            }
-        }
-        .padding(12)
-        .glass(cornerRadius: 18)
     }
 
     @ViewBuilder var histogramView: some View {
@@ -243,25 +142,11 @@ extension CameraScreen {
     var viewfinderControls: some View {
         VStack(spacing: 8) {
             if let control = openControl {
-                dialPanel(control)
+                DialPanel(camera: camera, control: control)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-                if startGuided && guideOn && showCoachPanel {
-                    CoachPanel(camera: camera, guide: guide, exercise: exercise,
-                               openLessons: { showLessons = true },
-                               endExercise: { exercise = nil })
-                }
-                if guideOn && !camera.isVideo {
-                    LumioDirectControls(director: camera.director, directOn: camera.directorOn,
-                                        panelOn: showCoachPanel,
-                                        toggleDirect: { if startGuided { camera.directorOn.toggle() } else { guideOn = false } },
-                                        scan: { camera.restartDirect() },
-                                        cancel: { camera.cancelDirect() },
-                                        togglePanel: { withAnimation(.lumio) { showCoachPanel.toggle() } },
-                                        showsCoach: startGuided)
-                }
                 HStack(spacing: 8) {
-                    lensBar
+                    LensBar(camera: camera)
                     // la macro può aprirsi da sola: si vede, e si chiude con un tocco
                     if camera.macroOn { Chip(title: "Macro ✕", on: true) { camera.setMacro(false) } }
                 }
@@ -269,8 +154,13 @@ extension CameraScreen {
         }
         .padding(10)
     }
+}
 
-    var lensBar: some View {
+// Obiettivi veri dell'iPhone, con lo zoom di adesso
+struct LensBar: View {
+    @ObservedObject var camera: CameraModel
+
+    var body: some View {
         let steps = camera.zoomSteps
         let active = steps.last { camera.zoom >= $0 - 0.02 } ?? steps.first ?? 1
         return HStack(spacing: 2) {
@@ -296,7 +186,7 @@ extension CameraScreen {
         .animation(.lumio, value: active)
     }
 
-    func label(_ z: CGFloat) -> String {
+    private func label(_ z: CGFloat) -> String {
         let rounded = (Double(z) * 10).rounded() / 10
         let text = rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
         return text.replacingOccurrences(of: ".", with: ",")

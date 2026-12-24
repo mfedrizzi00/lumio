@@ -1,7 +1,7 @@
 import XCTest
 @testable import LumioCore
 
-// La decisione e la guida di LUMIO DIRECT, con rilevazioni simulate
+// La decisione e la guida di «Scatta per me», con rilevazioni simulate
 final class DirectSessionTests: XCTestCase {
     let both = LensOptions(hasUltra: true, hasTele: true, teleRatio: 4)
 
@@ -88,6 +88,48 @@ final class DirectSessionTests: XCTestCase {
         let (s, _) = analyse { _ in self.scan([self.el(0.4, 0.4, 0.2, 0.25, light: 0.15)], brightness: 0.1) }
         XCTAssertEqual(s.view.stage, .guiding)
         XCTAssertNotEqual(s.plan?.lens, .tele)
+    }
+
+    // MARK: «Scatta per me»: quando può scattare da solo
+
+    // porta il soggetto nel punto voluto, con l'obiettivo già pronto
+    private func ready(_ elements: [SceneElement], steady: Bool = true, focus: Bool = true) -> DirectSession {
+        var (s, now) = planned(elements)
+        guard let plan = s.plan else { return s }
+        s.acceptLens(.wide, zoom: 1)
+        follow(&s, plan.target, env(focus: focus, steady: steady), from: now, steps: 40)
+        return s
+    }
+
+    func testAPreciseSubjectInPlaceIsEnough() {
+        let s = ready([el(0.4, 0.4, 0.2, 0.25)])
+        XCTAssertEqual(s.view.stage, .ready, s.view.message)
+        XCTAssertTrue(s.trustsSubject)
+        XCTAssertTrue(s.allSet)
+    }
+
+    func testAnUncertainSubjectNeverShootsAlone() {
+        let s = ready([el(0.6, 0.3, 0.2, 0.25, .region)])
+        XCTAssertEqual(s.view.stage, .ready, s.view.message)
+        XCTAssertTrue(s.view.shootable)         // si può scattare a mano
+        XCTAssertFalse(s.allSet)                // ma LUMIO non lo fa da solo
+    }
+
+    func testShakeOrMissingFocusBlocksTheShot() {
+        let subject = [el(0.4, 0.4, 0.2, 0.25)]
+        XCTAssertFalse(ready(subject, steady: false).allSet)
+        XCTAssertFalse(ready(subject, focus: false).allSet)
+    }
+
+    func testLosingTheSubjectOrStoppingBlocksTheShot() {
+        var s = ready([el(0.4, 0.4, 0.2, 0.25)])
+        XCTAssertTrue(s.allSet)
+        follow(&s, nil, env(), from: 100, steps: 8)
+        XCTAssertFalse(s.allSet)
+        s = ready([el(0.4, 0.4, 0.2, 0.25)])
+        s.stop()
+        XCTAssertFalse(s.allSet)
+        XCTAssertFalse(s.trustsSubject)
     }
 
     // MARK: scelta tra più soggetti

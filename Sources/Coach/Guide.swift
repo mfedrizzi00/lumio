@@ -36,7 +36,7 @@ struct ShotIdea {
 
 @MainActor
 final class GuideModel: ObservableObject {
-    enum Phase { case idle, scanning, aiming, thinking, ready, shooting }
+    enum Phase { case idle, scanning, aiming, thinking, ready }
 
     @Published var phase = Phase.idle
     @Published var views = 0
@@ -180,33 +180,16 @@ final class GuideModel: ObservableObject {
         }
     }
 
-    // Imposta obiettivo e apertura, poi scatta quando il telefono è dritto e fermo
-    func doIt(_ camera: CameraModel) {
+    // Imposta obiettivo e apertura consigliati. Lo scatto resta all'utente, o a «Scatta per me»
+    func prepare(_ camera: CameraModel) {
         guard let plan else { return }
         task?.cancel()
-        phase = .shooting
         task = Task {
             camera.select(plan.lens)
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
-            if let stop = plan.blur ? camera.apertures.min() : camera.apertures.max() {
-                camera.setAperture(stop)
-            }
-            var steady = 0
-            for _ in 0..<150 where steady < 8 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard !Task.isCancelled else { return }
-                let tilt = abs(Advice.tilt(camera.level.roll))
-                let aimed = abs(Self.difference(target, camera.level.heading)) < 12
-                steady = tilt < 2 && aimed ? steady + 1 : 0
-            }
-            if steady >= 8 {
-                camera.capture()
-                note = ""
-            } else {
-                note = "Non era abbastanza fermo e dritto: riprova"
-            }
-            phase = .ready
+            if let stop = plan.blur ? camera.apertures.min() : camera.apertures.max() { camera.setAperture(stop) }
+            note = "Obiettivo pronto: componi e scatta"
         }
     }
 }
@@ -237,7 +220,7 @@ struct GuidePanel: View {
             case .thinking:
                 ProgressView()
                 Text("Guardo la scena...")
-            case .ready, .shooting:
+            case .ready:
                 if let plan = guide.plan {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(plan.subject).font(.headline).foregroundStyle(Color.gold)
@@ -250,15 +233,10 @@ struct GuidePanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if guide.phase == .shooting {
-                    Text("Mettiti in posizione, tieni dritto e fermo")
-                    button("Annulla") { guide.stop() }
-                } else {
-                    HStack(spacing: 16) {
-                        button("Fai tu") { guide.doIt(camera) }
-                        button("Di nuovo") { guide.analyze(camera) }
-                        button("Chiudi") { guide.stop() }
-                    }
+                HStack(spacing: 16) {
+                    button("Prepara") { guide.prepare(camera) }
+                    button("Di nuovo") { guide.analyze(camera) }
+                    button("Chiudi") { guide.stop() }
                 }
             }
             if !guide.note.isEmpty { Text(guide.note).font(.caption2) }

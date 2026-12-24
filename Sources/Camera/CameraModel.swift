@@ -25,16 +25,16 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var scene = ""
     @Published var subject: CGPoint?
     @Published var flash = false {
-        didSet { UserDefaults.standard.set(flash, forKey: "flash") }
+        didSet { keep(flash, "flash") }
     }
     @Published var format = PhotoFormat.heif {
         didSet {
-            UserDefaults.standard.set(format.rawValue, forKey: "format")
+            keep(format.rawValue, "format")
             if format != oldValue && format == .raw { leaveCrops() }
         }
     }
     @Published var timer = 0 {
-        didSet { UserDefaults.standard.set(timer, forKey: "timer") }
+        didSet { keep(timer, "timer") }
     }
     @Published var countdown = 0
     @Published var fusionStatus = ""
@@ -47,7 +47,7 @@ final class CameraModel: NSObject, ObservableObject {
     var lastOnlyCopy = false      // non è arrivata né sul telefono né in Foto: lo Studio la deve tenere
     // Auto o Pro: si ricorda la modalità, non i valori
     @Published var pro = false {
-        didSet { UserDefaults.standard.set(pro, forKey: "pro") }
+        didSet { keep(pro, "pro") }
     }
     @Published var smartLens = true {
         didSet { UserDefaults.standard.set(smartLens, forKey: "smartLens") }
@@ -93,17 +93,8 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var isVideo = false {
         didSet { if isVideo != oldValue { refreshDirector() } }
     }
-    // LUMIO DIRECT: acceso di serie, si spegne in qualsiasi momento
-    @Published var directorOn = true {
-        didSet {
-            UserDefaults.standard.set(directorOn, forKey: "director")
-            refreshDirector()
-        }
-    }
-    // true solo quando si è entrati da "AI Coach": LUMIO DIRECT esiste solo lì
-    var coachMode = false {
-        didSet { if coachMode != oldValue { refreshDirector() } }
-    }
+    // nil = Camera Pro, senza alcun aiuto dell'IA. Altrimenti la modalità di LUMIO Assist in uso
+    private(set) var assist: AssistMode?
     @Published var lensOptions = LensOptions()
     let director = DirectorModel()
     var directActive = false
@@ -166,7 +157,6 @@ final class CameraModel: NSObject, ObservableObject {
         let saved = UserDefaults.standard
         format = PhotoFormat(rawValue: saved.string(forKey: "format") ?? "") ?? .heif
         timer = saved.integer(forKey: "timer")
-        directorOn = saved.object(forKey: "director") as? Bool ?? true
         flash = saved.bool(forKey: "flash")
         videoColor = VideoColor(rawValue: saved.string(forKey: "videoColor") ?? "") ?? .sdr
         videoCodec = VideoCodec(rawValue: saved.string(forKey: "codec") ?? "") ?? .hevc
@@ -176,6 +166,25 @@ final class CameraModel: NSObject, ObservableObject {
         loadOverlays()
         observeSession()
         observeAudioRoute()
+    }
+
+    // LUMIO Assist parte sempre in automatico e non cambia le scelte fatte in Camera Pro
+    convenience init(assist mode: AssistMode) {
+        self.init()
+        assist = mode
+        pro = false
+        timer = 0
+        if mode == .shoot {
+            // mirino pulito, e la coda dei fotogrammi libera per seguire il soggetto
+            zebra = .off
+            peaking = .off
+            histogramOn = false
+        }
+    }
+
+    // le preferenze ricordate sono quelle di Camera Pro
+    private func keep(_ value: Any, _ key: String) {
+        if assist == nil { UserDefaults.standard.set(value, forKey: key) }
     }
 
     deinit {
@@ -196,7 +205,7 @@ final class CameraModel: NSObject, ObservableObject {
                 let next = Advice.next(for: result, roll: self.level.roll,
                                        levelVisible: self.level.levelVisible,
                                        apertures: self.apertures, aperture: self.aperture,
-                                       composition: !(self.directorOn && self.coachMode))
+                                       composition: self.assist != .shoot)
                 // un consiglio compare solo se resta valido per due letture di fila
                 if (next == nil || next?.title == self.pendingTitle) && self.advice != next {
                     self.advice = next
@@ -238,7 +247,9 @@ final class CameraModel: NSObject, ObservableObject {
     }
 
     func pause() {
-        UserDefaults.standard.set(Double(zoom), forKey: "zoom")
+        keep(Double(zoom), "zoom")
+        // uscendo non si scatta più da soli
+        if directActive { cancelDirect() }
         meter?.invalidate()
         audioMeter?.invalidate()
         level.stop()

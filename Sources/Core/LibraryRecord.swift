@@ -39,6 +39,9 @@ enum RecordFormat: String, Codable, CaseIterable {
 // Da quale parte di LUMIO arriva
 enum RecordOrigin: String, Codable, CaseIterable {
     case camera = "Fotocamera", direct = "LUMIO DIRECT", video = "Video", fusion = "Focus Fusion", studio = "Studio", montage = "Video Studio", imported = "Importata"
+
+    // il valore salvato nell'archivio resta quello di prima; a schermo si legge il nome di oggi
+    var title: String { self == .direct ? "Assist, Scatta per me" : rawValue }
 }
 
 enum RecordFlag: String, Codable, CaseIterable {
@@ -255,7 +258,7 @@ extension PhotoInfo {
         if let i = sections.firstIndex(where: { $0.title == "File" }), !sections[i].rows.contains(where: { $0.title == "Nome" }) {
             sections[i].rows.insert(Row(title: "Nome", value: r.name), at: 0)
         }
-        var rows = [Row(title: "Tipo", value: r.kind.title + (r.isEdited ? ", con modifiche" : "")), Row(title: "Arriva da", value: r.origin.rawValue)]
+        var rows = [Row(title: "Tipo", value: r.kind.title + (r.isEdited ? ", con modifiche" : "")), Row(title: "Arriva da", value: r.origin.title)]
         if let edited = r.edited { rows.append(Row(title: "Modificata", value: ExifDate.text(edited))) }
         sections.append(Section(title: "In LUMIO", rows: rows))
     }

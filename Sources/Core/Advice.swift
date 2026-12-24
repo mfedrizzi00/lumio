@@ -35,7 +35,7 @@ struct Advice: Equatable {
             return Advice(title: "Raddrizza il telefono", why: "Un orizzonte storto si nota subito. Ruota finché la linea diventa dorata.", action: nil)
         }
         // I consigli di composizione valgono solo in verticale
-        // con LUMIO DIRECT acceso la composizione la guida lui
+        // in «Scatta per me» la composizione la guida lui
         if composition, abs(roll) < 45, let p = result.subject {
             let targets: [CGFloat] = [1.0 / 3, 0.5, 2.0 / 3]
             let dx = targets.min { abs($0 - p.x) < abs($1 - p.x) }! - p.x

@@ -720,11 +720,12 @@ final class VideoStudioTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let home = try String(contentsOf: root.appendingPathComponent("Sources/Screens/HomeView.swift"), encoding: .utf8)
         var from = home.startIndex
-        for word in ["cameraCard", "coachCard", "\"Studio\"", "\"Fusion\"", "\"Video Studio\"", "\"Libreria\""] {
+        for word in ["cameraCard", "assistCard", "\"Studio\"", "\"Fusion\"", "\"Video Studio\"", "\"Libreria\""] {
             let r = try XCTUnwrap(home.range(of: word, range: from..<home.endIndex), word)
             from = r.upperBound
         }
         XCTAssertTrue(home.contains("Il tuo assistente fotografico"))
-        XCTAssertFalse(home.contains("DIRECT"))
+        XCTAssertTrue(home.contains("LUMIO Assist"))
+        for old in ["DIRECT", "Coach"] { XCTAssertFalse(home.contains(old), old) }
     }
 }

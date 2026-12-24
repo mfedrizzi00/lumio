@@ -5,7 +5,7 @@ extension Color {
     static let directReady = Color(red: 0.25, green: 0.85, blue: 0.45)
 }
 
-// LUMIO DIRECT sul mirino: riquadro bianco = il soggetto, dove si trova davvero;
+// «Scatta per me» sul mirino: riquadro bianco = il soggetto, dove si trova davvero;
 // riquadro champagne = dove deve arrivare; linea tratteggiata = il percorso.
 // Se alla fine cambierà lo zoom, gli angoli chiari mostrano la parte che resterà nella foto.
 // Si ridisegna da solo, senza toccare il resto della schermata
@@ -73,6 +73,13 @@ struct LumioDirectOverlay: View {
                 .frame(width: big.width, height: big.height)
                 .position(x: big.midX, y: big.midY)
                 .shadow(color: colour.opacity(ready ? 0.6 : 0.25), radius: ready ? 8 : 3)
+            // il bordo si chiude: allo scatto manca questo
+            if director.closing > 0 {
+                RoundedRectangle(cornerRadius: 10).trim(from: 0, to: director.closing)
+                    .stroke(Color.amber, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .frame(width: big.width, height: big.height)
+                    .position(x: big.midX, y: big.midY)
+            }
             // dove si trova ora
             if !ready {
                 RoundedRectangle(cornerRadius: 5)
@@ -115,7 +122,7 @@ struct LumioDirectOverlay: View {
         case .ready:
             HStack(spacing: 6) {
                 Image(systemName: view.shootable ? "checkmark.circle.fill" : "circle.dotted")
-                Text(view.message)
+                Text(director.closing > 0 ? "Sto per scattare…" : director.needsYou && view.shootable ? "Soggetto non sicuro: scatta tu" : view.message)
                 if view.shootable && !director.lensLabel.isEmpty {
                     Text(director.lensLabel).foregroundStyle(.white.opacity(0.7))
                 }
@@ -133,7 +140,7 @@ struct LumioDirectOverlay: View {
             .padding(.horizontal, 14).padding(.vertical, 8).glass()
             .allowsHitTesting(false)
         case .off:
-            Text("Inquadra e tocca il pulsante per analizzare la scena")
+            Text("Inquadra la scena e premi Avvia")
                 .font(.caption).foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 12).padding(.vertical, 5).glass()
                 .allowsHitTesting(false)
@@ -183,61 +190,47 @@ struct FrameCorners: Shape {
     }
 }
 
-// Sotto il mirino: interruttore Direct, pulsante centrale di analisi, consigli del Coach.
-// Il pulsante centrale è l'unico comando di LUMIO DIRECT: analizza, rianalizza o annulla.
-struct LumioDirectControls: View {
+// Avvia e STOP: lo stesso posto, sempre a portata di pollice
+struct RunButton: View {
     @ObservedObject var director: DirectorModel
-    let directOn: Bool
-    let panelOn: Bool
-    let toggleDirect: () -> Void
-    let scan: () -> Void
-    let cancel: () -> Void
-    let togglePanel: () -> Void
-    var showsCoach = true       // nella fotocamera principale DIRECT c'è, il Coach no
+    let start: () -> Void
+    let stop: () -> Void
 
     var body: some View {
-        HStack(spacing: 18) {
-            IconButton(symbol: "viewfinder", label: directOn ? "Spegni LUMIO DIRECT: modalità manuale" : "Accendi LUMIO DIRECT",
-                       on: directOn, action: toggleDirect)
-            if directOn { pearl } else { Color.clear.frame(width: 58, height: 58) }
-            if showsCoach {
-                IconButton(symbol: "lightbulb", label: panelOn ? "Chiudi i consigli" : "Apri i consigli",
-                           on: panelOn, action: togglePanel)
-            } else { Color.clear.frame(width: 44, height: 44) }
-        }
-    }
-
-    private var stage: DirectStage { director.view.stage }
-
-    private var pearl: some View {
-        let scanning = stage == .analyzing
-        let active = stage == .guiding || stage == .ready
-        let size: CGFloat = active ? 44 : 58
-        let ready = stage == .ready && director.view.shootable
-        let colour = ready ? Color.directReady : Color.gold
-        return Button {
+        let running = director.isRunning, scanning = director.view.stage == .analyzing
+        Button {
             Haptics.tap()
-            if scanning { cancel() } else { scan() }
+            if running { stop() } else { start() }
         } label: {
             ZStack {
-                Circle().fill(.black.opacity(0.45))
-                Circle().strokeBorder(colour.opacity(0.35), lineWidth: 2)
-                if scanning {
-                    Circle().trim(from: 0, to: max(0.03, director.view.progress))
-                        .stroke(colour, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundStyle(colour)
-                } else {
-                    Image(systemName: active ? "arrow.clockwise" : "viewfinder.circle")
-                        .font(.system(size: active ? 16 : 24, weight: .light)).foregroundStyle(colour)
-                }
+                Circle().fill(running ? Color.amber : Color.gold).frame(width: 64, height: 64)
+                Circle().strokeBorder((running ? Color.amber : Color.gold).opacity(0.45), lineWidth: 1.5).frame(width: 76, height: 76)
+                // quanto manca: prima all'analisi, poi allo scatto
+                Circle().trim(from: 0, to: scanning ? director.view.progress : director.closing)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).frame(width: 74, height: 74)
+                Text(running ? "STOP" : "Avvia").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.ink)
             }
-            .frame(width: size, height: size)
-            .frame(width: 58, height: 58)
             .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
-        .animation(.easeOut(duration: 0.2), value: stage)
-        .accessibilityLabel(scanning ? "Annulla l'analisi" : active ? "Analizza di nuovo la scena" : "Analizza la scena")
+        .accessibilityLabel(running ? "Ferma, senza scattare" : "Avvia: LUMIO sceglie, ti guida e scatta una foto")
+    }
+}
+
+// In posizione, ma LUMIO non è sicuro del soggetto: decide chi fotografa
+struct YourTurnButton: View {
+    @ObservedObject var director: DirectorModel
+    let shoot: () -> Void
+
+    var body: some View {
+        Group {
+            if director.needsYou && director.view.shootable {
+                IconButton(symbol: "camera.circle", label: "Scatta tu", on: true, action: shoot)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: 50, height: 50)
     }
 }

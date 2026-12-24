@@ -1,7 +1,7 @@
 import Foundation
 
 // Legge una scena senza doverla riconoscere: contrasto, colore, bordi e linee.
-// È la rete di sicurezza di LUMIO DIRECT: quando Vision non trova oggetti, dice comunque
+// È la rete di sicurezza di «Scatta per me»: quando Vision non trova oggetti, dice comunque
 // quali zone attirano l'occhio e dove passa l'orizzonte. Logica pura, si prova con foto vere nei test.
 
 // MARK: orientamento

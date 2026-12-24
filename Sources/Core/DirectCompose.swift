@@ -1,6 +1,6 @@
 import Foundation
 
-// LUMIO DIRECT: elementi della scena, scelta della composizione e scatto automatico.
+// «Scatta per me»: elementi della scena, scelta della composizione e scatto automatico.
 // Logica pura (solo Foundation): si prova con i test, senza fotocamera.
 
 enum ElementKind: String, Equatable {

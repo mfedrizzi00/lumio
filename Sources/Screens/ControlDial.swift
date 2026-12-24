@@ -1,8 +1,11 @@
 import SwiftUI
 
-// Valori sotto il mirino e ghiera per regolarli
-extension CameraScreen {
-    var valueStrip: some View {
+// Valori sotto il mirino
+struct ValueStrip: View {
+    @ObservedObject var camera: CameraModel
+    @Binding var openControl: Control?
+
+    var body: some View {
         HStack(spacing: 0) {
             ForEach(camera.mode.controls(camera.controls)) { control in
                 Button {
@@ -28,13 +31,20 @@ extension CameraScreen {
         .padding(.horizontal, 8)
     }
 
-    func short(_ control: Control) -> String {
+    private func short(_ control: Control) -> String {
         switch control {
         case .shutter: return "S"
         case .focus: return "MF"
         default: return control.rawValue
         }
     }
+}
+
+// Ghiera per regolare un valore
+struct DialPanel: View {
+    @ObservedObject var camera: CameraModel
+    let control: Control
+    @AppStorage("magnify") private var magnify = true
 
     private func ticks(for control: Control) -> Int {
         switch control {
@@ -46,7 +56,7 @@ extension CameraScreen {
         }
     }
 
-    func dialPanel(_ control: Control) -> some View {
+    var body: some View {
         VStack(spacing: 6) {
             HStack {
                 Text(control == .aperture ? "ƒ variabile" : control.rawValue).eyebrow()

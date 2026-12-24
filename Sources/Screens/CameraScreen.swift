@@ -2,13 +2,11 @@ import SwiftUI
 import AVFoundation
 import AVKit
 
+// Camera Pro: nessun riquadro, consiglio o guida dell'IA. Quelli stanno in LUMIO Assist
 struct CameraScreen: View {
-    let startGuided: Bool
     let go: (Screen) -> Void
 
     @StateObject var camera = CameraModel()
-    @StateObject var guide = GuideModel()
-    @State var guideOn = false
     @AppStorage("grid") var showGrid = true
     @AppStorage("gridStyle") var gridStyle = GridStyle.thirds.rawValue
     @AppStorage("level") var showLevel = true
@@ -17,25 +15,16 @@ struct CameraScreen: View {
     @State var reticleOn = false
     @State var reticleRun = 0
     @State var latest: UIImage?          // l'ultima foto della Libreria, prima del primo scatto
-    @AppStorage("coach") var showCoach = true
     @Environment(\.scenePhase) var scenePhase
     @State var profiles = Profile.load()
     @State var openControl: Control?   // ghiera aperta
     @State var showTools = false
-    @State var showWhy = false
-    @State var lastReview: ShotReview?
     @State var showEditor = false
     @State var focusAnchor = UnitPoint.center
     @AppStorage("magnify") var magnify = true
-    @State var showLessons = false
-    @State var showCoachPanel = false   // i consigli del Coach si aprono solo su richiesta
-    @State var exercise: Lesson?
     @Namespace var modeLine
 
-    init(startGuided: Bool, go: @escaping (Screen) -> Void) {
-        self.startGuided = startGuided
-        self.go = go
-    }
+    init(go: @escaping (Screen) -> Void) { self.go = go }
 
     var busy: Bool { camera.recording || !camera.fusionStatus.isEmpty }
 
@@ -50,7 +39,7 @@ struct CameraScreen: View {
                     .zIndex(-1)
                 Spacer(minLength: 0)
                 if camera.mode == .pro { ExposureScale(offset: camera.meterOffset, focus: camera.focusState) }
-                if camera.mode != .auto { valueStrip }
+                if camera.mode != .auto { ValueStrip(camera: camera, openControl: $openControl) }
                 shutterBar
             }
             if showTools {
@@ -65,10 +54,8 @@ struct CameraScreen: View {
         }
         .foregroundStyle(.white)
         .onAppear {
-            guideOn = startGuided
-            camera.coachMode = startGuided
-            camera.setAnalysis(startGuided)
-            camera.setCoachDetail(startGuided)
+            // volti e scene non si analizzano: qui nessuno usa il risultato
+            camera.setAnalysis(false)
             camera.start()
         }
         .task {
@@ -76,27 +63,13 @@ struct CameraScreen: View {
                 Library.store.all.filter { $0.preview }.max { $0.added < $1.added }.flatMap { ShotStore.preview($0.id) }
             }.value
         }
-        .onDisappear {
-            guide.stop()
-            camera.pause()
-        }
+        .onDisappear { camera.pause() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                guide.stop()
                 camera.pause()
             } else if phase == .active && !showEditor {
                 camera.start()
             }
-        }
-        .onChange(of: guideOn) { _, on in
-            camera.coachMode = on
-            if !on { showCoachPanel = false }
-            camera.setAnalysis(on)
-        }
-        // le misure del Coach servono solo in AI Coach, non a DIRECT
-        .onChange(of: guideOn) { _, on in camera.setCoachDetail(on && startGuided) }
-        .sheet(isPresented: $showLessons) {
-            LessonsView { exercise = $0 }
         }
         // tasti volume e Camera Control
         .onCameraCaptureEvent { event in

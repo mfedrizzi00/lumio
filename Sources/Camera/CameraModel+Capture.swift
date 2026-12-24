@@ -2,7 +2,7 @@ import AVFoundation
 import UIKit
 
 extension CameraModel: AVCapturePhotoCaptureDelegate {
-    // Con LUMIO DIRECT in guida lo scatto passa prima da un ricontrollo; altrimenti scatta subito
+    // In «Scatta per me», durante la guida, lo scatto passa prima da un ricontrollo; altrimenti scatta subito
     func capture() {
         if directGate() { return }
         captureNow()
@@ -127,7 +127,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         }
         // in Libreria solo dopo che il file è al sicuro: niente voci senza foto
         ShotStore.add(data: data, id: id,
-                      origin: coachMode && directorOn ? .direct : .camera, place: place)
+                      origin: assist == .shoot ? .direct : .camera, place: place)
         Task {
             let saved = await vault.save(file, place: place) == .saved
             let done = used.isEmpty ? "Foto salvata" : "Salvata · " + used

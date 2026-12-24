@@ -29,7 +29,7 @@ struct LibrarySearchSheet: View {
                 dates
                 pick("Formato", model.formats, \.rawValue, $model.query.formats)
                 pick("Tipo", RecordKind.allCases, \.title, $model.query.kinds)
-                pick("Arriva da", RecordOrigin.allCases, \.rawValue, $model.query.origins)
+                pick("Arriva da", RecordOrigin.allCases, \.title, $model.query.origins)
                 pick("Dispositivo", model.cameras, \.self, $model.query.cameras)
                 pick("Obiettivo", model.lenses, \.self, $model.query.lenses)
                 span("ISO", isos, $model.query.iso)

@@ -225,13 +225,12 @@ extension CameraScreen {
             Haptics.tap()
             camera.apply(profile)
             if let value = profile.grid { showGrid = value }
-            if let value = profile.coach { showCoach = value }
             withAnimation(.lumio) { showTools = false }
         }
         .onLongPressGesture {
             var saved = camera.currentProfile(name: profile.name)
             saved.grid = showGrid
-            saved.coach = showCoach
+            saved.coach = profile.coach
             profiles[index] = saved
             Profile.save(profiles)
             Haptics.success()

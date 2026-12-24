@@ -35,7 +35,7 @@ extension CameraModel {
         let savedZoom = UserDefaults.standard.double(forKey: "zoom")
         let first = !Self.opened
         Self.opened = true
-        if configured && savedZoom > 0 && !first {
+        if configured && savedZoom > 0 && !first && assist == nil {
             DispatchQueue.main.async { self.setZoom(CGFloat(savedZoom), byUser: false) }
         }
     }
@@ -132,6 +132,8 @@ extension CameraModel {
         observers = [
             center.addObserver(forName: AVCaptureSession.wasInterruptedNotification,
                                object: session, queue: .main) { [weak self] note in
+                // una chiamata o un'altra app: lo scatto automatico si ferma
+                if self?.directActive == true { self?.cancelDirect() }
                 let code = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
                 let reason = code.flatMap { AVCaptureSession.InterruptionReason(rawValue: $0) }
                 switch reason {
@@ -175,6 +177,7 @@ extension CameraModel {
             },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
                                object: nil, queue: .main) { [weak self] _ in
+                if ProcessInfo.processInfo.thermalState == .critical, self?.directActive == true { self?.cancelDirect() }
                 let hot = ProcessInfo.processInfo.thermalState.rawValue
                     >= ProcessInfo.ThermalState.serious.rawValue
                 self?.warning = hot ? "Il telefono è caldo: meglio fare una pausa" : ""

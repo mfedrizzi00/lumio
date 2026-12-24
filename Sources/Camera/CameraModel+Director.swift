@@ -1,19 +1,18 @@
 import AVFoundation
 import UIKit
 
-// LUMIO DIRECT – ispirato al flusso di Pearl Camera: tocchi il pulsante di analisi → LUMIO sceglie il
-// soggetto più interessante → ti guida → blocca e sceglie l'obiettivo → scatti tu.
-// Usa l'analisi del Coach (viso, corpo, animali, oggetti, scena, tracciamento), la livella e le
-// fotocamere che l'iPhone ha davvero. Niente parte da solo: l'analisi parte solo dal pulsante.
+// «Scatta per me» di LUMIO Assist: premi Avvia → LUMIO sceglie il soggetto → ti guida → blocca
+// l'obiettivo → scatta quando tutto resta a posto. Usa i rilevatori del Coach, la livella e le
+// fotocamere che l'iPhone ha davvero. Niente parte da solo: serve sempre Avvia, e vale per una foto.
 extension CameraModel {
-    // attivo solo in AI Coach, in foto e se l'utente lo vuole
+    // pronto solo in «Scatta per me»
     func refreshDirector() {
-        let active = directorOn && coachMode && !isVideo
+        let active = assist == .shoot && !isVideo
         if active && !directActive {
-            // pronto, ma fermo: l'analisi parte solo quando l'utente tocca il pulsante
+            // pronto, ma fermo: l'analisi parte solo quando l'utente preme Avvia
             directActive = true
             director.reset()
-            // l'obiettivo lo sceglie DIRECT
+            // l'obiettivo lo sceglie LUMIO
             queue.async { self.autoLens = AutoLens() }
         } else if !active && directActive {
             directActive = false
@@ -22,15 +21,16 @@ extension CameraModel {
         }
     }
 
-    // Pulsante di analisi: nuova scansione della scena
+    // Avvia: nuova scansione della scena
     func restartDirect() {
-        guard directorOn, coachMode, !isVideo else { return }
+        guard directActive else { return }
         coach.setDirector(true)
         director.warning = nil
         director.lensNote = ""
         director.lensLabel = ""
         director.title = ""
         director.checking = false
+        director.rearm()
         director.turn = .none
         updateTurn()
         coach.setTurn(director.turn)
@@ -39,7 +39,7 @@ extension CameraModel {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    // Annulla l'analisi o la guida: si torna al mirino libero
+    // STOP: si torna al mirino libero, senza scattare
     func cancelDirect() {
         coach.setDirector(false)
         director.reset()
@@ -52,7 +52,7 @@ extension CameraModel {
     private var manualControls: Bool { !values.isEmpty || aperture != nil || macroOn }
 
     @MainActor func directorSample(_ sample: DirectorSample) {
-        guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0 else { return }
+        guard directActive, fusionStatus.isEmpty, countdown == 0 else { return }
         let stage = director.session.view.stage
         guard stage == .analyzing || director.session.isActive else { return }
         // una lettura rimasta in coda dalla fase precedente non vale per questa
@@ -83,18 +83,19 @@ extension CameraModel {
         // fuoco e distanza si leggono sulla coda della fotocamera
         queue.async {
             let adjusting = self.device?.isAdjustingFocus ?? true
+            let measuring = self.device?.isAdjustingExposure ?? true
             // posizione della messa a fuoco: valori bassi = soggetto vicino (stima, non è una misura in metri)
             let near = (self.device?.lensPosition ?? 1) < 0.35
             DispatchQueue.main.async {
                 let env = DirectEnv(lens: current.0, zoom: current.1, options: current.2, near: near,
                                     userHold: hold, focusSettled: !adjusting, steady: steady)
-                self.directorStep(input, env)
+                self.directorStep(input, env, exposed: !measuring)
             }
         }
     }
 
-    @MainActor private func directorStep(_ input: DirectorInput, _ env: DirectEnv) {
-        guard directorOn, coachMode, !isVideo, fusionStatus.isEmpty else { return }
+    @MainActor private func directorStep(_ input: DirectorInput, _ env: DirectEnv, exposed: Bool) {
+        guard directActive, fusionStatus.isEmpty else { return }
         let before = director.session.view.stage
         let view = director.session.update(input, env: env)
         if view != director.view { director.view = view }
@@ -131,6 +132,31 @@ extension CameraModel {
             }
         }
         if view.stage == .ready && view.shootable && director.warning != nil { director.warning = nil }
+        autoShot(view, exposed: exposed, now: input.now)
+    }
+
+    // Composizione, soggetto, fuoco, stabilità, obiettivo ed esposizione: se restano a posto, scatta.
+    // Senza un soggetto preciso LUMIO non è sicuro: lo dice, e scatti tu
+    @MainActor private func autoShot(_ view: DirectView, exposed: Bool, now: Double) {
+        let yours = view.stage == .ready && !director.session.trustsSubject
+        if director.needsYou != yours { director.needsYou = yours }
+        switch director.gate.update(ok: director.session.allSet && exposed && !director.checking, now: now) {
+        case .wait:
+            if director.closing != 0 { director.closing = 0 }
+        case .closing(let part):
+            if director.closing == 0 { Haptics.tick() }
+            director.closing = max(part, 0.01)
+        case .fire:
+            finishRun()
+            shoot()
+            Haptics.success()
+        }
+    }
+
+    // Una foto per ogni Avvia: dopo lo scatto si torna fermi
+    @MainActor private func finishRun() {
+        coach.setDirector(false)
+        director.reset()
     }
 
     @MainActor private func keepCurrentLens() {
@@ -170,10 +196,9 @@ extension CameraModel {
 
     // MARK: CAPTURE
 
-    // true = LUMIO DIRECT gestisce lo scatto (ricontrollo); false = si scatta come sempre
+    // true = la guida è in corso e gestisce lo scatto (ricontrollo); false = si scatta come sempre
     func directGate() -> Bool {
-        guard directorOn, coachMode, !isVideo, !recording, fusionStatus.isEmpty, countdown == 0,
-              director.session.isActive else { return false }
+        guard directActive, fusionStatus.isEmpty, countdown == 0, director.session.isActive else { return false }
         if director.checking { return true }
         director.checking = true
         Task { @MainActor in
@@ -183,8 +208,8 @@ extension CameraModel {
                 self.director.warning = DirectWarning(text: problem)
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
             } else {
-                self.director.warning = nil
-                self.captureNow()
+                self.finishRun()
+                self.shoot()
             }
         }
         return true
@@ -224,8 +249,8 @@ extension CameraModel {
     }
 
     // "Scatta comunque" dopo un avviso
-    func shootAnyway() {
-        director.warning = nil
-        captureNow()
+    @MainActor func shootAnyway() {
+        finishRun()
+        shoot()
     }
 }

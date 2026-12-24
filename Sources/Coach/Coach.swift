@@ -20,7 +20,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var command = LockCommand.none
     private var turn = Turn.none
     private enum LockCommand { case none, lock(Box, refine: Bool), unlock }
-    // LUMIO DIRECT, solo sulla coda dei fotogrammi. Le posizioni sono in coordinate dritte
+    // «Scatta per me», solo sulla coda dei fotogrammi. Le posizioni sono in coordinate dritte
     private var locked = false
     private var tracking: VNDetectedObjectObservation?
     private var sequence = VNSequenceRequestHandler()
@@ -51,7 +51,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.unlock()
     }
 
-    // LUMIO DIRECT: accende l'analisi. Spento non costa nulla
+    // «Scatta per me»: accende l'analisi. Spento non costa nulla
     func setDirector(_ on: Bool) {
         lock.lock()
         directorOn = on
@@ -186,7 +186,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                                    movement: movement))
     }
 
-    // MARK: LUMIO DIRECT
+    // MARK: «Scatta per me»
 
     // Il fotogramma ridotto e raddrizzato: da qui in poi le coordinate sono quelle di chi fotografa
     private func upright(_ pixels: CVPixelBuffer, _ turned: Turn) -> CGImage? {

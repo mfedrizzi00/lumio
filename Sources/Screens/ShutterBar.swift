@@ -8,35 +8,13 @@ extension CameraScreen {
                 Spacer()
                 shutter
                 Spacer()
-                // a destra DIRECT; dov'è già aperto o non serve resta lo spazio, per tenere lo scatto al centro
-                if startGuided || camera.isVideo { Color.clear.frame(width: 50, height: 50) } else { directButton }
+                // a destra resta lo spazio, per tenere lo scatto al centro
+                Color.clear.frame(width: 50, height: 50)
             }
             .padding(.horizontal, 36)
             modeSwitch
         }
         .padding(.top, 4)
-    }
-
-    private var directButton: some View {
-        Button {
-            Haptics.tap()
-            withAnimation(.lumio) {
-                openControl = nil
-                if !guideOn { camera.directorOn = true }
-                guideOn.toggle()
-            }
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: "viewfinder").font(.system(size: 20, weight: .light))
-                Text("DIRECT").font(.system(size: 8, weight: .semibold)).tracking(0.8)
-            }
-            .foregroundStyle(guideOn ? Color.gold : Color.white)
-            .frame(width: 50, height: 50)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .disabled(busy)
-        .accessibilityLabel(guideOn ? "Chiudi LUMIO DIRECT" : "Apri LUMIO DIRECT")
     }
 
     private var pauseButton: some View {
@@ -56,50 +34,14 @@ extension CameraScreen {
     }
 
     private var thumbnail: some View {
-        Button {
-            Haptics.tap()
-            // senza scatti nuovi si apre la Libreria
-            guard camera.lastShot != nil else { return go(.gallery) }
+        ShotThumbnail(shot: camera.lastShot, latest: latest) { go(.gallery) } onOpen: {
             showEditor = true
-            guide.stop()
             camera.pause()
-        } label: {
-            Color.graphite
-                .overlay {
-                    if let shot = camera.lastShot ?? latest {
-                        Image(uiImage: shot).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "photo").font(.system(size: 18, weight: .light))
-                            .foregroundStyle(Color.muted)
-                    }
-                }
-                .frame(width: 50, height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-                .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.hairline))
         }
-        .buttonStyle(PressStyle())
         .disabled(busy)
-        .contextMenu { Button("Apri la Libreria", systemImage: "square.grid.2x2") { go(.gallery) } }
-        .accessibilityLabel(camera.lastShot == nil ? "Libreria" : "Modifica ultima foto")
     }
 
-    private var shutter: some View {
-        Button {
-            Haptics.tap()
-            camera.capture()
-        } label: {
-            ZStack {
-                Circle().strokeBorder(Color.gold, lineWidth: 1.5).frame(width: 76, height: 76)
-                RoundedRectangle(cornerRadius: camera.recording ? 8 : 32)
-                    .fill(camera.isVideo ? Color.amber : Color.white)
-                    .frame(width: camera.recording ? 32 : 64, height: camera.recording ? 32 : 64)
-            }
-            .animation(.lumio, value: camera.recording)
-            .animation(.lumio, value: camera.isVideo)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(camera.isVideo ? (camera.recording ? "Ferma video" : "Registra") : "Scatta")
-    }
+    private var shutter: some View { ShutterButton(recording: camera.recording, isVideo: camera.isVideo) { camera.capture() } }
 
     private var modeSwitch: some View {
         HStack(spacing: 20) { ForEach(CaptureMode.allCases, id: \.self) { mode($0) } }
@@ -112,11 +54,8 @@ extension CameraScreen {
         return Button {
             guard !active else { return }
             Haptics.tick()
-            guide.stop()
             withAnimation(.lumio) {
                 openControl = nil
-                // il coach vale per le foto: tornando da Video si riapre se eri entrato da lì
-                if video { guideOn = false } else if camera.isVideo { guideOn = startGuided }
                 camera.setVideoMode(video)
                 if !video { camera.setPro(target == .pro) }
             }
@@ -133,5 +72,60 @@ extension CameraScreen {
             .frame(width: 60, height: 30)
             .contentShape(Rectangle())
         }
+    }
+}
+
+// L'ultimo scatto: si apre nello Studio. Senza scatti nuovi si apre la Libreria
+struct ShotThumbnail: View {
+    let shot: UIImage?
+    let latest: UIImage?
+    let onGallery: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            if shot == nil { onGallery() } else { onOpen() }
+        } label: {
+            Color.graphite
+                .overlay {
+                    if let image = shot ?? latest {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 18, weight: .light))
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.hairline))
+        }
+        .buttonStyle(PressStyle())
+        .contextMenu { Button("Apri la Libreria", systemImage: "square.grid.2x2") { onGallery() } }
+        .accessibilityLabel(shot == nil ? "Libreria" : "Modifica ultima foto")
+    }
+}
+
+struct ShutterButton: View {
+    var recording = false
+    var isVideo = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            ZStack {
+                Circle().strokeBorder(Color.gold, lineWidth: 1.5).frame(width: 76, height: 76)
+                RoundedRectangle(cornerRadius: recording ? 8 : 32)
+                    .fill(isVideo ? Color.amber : Color.white)
+                    .frame(width: recording ? 32 : 64, height: recording ? 32 : 64)
+            }
+            .animation(.lumio, value: recording)
+            .animation(.lumio, value: isVideo)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(isVideo ? (recording ? "Ferma video" : "Registra") : "Scatta")
     }
 }
