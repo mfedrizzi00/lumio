@@ -63,6 +63,8 @@ I motori Apple su Mac hanno rifiutato di scrivere HEIF nelle prove con qualità 
 
 ## Test
 
+Versione compilata e provata: commit `9fc5e8c`. Dopo sono cambiati solo i testi di questo report e dell'audit.
+
 ### Superati
 
 | Prova | Risultato |
@@ -71,7 +73,7 @@ I motori Apple su Mac hanno rifiutato di scrivere HEIF nelle prove con qualità 
 | Core in modalità Swift 6 | compila |
 | Progetto Xcode | nessun sorgente mancante, lingua italiana presente |
 | Compilazione iOS su Codemagic, Xcode 27.2 | riuscita, IPA creata |
-| Prove con i motori Apple su Mac | @@MAC@@ |
+| Prove con i motori Apple su Mac | 16 su 16, 4 nuove. Lo stacking di prova risulta 1,8 volte più nitido dello scatto migliore |
 
 I test nuovi controllano: spostamento delle cartelle (anche se bloccato o con doppioni), pulizia dei file di passaggio, video illeggibili, progetti non modificati, ordine dei salvataggi, rapporto del tele, obiettivi, doppioni in Libreria, risoluzione dell'unione. Su Mac: HDR, stacking, scatti di scene diverse e scrittura HEIF.
 

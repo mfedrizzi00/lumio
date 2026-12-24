@@ -1,5 +1,7 @@
 # LUMIO – Fase 13: report dell’audit
 
+> Aggiornamento del 24 dicembre: I1–I5, I7, I8, I10–I16, C4 e M8 sono corretti nel codice. Vedi `CORREZIONI-FASE-13.md`.
+
 24 dicembre 2026
 
 LUMIO è completa nelle funzioni, ma non è pronta per l’App Store: restano 4 problemi critici e 16 importanti. Non ho trovato funzioni simulate, crash certi o punti in cui un originale venga sovrascritto.
