@@ -834,3 +834,48 @@ Primo passo del progetto Autonomous Photographer: quattro difetti trovati nell'a
 4. La vibrazione finale arriva insieme a «Salvata».
 5. Togli a LUMIO il permesso di Foto e scatta: vibrazione diversa e avviso. Poi ridai il permesso: la foto deve arrivare.
 6. Camera Pro: tocco, blocco del fuoco, RAW e flash come prima.
+
+## Fase 2 di LUMIO Assist – misure reali su iPhone (ramo `fase-2-misure-iphone`, da `fase-14-correzioni-scatto`)
+
+Prima di costruire il nuovo motore servono numeri veri. Prima di questa fase LUMIO non registrava nessun tempo, memoria, batteria o risultato: la strumentazione è stata aggiunta.
+
+### Dove si trova
+LUMIO Assist → **Misure**, in fondo. È spenta finché non accendi «Registra le misure». Spenta non scrive nulla.
+
+### Com'è fatta
+- `Core/Lab*.swift`: dati, statistiche, archivio, schede delle prove e rapporto. Logica pura, provata con i test.
+- `Lab/LabCamera.swift`: una fotocamera a parte, preparata come quella di «Scatta per me». Camera Pro e gli scatti normali non passano da qui.
+- `Lab/LabCamera.swift`, `LabFrameTap`: passa i fotogrammi al `Coach` vero e misura quanto ci mette. Il codice del Coach non cambia.
+- `Lab/LabRunner.swift`: esegue le sette prove, una alla volta.
+- File esistenti toccati: solo `ContentView` (una schermata in più) e `AssistView` (la voce «Misure»).
+
+### Le sette prove
+| N. | Prova | Che cosa misura |
+| --- | --- | --- |
+| 1 | Scatti e file | Tempi di scatto, dimensioni e peso di HEIF, JPEG e ProRAW, suono |
+| 2 | Altri obiettivi | Le stesse cose con ultra-grandangolo e tele, più il cambio di obiettivo |
+| 3 | Avvio di Scatta per me | Primo fotogramma e prima proposta, con la modalità vera |
+| 4 | Tempi di analisi | Ogni rilevatore di Vision, a 1024, 2048 e 4032 pixel e su 6 riquadri |
+| 5 | Riconoscimento | Nove tipi di soggetto, 10 inquadrature ciascuno. Giudichi tu |
+| 6 | Dieci minuti | Memoria, stato termico, batteria e fotogrammi, con e senza riconoscimento |
+| 7 | Sotto carico | Scatto e riconoscimento a riposo e con il processore occupato |
+
+### Dati e foto
+- Le foto di prova si misurano in memoria. La scrittura si prova su un file temporaneo, tolto subito. Non passano da Foto né dalla Libreria.
+- L'archivio (`misure.jsonl`) sta solo sull'iPhone e contiene numeri e risposte: nessuna immagine, nessuna posizione. LUMIO non invia niente: il rapporto lo condividi tu.
+- Il rapporto separa sempre misurati, stimati, non verificabili e confronto con gli obiettivi.
+
+### Che cosa iOS non permette di misurare
+Temperatura in gradi (solo quattro stati), consumo della sola LUMIO, batteria più fine di circa 5 punti, istante reale della luce sul sensore. Core ML: nel progetto non c'è nessun modello.
+
+### Verifiche
+- **Test Core:** 321 superati su 321 con Swift 6.2.1 e 6.4.3 (Linux). I nuovi sono 16.
+- **Controllo dei tipi delle schermate nuove:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
+- **Compilazione iOS completa:** NON ancora fatta. Si fa su Codemagic.
+- **iPhone:** nessuna misura ancora raccolta.
+
+### Limiti
+- Le misure valgono per quel telefono, quella versione di iOS e quella luce.
+- «Comando → istante dell'immagine» usa l'orario che il sistema scrive nella foto. Può essere negativo: con lo scatto a ritardo zero l'immagine è di un attimo prima del comando.
+- La prova 5 guarda un fotogramma solo. «Scatta per me» ne guarda diversi prima di decidere, quindi può fare un po' meglio.
+- La prova 6 fa lavorare il riconoscimento senza pause: è il caso peggiore.

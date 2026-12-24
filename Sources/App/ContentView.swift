@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Screen: Equatable {
-    case home, camera, assist, learn, shoot, editor, gallery, fusion, video
+    case home, camera, assist, learn, shoot, lab, editor, gallery, fusion, video
 }
 
 struct ContentView: View {
@@ -26,7 +26,7 @@ struct ContentView: View {
                         go(target)
                     }
                 case .assist:
-                    AssistView(onBack: { go(.home) }) { mode, chosen in
+                    AssistView(onBack: { go(.home) }, onLab: { go(.lab) }) { mode, chosen in
                         lesson = chosen
                         go(mode == .learn ? .learn : .shoot)
                     }
@@ -40,6 +40,8 @@ struct ContentView: View {
                         if target == .gallery { back = .shoot }
                         go(target)
                     }
+                case .lab:
+                    LabView { go(.assist) }
                 case .editor:
                     EditorView(entry: editing) {
                         editing = nil

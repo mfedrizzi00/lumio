@@ -3,6 +3,7 @@ import SwiftUI
 // Ingresso di LUMIO Assist: due modalità e le lezioni
 struct AssistView: View {
     let onBack: () -> Void
+    let onLab: () -> Void
     let start: (AssistMode, Lesson?) -> Void
     @State private var showLessons = false
     @State private var chosen: Lesson?
@@ -25,6 +26,14 @@ struct AssistView: View {
                     .padding(.horizontal, 18).frame(minHeight: 56)
                     .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                // diagnostica interna: spenta finché non la accendi tu
+                Button {
+                    Haptics.tap()
+                    onLab()
+                } label: {
+                    Text("Misure").font(.system(size: 13)).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
             }
