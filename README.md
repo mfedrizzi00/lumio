@@ -9,8 +9,9 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/App` | avvio e navigazione |
 | `Sources/Core` | logica pura, senza iPhone: è quella coperta dai test |
 | `Sources/Camera` | sessione, comandi, scatto, video, profili, scatti multipli, livella |
-| `Sources/Screens` | schermata Home e Fotocamera |
-| `Sources/Coach` | consigli, guida, voto |
+| `Sources/Screens` | schermata Home e Camera Pro |
+| `Sources/Assist` | LUMIO Assist: ingresso, schermata con le due modalità, scheda della foto (Fase 14) |
+| `Sources/Coach` | lettura della scena, consigli, lezioni, voto: usati solo da LUMIO Assist |
 | `Sources/Fusion` | Focus Fusion: interfaccia e file; fusione rapida della fotocamera |
 | `Native` | calcoli in C: fusione, pennello, cielo, filtro audio, stabilizzazione |
 | `Resources` | foto fissa della Home |
@@ -761,3 +762,44 @@ Report completo: `CORREZIONI-FASE-13.md`. L'audit di partenza: `AUDIT-FASE-13.md
 - **Fotocamera**: HDR e Focus stacking usano `Fusion/QuickFusion.swift`, cioè il motore di Focus Fusion. La notte resta com'era.
 - **Video Studio**: salvataggi in fila (`SaveQueue`), originali iCloud con percentuale e Annulla, luce continua in Video.
 - **Compatibilità**: rapporto del tele letto dal telefono, solo obiettivi presenti nella Regia, nessuna chiave privata di Foto, italiano dichiarato.
+
+## Fase 14 – LUMIO Assist, passo 1: Home e accessi (ramo `fase-14-assist-accessi`, da `fase-13-correzioni`)
+
+Sostituisce gli accessi descritti nelle fasi 5, 6, 10 e 12: AI Coach e DIRECT non sono più voci separate.
+
+### Cosa cambia
+- **Home:** sotto la scheda Fotocamera, che resta uguale, c'è **LUMIO Assist**. Studio, Fusion, Video Studio e Libreria come prima.
+- **LUMIO Assist** ha due modalità, più le Lezioni:
+  - **Impara e migliora:** i consigli di AI Coach, lo scatto manuale e il commento alla foto.
+  - **Scatta per me:** parte solo con Avvia, sceglie il soggetto, guida e scatta da solo. STOP è sempre visibile.
+- **Camera Pro:** tolti il pulsante DIRECT e tutto il codice dell'assistente. Il resto dell'interfaccia non cambia.
+- **Preferenze separate:** quello che si cambia in Assist non modifica le impostazioni di Camera Pro.
+- **Regia:** «Fai tu» diventa «Prepara». Imposta obiettivo e apertura, non scatta.
+
+### Scatto automatico
+`CaptureGate` (`Core/Assist.swift`) scatta solo se per 0,8 secondi di fila restano veri tutti questi punti: soggetto presente e riconosciuto con precisione, posizione giusta, obiettivo applicato, fuoco ed esposizione fermi, telefono fermo. Se uno manca, il conto riparte da zero.
+- Un anello color ambra si chiude prima dello scatto.
+- Una sola foto per ogni Avvia.
+- Se il soggetto non è certo, LUMIO non scatta da sola: chiede di farlo a te.
+- Chiamata, app in secondo piano o telefono troppo caldo fermano la modalità.
+
+### Verifiche
+- **Test Core:** 300 superati su 300 con Swift 6.2.1 e 6.4.3 (Linux); 301 su 301 sul Mac di Codemagic. I nuovi sono 10, tra cui 2.000 sequenze a caso in cui lo scatto non parte mai in anticipo né due volte.
+- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Release, commit `8726f18`), IPA creata. Le modifiche successive riguardano solo questo README.
+- **Prove con i motori Apple (stessa compilazione):** 16 superate su 16.
+- **iPhone:** niente di questo passo è stato provato.
+
+### Limiti
+- Il riconoscimento è ancora quello di prima: soggetti lontani o piccoli possono sfuggire. Il motore nuovo è la Fase B.
+- Lo scatto automatico non controlla ancora le luci bruciate né i movimenti improvvisi nella scena (Fase D).
+- In Assist il formato si vede ma si sceglie in Camera Pro.
+
+### Da provare su iPhone
+1. Home: LUMIO Assist si apre; Studio, Fusion, Video Studio e Libreria come prima.
+2. Camera Pro: nessun DIRECT né consigli; foto, RAW, video, HDR e obiettivi come prima.
+3. Impara e migliora: consigli, scatto, commento alla foto, una lezione con la prova.
+4. Scatta per me: Avvia su un oggetto vicino; anello, una sola foto, poi fermo.
+5. STOP durante la guida e durante l'anello: nessuna foto.
+6. Muovere il telefono mentre l'anello si chiude: il conto riparte.
+7. Mettere l'app in secondo piano durante la guida: al ritorno è ferma e non scatta.
+8. Cambiare impostazioni in Assist e tornare in Camera Pro: devono essere quelle di prima.
