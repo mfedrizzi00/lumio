@@ -871,11 +871,26 @@ Temperatura in gradi (solo quattro stati), consumo della sola LUMIO, batteria pi
 ### Verifiche
 - **Test Core:** 321 superati su 321 con Swift 6.2.1 e 6.4.3 (Linux). I nuovi sono 16.
 - **Controllo dei tipi delle schermate nuove:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
-- **Compilazione iOS completa:** NON ancora fatta. Si fa su Codemagic.
-- **iPhone:** nessuna misura ancora raccolta.
+- **Compilazione iOS completa:** riuscita su Codemagic (fatta dall'autore), app installata.
+- **iPhone 18 Pro, iOS 27.2.1, 24 dicembre 2026:** prove eseguite. Sei valide, la 5 chiusa come parziale.
+
+### Risultati su iPhone (mediane misurate)
+| Prova | Risultato |
+| --- | --- |
+| 1 e 2 | Foto pronta a 12 MP in 239–299 ms, a 48 MP in 623–989 ms. Primo scatto a 48 MP HEIF: 1012–1057 ms. Cambio obiettivo: circa 875 ms, il primo passaggio al tele 1401 e 1716 ms |
+| 3 | Proposta in 2,6–2,9 s, 5 avvii su 5 (2,5 s sono un'attesa fissa nel codice). Memoria massima 251 MB |
+| 4 | Riconoscimento completo: 19 ms a 1024 px, 24 a 4032, 147 su 6 riquadri |
+| 5 (parziale) | Tipo giusto: persone 6 su 6, animali 6 su 11, veicoli 0 su 7. Le altre sei categorie NON misurate |
+| 6 | 10 minuti, stato termico sempre normale. Memoria 85 MB con la sola fotocamera, 136 con il riconoscimento, stabile. Batteria non valutabile: iOS la mostra a scatti del 5% |
+| 7 | Con 4 lavori continui su 6 core la foto resta pronta in 275 ms, stato termico normale |
+
+Punto debole: il riconoscimento, non la velocità. Nessun modello AI scelto.
+
+**Non ancora misurati:** batteria, tempo di scatto manuale contro qualità automatica, soglia di mosso e fuori fuoco, calore al sole o a telefono già caldo, Core ML.
 
 ### Limiti
 - Le misure valgono per quel telefono, quella versione di iOS e quella luce.
 - «Comando → istante dell'immagine» usa l'orario che il sistema scrive nella foto. Può essere negativo: con lo scatto a ritardo zero l'immagine è di un attimo prima del comando.
+- Nella prova 5 la risposta «dentro un riquadro?» è troppo generosa: molti riquadri coprono quasi tutta la foto. Vale solo il tipo indicato dai rilevatori.
 - La prova 5 guarda un fotogramma solo. «Scatta per me» ne guarda diversi prima di decidere, quindi può fare un po' meglio.
 - La prova 6 fa lavorare il riconoscimento senza pause: è il caso peggiore.
