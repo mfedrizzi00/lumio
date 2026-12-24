@@ -724,7 +724,8 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - **Controllo dei tipi (Linux, 6.2.1):** navigazione, Home, Studio e Video Studio passano il compilatore con librerie Apple *finte*. **Non** è una compilazione iOS: un nome sbagliato in una API di Apple può sfuggire.
 - **AI Coach, DIRECT, fotocamera e Fusion:** le cartelle `Camera`, `Coach` e `Fusion` sono identiche alla Fase 11, che Codemagic ha compilato. In Core sono cambiate solo le espressioni alleggerite, coperte dai test.
 - **Libreria:** cambiati solo il pulsante «Video Studio» sui video e la registrazione dei montaggi esportati. Queste righe non sono nel controllo dei tipi.
-- **Compilazione iOS completa: NON eseguita.** Tentata su due Mac di GitHub, rimasti in coda. Si fa su Codemagic.
+- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Xcode, configurazione Release, commit `afdf982`), IPA creata. Superato lì anche `swift test`, con il test sul GPS nei file.
+- **Prove con i motori Apple (passo informativo): almeno un test su 12 fallito.** Non blocca l'IPA.
 - **iPhone:** niente di questa fase è stato provato.
 
 ### Limiti

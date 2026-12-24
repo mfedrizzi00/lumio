@@ -38,7 +38,16 @@ workflows:
       # dopo l'IPA e senza bloccare nulla: Vision e Core Image sulle foto di esempio
       - name: Prove con i motori Apple (solo informativo)
         ignore_failure: true
-        script: LUMIO_MAC=1 swift test --scratch-path .build-mac --filter MacImageTests
+        # il log intero va in prove-apple.txt; a schermo resta il riepilogo, con i test falliti in fondo
+        script: |
+          esito=0
+          LUMIO_MAC=1 swift test --scratch-path .build-mac --filter MacImageTests > prove-apple.txt 2>&1 || esito=$?
+          grep -E "^(VIDEO|MOTORE|MASCHERE) |Executed [0-9]+ test" prove-apple.txt || true
+          echo "===== TEST FALLITI: copia da qui ====="
+          grep -E "error: |Fatal error|Test Case .* failed" prove-apple.txt | head -60 || true
+          echo "===== fino a qui ====="
+          exit $esito
     artifacts:
       - Lumio.ipa
       - compilazione.txt
+      - prove-apple.txt
