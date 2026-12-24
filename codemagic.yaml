@@ -10,6 +10,7 @@ workflows:
         script: |
           curl -sL -o v.zip https://github.com/ultralytics/assets/releases/download/v0.0.0/VisDrone2019-DET-val.zip && unzip -q v.zip
           sw_vers; xcrun swiftc -O vision.swift -o vision && ./vision VisDrone2019-DET-val/images | tee vision.txt
+          python3 -m venv n && n/bin/pip -q install numpy && n/bin/python esito.py
       - name: Core ML
         ignore_failure: true
         script: |
