@@ -23,6 +23,7 @@ final class LabRunner: ObservableObject {
     private let load = LabLoad()
     private var run = ""
     private var test = 0
+    private var attempt = 0             // prova 5: distingue una «Prova» da quella dopo
 
     // MARK: annotare
 
@@ -360,13 +361,15 @@ final class LabRunner: ObservableObject {
     func look() {
         guard test == 5, stage == .running, !looking, seen == nil, let c = camera else { return }
         looking = true
+        attempt += 1
+        let mine = attempt
         c.tap.next { image, sample in
             Task { @MainActor in await self.judge(image, sample) }
         }
         // nessun fotogramma: non si resta appesi
         Task {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
-            if self.looking && self.seen == nil { self.looking = false }
+            if self.attempt == mine && self.looking && self.seen == nil { self.looking = false }
         }
     }
 
