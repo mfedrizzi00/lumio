@@ -835,6 +835,20 @@ Primo passo del progetto Autonomous Photographer: quattro difetti trovati nell'a
 5. Togli a LUMIO il permesso di Foto e scatta: vibrazione diversa e avviso. Poi ridai il permesso: la foto deve arrivare.
 6. Camera Pro: tocco, blocco del fuoco, RAW e flash come prima.
 
+## Fasi 3 e 4 di LUMIO Assist – materiale di prova e gara dei modelli (ramo `fase-3-4-progetto`, da `fase-2-misure-iphone`)
+
+Solo progetto e strumenti: **il codice dell'app non cambia e nessun modello AI è stato integrato o scelto.** Non serve ricompilare.
+
+- **Documento:** `Documenti/Fase-3-4-progetto.md`. Contiene modelli, licenze, architettura, protocollo e piano.
+- **Pagina per annotare le foto:** `Strumenti/fase-3/LUMIO-materiale-di-prova.html`. Si apre con un doppio clic, non usa internet e blocca ogni connessione. Istruzioni in `Strumenti/fase-3/LEGGIMI.md`.
+- **Foto personali:** mai in questo repository, che è pubblico.
+
+### Verifiche
+- **Logica della pagina:** 19 prove superate su 19 (`node Strumenti/fase-3/prova.js`).
+- **Pagina in Chrome:** 21 controlli superati su 21 con file inventati: annotazione, video, ripresa del lavoro, gruppi, sigillo, risultati, nessuna richiesta di rete. Non provata su Windows né su Safari.
+- **Test Core:** non rieseguiti, perché `Sources` e `Tests` sono identici alla Fase 2 (321 su 321).
+- **Compilazione iOS e iPhone:** nessuna prova nuova in questa fase.
+
 ## Fase 2 di LUMIO Assist – misure reali su iPhone (ramo `fase-2-misure-iphone`, da `fase-14-correzioni-scatto`)
 
 Prima di costruire il nuovo motore servono numeri veri. Prima di questa fase LUMIO non registrava nessun tempo, memoria, batteria o risultato: la strumentazione è stata aggiunta.

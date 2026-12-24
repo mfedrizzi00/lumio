@@ -1,0 +1,51 @@
+// node prova.js  → prove della logica, con dati inventati apposta e risposte note
+const L = require('./logica.js'), assert = require('assert');
+let n = 0; const prova = (nome, f) => { f(); n++; console.log('ok', nome); };
+const F = (nome, luogo, giorno, soggetti = [], extra = {}) => ({ nome, genere: 'foto', larghezza: 8064, altezza: 6048, luogo, giorno, luce: 'sole', vuota: !soggetti.length, soggetti, zone: [], ...extra });
+const S = (tipo, r, e = {}) => ({ tipo, riquadro: r, distanza: 'medio', visibilita: 'intero', difficolta: 'media', ...e });
+const vic = (a, b, e = 1e-9) => assert(Math.abs(a - b) < e, `${a} ≠ ${b}`);
+
+prova('somiglianza tra riquadri', () => { vic(L.somiglianza([0, 0, 1, 1], [0, 0, 1, 1]), 1); vic(L.somiglianza([0, 0, .5, 1], [.5, 0, .5, 1]), 0); vic(L.somiglianza([0, 0, .2, .2], [.1, 0, .2, .2]), 1 / 3); });
+prova('misura riportata a 12 MP', () => vic(L.lato([0, 0, .01, .02], F('a', 'x', '2026-12-24')), Math.max(80.64, 120.96) / 2));
+prova('stessa scena anche se il luogo è scritto diverso', () => assert.equal(L.scena(F('a', ' Cascina  Però ', '2026-12-24')), L.scena(F('b', 'cascina pero', '2026-12-24'))));
+prova('una foto incompleta viene segnalata', () => { const f = F('a', '', '', [{ tipo: 'auto', riquadro: [0, 0, 1, 1] }], { vuota: false }); assert.equal(L.mancanze([f])[0][1].length, 5); assert.equal(L.mancanze([F('b', 'x', '2026-12-24')]).length, 0); });
+
+function raccolta(scene, r) {           // 200 foto e 20 video sparsi in N scene
+  const f = [], t = L.TIPI.map(x => x[0]);
+  for (let i = 0; i < 220; i++) { const s = Math.floor(r() * scene), k = 1 + Math.floor(r() * 3); f.push(F('f' + i, 'luogo ' + s, '2026-12-' + String(1 + s % 28).padStart(2, '0'), i % 10 === 3 ? [] : Array.from({ length: k }, () => S(t[Math.floor(r() * t.length)], [r() * .5, r() * .5, .1, .1], { distanza: r() < .3 ? 'lontano' : 'medio', visibilita: r() < .2 ? 'parte' : 'intero' })), i >= 200 ? { genere: 'video' } : {})); }
+  return f;
+}
+let seme = 7; const caso = () => (seme = (seme * 16807) % 2147483647) / 2147483647;
+prova('gruppi: 40 raccolte diverse, nessuna scena divisa, quote rispettate', () => {
+  for (let i = 0; i < 40; i++) {
+    const f = raccolta(25 + i, caso), d = L.dividi(f, i, 20), g = x => d.gruppi[L.scena(x)];
+    assert.deepEqual(d.errori, []);
+    const per = {}; f.forEach(x => { const k = L.scena(x); per[k] = per[k] || new Set(); per[k].add(g(x)); }); assert(Object.values(per).every(x => x.size === 1));
+    const c = L.GRUPPI.map(q => f.filter(x => x.genere === 'foto' && g(x) === q).length); assert.equal(c[0] + c[1] + c[2], 200); assert(Math.abs(c[0] - 100) <= 20 && Math.abs(c[1] - 50) <= 10 && Math.abs(c[2] - 50) <= 10, c.join());
+  }
+});
+prova('gruppi: stesso seme, stesso risultato', () => { const f = raccolta(30, caso); assert.deepEqual(L.dividi(f, 5, 20).gruppi, L.dividi(f, 5, 20).gruppi); });
+prova('gruppi: una scena enorme viene rifiutata, non spezzata', () => { const f = raccolta(20, caso).map((x, i) => i < 170 ? { ...x, luogo: 'casa', giorno: '2026-12-24' } : x); assert(L.dividi(f, 1, 20).errori.length > 0); });
+prova('gruppi: poche scene, errore', () => assert(L.dividi([F('a', 'x', '2026-12-24'), F('b', 'y', '2026-12-24')], 1, 5).errori.length > 0));
+
+const A = [.1, .1, .2, .2], B = [.6, .6, .2, .2], ris = o => ({ foto: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { indicazioni: v, ms: 50 }])) });
+prova('punteggio: trovato, nome giusto, falso, mancato', () => {
+  const f = [F('a', 'x', '2026-12-24', [S('trattore', A), S('cane', B)]), F('b', 'x', '2026-12-24')];
+  const p = L.punteggio(f, ris({ a: [['truck', .9, ...A], ['car', .8, .4, .4, .1, .1]], b: [['dog', .7, .1, .1, .2, .2]] }), { veicolo: .5, animale: .5 });
+  assert.deepEqual(p.righe.tutti, { trovati: 1, totale: 2, nomi: 0 }); assert.deepEqual(p.precisione.veicolo, [1, 2]); assert.equal(p.falseVuote, 1); assert.deepEqual(p.righe['tipo: trattore'], { trovati: 1, totale: 1, nomi: 0 }); assert.equal(p.righe['famiglia: animale'].trovati, 0);
+});
+prova('punteggio: due indicazioni sullo stesso soggetto, una è falsa', () => { const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', A)])], ris({ a: [['car', .9, ...A], ['car', .8, ...A]] }), { veicolo: 0 }); assert.deepEqual(p.precisione.veicolo, [1, 2]); });
+prova('punteggio: un riquadro che copre tutta la foto non vale', () => { const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', A)])], ris({ a: [['car', .9, 0, 0, 1, 1]] }), { veicolo: 0 }); assert.equal(p.righe.tutti.trovati, 0); });
+prova('punteggio: le zone da ignorare non contano', () => { const p = L.punteggio([F('a', 'x', '2026-12-24', [], { zone: [[0, 0, .5, .5]] })], ris({ a: [['car', .9, .1, .1, .1, .1]] }), { veicolo: 0 }); assert.equal(p.falseVuote, 0); });
+prova('punteggio: una foto senza risultati viene dichiarata', () => assert.deepEqual(L.punteggio([F('a', 'x', '2026-12-24')], ris({}), {}).mancano, ['a']));
+prova('punteggio: famiglia senza soglia, il modello lì tace', () => { const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', A)])], ris({ a: [['car', .9, ...A]] }), { veicolo: null }); assert.equal(p.righe.tutti.trovati, 0); assert.equal(p.precisione.veicolo, undefined); });
+prova('soglia: la più bassa con 9 giuste su 10', () => {
+  const f = [], o = {}; for (let i = 0; i < 20; i++) { f.push(F('p' + i, 'x', '2026-12-24', [S('auto', A)])); o['p' + i] = [['car', 1 - i * .01, ...(i === 5 || i === 15 || i === 16 || i === 17 ? B : A)]]; }
+  // a mano: con 15 indicazioni 14 giuste (93%), con 16 14 su 16 (87,5%), poi mai più sopra 90%
+  vic(L.tara(f, ris(o)).veicolo, 1 - 14 * .01); assert.equal(L.tara(f, ris(o)).persona, null);
+});
+prova('soglia: punteggi uguali si accettano o si scartano insieme', () => { const f = [F('a', 'x', '2026-12-24', [S('auto', A)])]; assert.equal(L.tara(f, ris({ a: [['car', .5, ...A], ['car', .5, ...B]] })).veicolo, null); });
+prova('intervallo di incertezza (valori noti)', () => { const [a, b] = L.intervallo(70, 100); vic(a, .604, 1e-3); vic(b, .781, 1e-3); });
+prova('confronto tra due modelli (valori noti)', () => { const c = (a, b) => L.confronto({ chi: a }, { chi: b }), x = {}, y = {}; for (let i = 0; i < 10; i++) { x[i] = true; y[i] = i >= 8; } const r = c(x, y); assert.equal(r.soloA, 8); vic(r.p, 2 / 256); assert.equal(c(x, x).p, 1); });
+prova('nomi COCO', () => { assert.equal(L.famiglia('cow'), 'animale'); assert.equal(L.tipo('truck'), 'camion'); assert.equal(L.famiglia('pizza'), null); });
+console.log(n, 'prove superate su', n);

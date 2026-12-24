@@ -1,0 +1,14 @@
+# le foto e le annotazioni personali non entrano mai nel repository
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.png
+*.PNG
+*.heic
+*.HEIC
+*.mov
+*.MOV
+*.mp4
+*.MP4
+*.json
