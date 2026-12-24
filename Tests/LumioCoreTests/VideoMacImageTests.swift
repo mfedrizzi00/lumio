@@ -59,11 +59,17 @@ final class VideoMacImageTests: XCTestCase {
         return (Double(px[0]), Double(px[1]), Double(px[2]))
     }
 
+    func same(_ a: (Double, Double, Double), _ b: (Double, Double, Double), _ what: String, line: UInt = #line) {
+        XCTAssertEqual(a.0, b.0, accuracy: 5, what + " rosso", line: line)
+        XCTAssertEqual(a.1, b.1, accuracy: 5, what + " verde", line: line)
+        XCTAssertEqual(a.2, b.2, accuracy: 5, what + " blu", line: line)
+    }
+
     func testMontageExportsWhatWasAsked() async throws {
         let store = VideoStore(folder: folder.appendingPathComponent("progetti"))
         var p = VideoProject()
         let red = try await film("rosso.mov", (200, 40, 40), seconds: 3), blue = try await film("blu.mov", (40, 60, 200), seconds: 4)
-        var kit = VideoKit()
+        var kit = VideoKit(), start: [(Double, Double, Double)] = []
         for url in [red, blue] {
             let to = try store.newMedia(extension: "mov", in: p.id)
             try FileManager.default.copyItem(at: url, to: to)
@@ -78,6 +84,7 @@ final class VideoMacImageTests: XCTestCase {
             let opened = await VideoFiles.open(m, in: p.id, store: store)
             kit.media[m.id] = try XCTUnwrap(opened)
             let seen = try await colour(to, at: 1)
+            start.append(seen)
             print("VIDEO originale \(m.name): \(m.codec), \(Ticks.seconds(m.length)) s, colore \(seen)")
         }
         // rosso 3 s, dissolvenza di 1 s, blu a velocità doppia: 3 + 2 - 1 = 4 s
@@ -85,6 +92,7 @@ final class VideoMacImageTests: XCTestCase {
         p.change(p.main[1].id) { $0.speed.base = 2 }
         let made = await VideoBuilder.base()
         let base = try XCTUnwrap(made)
+        var hlg: URL?
         for (codec, hdr) in [(ExportCodec.hevc, false), (.h264, false), (.hevc, true), (.prores, false)] {
             p.hdr = hdr
             var s = VideoExportSettings()
@@ -99,13 +107,39 @@ final class VideoMacImageTests: XCTestCase {
             print("VIDEO \(codec.rawValue) hdr \(hdr): \(out.codec), \(out.width) × \(out.height), \(Ticks.seconds(out.length)) s, \(out.gamma.rawValue)")
             XCTAssertEqual(Ticks.seconds(out.length), 4, accuracy: 0.1)
             XCTAssertEqual(out.gamma, hdr ? .hlg : .sdr)
-            guard !hdr else { continue }
+            guard !hdr else {
+                hlg = url
+                continue
+            }
             let a = try await colour(url, at: 1), m = try await colour(url, at: 2.5), b = try await colour(url, at: 3.5)
             print("VIDEO colori \(a) \(m) \(b)")
-            XCTAssertEqual(a.0, 200, accuracy: 14, codec.rawValue)
-            XCTAssertEqual(b.2, 200, accuracy: 14, codec.rawValue)
+            // senza modifiche i colori restano quelli dell'originale, ombre comprese
+            same(a, start[0], codec.rawValue)
+            same(b, start[1], codec.rawValue)
             XCTAssertGreaterThan(m.0, 60, codec.rawValue)       // a metà dissolvenza ci sono tutti e due
             XCTAssertGreaterThan(m.2, 60, codec.rawValue)
+        }
+
+        // anche in HDR: un file HLG rimontato senza modifiche esce uguale
+        let first = try XCTUnwrap(hlg)
+        var again = VideoProject()
+        again.hdr = true
+        let to = try store.newMedia(extension: "mp4", in: again.id)
+        try FileManager.default.copyItem(at: first, to: to)
+        let probed = await VideoFiles.probe(AVURLAsset(url: to), name: "hlg")
+        var m = try XCTUnwrap(probed)
+        m.file = to.lastPathComponent
+        again.insert(m, at: nil)
+        let opened = await VideoFiles.open(m, in: again.id, store: store)
+        var second = VideoKit()
+        second.media[m.id] = try XCTUnwrap(opened)
+        let copy = folder.appendingPathComponent("hlg-2.mp4"), wide = VideoLook(canvas: CGSize(width: 640, height: 360), rate: .r30, fine: true)
+        let rebuilt = try VideoBuilder.build(again, kit: second, voices: [], look: wide, base: base)
+        try await VideoExporter().write(rebuilt, VideoExportSettings(), rate: .r30, hdr: true, to: copy) { _ in }
+        for at in [1, 3.5] {
+            let x = try await colour(first, at: at), y = try await colour(copy, at: at)
+            print("VIDEO HDR a \(at) s: prima \(x), dopo \(y)")
+            same(y, x, "HDR")
         }
 
         // un originale che manca ferma l'esportazione: mai un video nero senza dirlo

@@ -98,7 +98,18 @@ enum DevelopEngine {
     static let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     static let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG)!
-    static let rec709 = CGColorSpace(name: CGColorSpace.itur_709)!
+    // I video SDR si scrivono con la stessa curva con cui iOS li rilegge. Quella di `itur_709` è più ripida:
+    // i colori uscirebbero slavati, con le ombre schiarite
+    static let rec709: CGColorSpace = {
+        let labels: [CFString: Any] = [
+            kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+            kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
+        return owned(CVImageBufferCreateColorSpaceFromAttachments(labels as CFDictionary)) ?? CGColorSpace(name: CGColorSpace.itur_709)!
+    }()
+    // secondo l'SDK la funzione qui sopra dà il valore pronto o da prendere in carico
+    private static func owned(_ s: Unmanaged<CGColorSpace>?) -> CGColorSpace? { s?.takeRetainedValue() }
+    private static func owned(_ s: CGColorSpace?) -> CGColorSpace? { s }
 
     // un contesto per l'anteprima (tiene in memoria i passaggi) e uno per l'esportazione (no)
     static let preview = CIContext(options: [.cacheIntermediates: true, .name: "studio-anteprima"])

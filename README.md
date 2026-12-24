@@ -724,10 +724,11 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - **Controllo dei tipi (Linux, 6.2.1):** navigazione, Home, Studio e Video Studio passano il compilatore con librerie Apple *finte*. **Non** è una compilazione iOS: un nome sbagliato in una API di Apple può sfuggire.
 - **AI Coach, DIRECT, fotocamera e Fusion:** le cartelle `Camera`, `Coach` e `Fusion` sono identiche alla Fase 11, che Codemagic ha compilato. In Core sono cambiate solo le espressioni alleggerite, coperte dai test.
 - **Libreria:** cambiati solo il pulsante «Video Studio» sui video e la registrazione dei montaggi esportati. Queste righe non sono nel controllo dei tipi.
-- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Xcode, configurazione Release, commit `afdf982`), IPA creata. Le correzioni qui sotto sono successive e non ancora compilate per iOS. Superato lì anche `swift test`, con il test sul GPS nei file.
-- **Prove con i motori Apple (Codemagic, 24 dicembre): 12 eseguite, 11 superate, 1 fallita.** Passano sviluppo foto, RAW, maschere, metadati, Fusion e riconoscimento delle scene. Il montaggio video usciva con durata, codec e HDR giusti, ma **nero**.
-  - Causa più probabile: la prova apriva i video di esempio senza trattenerne il file, che iOS quindi liberava. L'app lo trattiene. Ora la prova usa la stessa apertura dell'app. **Da confermare alla prossima compilazione.**
-  - Difetto vero trovato nell'app: se una clip non si leggeva, LUMIO esportava nero senza dirlo. Ora l'esportazione si ferma con un messaggio, e l'anteprima dice quale file non si legge. Non ancora provato su Mac o iPhone.
+- **Compilazione iOS completa: riuscita su Codemagic** il 24 dicembre 2026 (Xcode 27.2, Release, commit `a5c256c`), IPA creata. Superato lì anche `swift test`, con il test sul GPS nei file. La correzione dei colori qui sotto è successiva e **non ancora compilata per iOS**.
+- **Prove con i motori Apple (Codemagic, 24 dicembre): 12 eseguite, 12 superate.** Sviluppo foto, RAW, maschere, metadati, Fusion, riconoscimento delle scene e montaggio video in HEVC, H.264, HEVC HDR e ProRes.
+  - La prima volta il montaggio usciva nero: la prova apriva i video di esempio senza trattenerne il file. L'app lo trattiene, e con la stessa apertura dell'app funziona.
+  - **Clip illeggibile:** prima LUMIO avrebbe esportato nero senza dirlo. Ora l'esportazione si ferma con un messaggio.
+  - **Colori slavati nei video SDR:** la prova passava, ma con una tolleranza troppo larga. Un rosso (207, 45, 45) usciva (214, 65, 65). LUMIO scriveva con la curva 2,4 e iOS rileggeva con 1,96. Ora scrive con la stessa curva con cui iOS rilegge. La prova adesso accetta al massimo 5 livelli su 255 di differenza e controlla anche l'HDR. **Da confermare alla prossima compilazione.**
 - **iPhone:** niente di questa fase è stato provato.
 
 ### Limiti
