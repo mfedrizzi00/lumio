@@ -17,7 +17,6 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 | `Sources/Video` | Video Studio: montaggio, motore, esportazione (Fase 12) |
 | `Sources/Studio` | Photo Studio Pro: motore, preset, esportazione, cornice |
 | `Sources/Library` | libreria: foto, album, ricerca, mappa (Fase 9) |
-| `Sources/Fusion` | HDR e focus stacking |
 | `Sources/Storage` | copia di sicurezza degli scatti, lettura degli originali da Foto |
 | `Sources/Design` | colori, marchio, vetro |
 | `Tests` | test della logica pura |
@@ -31,7 +30,8 @@ App fotografica personale per iPhone, in SwiftUI e AVFoundation. Si installa con
 
 Ogni foto e video viene prima scritto in `Documenti/da-salvare`, poi passato a Foto.
 Il file si cancella solo quando Foto conferma. Gli scatti rimasti vengono ritentati
-all'apertura della fotocamera e si vedono anche nell'app File, in LUMIO.
+all'apertura della fotocamera e della Libreria, e si vedono anche nell'app File, in LUMIO.
+Se manca il permesso di Foto, LUMIO lo dice e apre le Impostazioni.
 
 ## Cosa è "AI"
 
@@ -326,7 +326,7 @@ Un solo file con 10 cursori, 4 preset nel codice e nessun salvataggio: chiudendo
 
 **Strumenti.** Luce: esposizione (EV reali), contrasto, alte luci, ombre, bianchi, neri. Colore: temperatura, tinta, vividezza, saturazione, HSL su 8 colori, curve RGB e per canale. Effetti: vignettatura e ampiezza, grana e dimensione, sfumatura (neri sollevati, effetto pellicola). Dettaglio: nitidezza e raggio, texture, chiarezza, riduzione rumore. Geometria: ritaglio, rotazione, riflesso, raddrizzamento, prospettiva. Un cursore alla volta, con valore, passi − e +, Azzera.
 
-**Non distruttivo.** L'originale è copiato byte per byte in `Documenti/studio` e reso di sola lettura. La ricetta si salva da sola 0,8 s dopo l'ultima modifica e quando l'app va in secondo piano. Ogni anteprima ed esportazione riparte dall'originale: nessuna perdita accumulata. La stessa foto riapre lo stesso progetto. Gli originali occupano spazio: si vede in fondo all'elenco, si elimina tenendo premuto.
+**Non distruttivo.** L'originale è copiato byte per byte nella cartella `studio` e reso di sola lettura. La ricetta si salva da sola 0,8 s dopo l'ultima modifica e quando l'app va in secondo piano. Ogni anteprima ed esportazione riparte dall'originale: nessuna perdita accumulata. La stessa foto riapre lo stesso progetto. Gli originali occupano spazio: si vede in fondo all'elenco, si elimina tenendo premuto.
 
 **Preset.** Nome, descrizione, copertina, raccolta, modifica, aggiornamento, duplicazione, intensità 0–100%. Non contengono ritaglio, raddrizzamento e cornice. «Si adatta alla luce della foto» confronta la luminosità mediana delle due foto e corregge l'esposizione di metà della differenza, al massimo 1 EV. Temperatura e tinta sono relative allo scatto, quindi valgono per RAW e JPEG.
 
@@ -750,3 +750,14 @@ C'erano già, e restano: tutte le regolazioni richieste, HSL e curve, preset per
 - Esportazione 4K: durata, sincronia del suono, calore, tempo.
 - Chiudere e riaprire un progetto. Aprire Video Studio da un video della Libreria.
 - Pannelli dello Studio foto: devono funzionare come prima, perché ora sono condivisi.
+
+## Fase 13 – prima serie di correzioni (ramo `fase-13-correzioni`, da `fase-13-audit`)
+
+Report completo: `CORREZIONI-FASE-13.md`. L'audit di partenza: `AUDIT-FASE-13.md`.
+
+- **Cartelle** (`Core/AppFolders.swift`): progetti, montaggi, preset e copie ridotte passano da Documenti ad Application Support. In File resta visibile solo `da-salvare`. Lo spostamento non sovrascrive e non cancella nulla.
+- **File di passaggio** (`TempFiles`): ogni esportazione ha la sua cartella e si toglie dopo il salvataggio, la condivisione o al riavvio.
+- **Studio**: aprire una foto non la copia. La copia dell'originale nasce al primo cambiamento.
+- **Fotocamera**: HDR e Focus stacking usano `Fusion/QuickFusion.swift`, cioè il motore di Focus Fusion. La notte resta com'era.
+- **Video Studio**: salvataggi in fila (`SaveQueue`), originali iCloud con percentuale e Annulla, luce continua in Video.
+- **Compatibilità**: rapporto del tele letto dal telefono, solo obiettivi presenti nella Regia, nessuna chiave privata di Foto, italiano dichiarato.

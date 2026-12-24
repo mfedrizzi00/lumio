@@ -74,17 +74,25 @@ final class QuickFusionMacImageTests: XCTestCase {
     func testFocusStackIsSharperThanAnyShot() throws {
         let shots = try FusionTests.focusFrames.enumerated().map { try shot($0.element, time: 0.01, second: $0.offset) }
         let merged = try check(QuickFusion.merge(shots, kind: .focus, positions: [0.15, 0.32, 0.5, 0.68, 0.85]) { 4_000_000_000 }, .focus, shots: 5)
-        func detail(_ i: FloatImage) -> Double {
-            let g = i.gray, w = i.width
-            var sum = 0.0
-            for y in stride(from: 1, to: i.height - 1, by: 2) { for x in stride(from: 1, to: w - 1, by: 2) {
-                let k = y * w + x
-                sum += Double(abs(4 * g[k] - g[k - 1] - g[k + 1] - g[k - w] - g[k + w]))
-            } }
-            return sum / Double(w * i.height)
+        // si misura alla scala della foto di partenza: qui gli scatti sono ingranditi, e al singolo pixel conterebbe solo il rumore
+        func detail(_ full: FloatImage) -> [Double] {
+            let i = full.reduced(to: 400), g = i.gray, w = i.width
+            return (0..<5).map { band in
+                var sum = 0.0, n = 0.0
+                for y in stride(from: 1, to: i.height - 1, by: 2) { for x in stride(from: max(1, w * band / 5), to: min(w - 1, w * (band + 1) / 5), by: 2) {
+                    let k = y * w + x
+                    let around: Float = g[k - 1] + g[k + 1] + g[k - w] + g[k + w]
+                    sum += Double(abs(4 * g[k] - around))
+                    n += 1
+                } }
+                return sum / n
+            }
         }
-        let best = try shots.map { detail(try FusionFiles.read($0, longSide: nil).image) }.max() ?? 0
-        XCTAssertGreaterThan(detail(merged), best * 1.1)
+        let made = detail(merged), all = try shots.map { detail(try FusionFiles.read($0, longSide: nil).image) }
+        print("MOTORE unione Focus Stacking, nitidezza per fascia: \(made), scatti \(all)")
+        // nel complesso molto più nitida del migliore scatto, e in ogni fascia vicina allo scatto che lì era a fuoco
+        XCTAssertGreaterThan(made.reduce(0, +), 1.4 * (all.map { $0.reduce(0, +) }.max() ?? 0))
+        for band in 0..<5 { XCTAssertGreaterThan(made[band], 0.65 * (all.map { $0[band] }.max() ?? 0), "fascia \(band)") }
     }
 
     func testShotsOfDifferentScenesAreNotMerged() throws {
