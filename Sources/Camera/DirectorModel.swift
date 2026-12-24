@@ -16,7 +16,9 @@ final class DirectorModel: ObservableObject {
     @Published var warning: DirectWarning?
     @Published var closing = 0.0   // 0...1: sta per scattare da solo
     @Published var needsYou = false // in posizione, ma il soggetto non è sicuro: scatta l'utente
+    @Published var saving = false   // scatto fatto, la foto non è ancora al sicuro
     var gate = CaptureGate()
+    var aim = FocusAim()
     var session = DirectSession()
     var checking = false          // ricontrollo prima dello scatto in corso
     var seenUserZoom = Date.distantPast
@@ -34,6 +36,7 @@ final class DirectorModel: ObservableObject {
 
     func reset() {
         session.stop()
+        aim.forget()
         rearm()
         checking = false
         if view != DirectView() { view = DirectView() }

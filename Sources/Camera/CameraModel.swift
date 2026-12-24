@@ -141,6 +141,8 @@ final class CameraModel: NSObject, ObservableObject {
     var parked = ManualSettings()       // i valori di Pro mentre si è in Auto
     var autoLens = AutoLens()
     var shotsRunning = 0
+    let noteLock = NSLock()
+    var shotNotes: [Int64: String] = [:]    // che cosa dire quando quello scatto è salvato
     var lastShotAt = Date.distantPast
     var tele: CGFloat = 4
     var videoOn = false
@@ -174,6 +176,8 @@ final class CameraModel: NSObject, ObservableObject {
         assist = mode
         pro = false
         timer = 0
+        // qui non c'è un comando per il flash: acceso di nascosto non deve partire
+        flash = false
         if mode == .shoot {
             // mirino pulito, e la coda dei fotogrammi libera per seguire il soggetto
             zebra = .off
@@ -305,6 +309,12 @@ final class CameraModel: NSObject, ObservableObject {
     }
 
     var effectiveFormat: PhotoFormat { format.resolved(in: formats) }
+
+    // Il formato che varrà davvero con lo zoom di adesso
+    var shotFormat: PhotoFormat {
+        guard assist == .shoot else { return effectiveFormat }
+        return format.keepingFrame(cropped: zoom / lens.baseZoom(tele: teleZoom) > 1.001, in: formats)
+    }
 
     func updateOverlays() {
         coach.setOverlays(zebra: zebra, peaking: peaking, histogram: histogramOn)

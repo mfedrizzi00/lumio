@@ -34,6 +34,9 @@ extension CameraModel {
         director.turn = .none
         updateTurn()
         coach.setTurn(director.turn)
+        // il fuoco della foto di prima non deve rovinare la lettura di questa scena
+        director.aim.forget()
+        if !manualControls { centreFocus() }
         director.session.begin(now: Date().timeIntervalSinceReferenceDate)
         director.view = director.session.view
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -60,6 +63,7 @@ extension CameraModel {
         // se l'utente cambia obiettivo, quella è la scelta
         if userZoomAt > director.seenUserZoom, Date().timeIntervalSince(userZoomAt) > 0.6 {
             director.seenUserZoom = userZoomAt
+            director.aim.forget()       // forse è cambiato l'obiettivo
             if director.session.isActive {
                 let mine = Lens.best(for: zoom, tele: teleZoom)
                 director.session.acceptLens(mine, zoom: Double(zoom))
@@ -78,6 +82,9 @@ extension CameraModel {
                                   heading: level.heading, now: Date().timeIntervalSinceReferenceDate,
                                   turn: stage == .analyzing ? turn : director.turn)
         let steady = level.shake < 0.15
+        // fermo non basta: il fuoco dev'essere sul soggetto. Con i comandi manuali decide l'utente
+        let onSubject = manualControls || (director.aim.trusts(director.view.subject, now: input.now)
+                                           && Date().timeIntervalSince(userZoomAt) > 0.8)
         let hold = manualControls || Date().timeIntervalSince(userZoomAt) < 10
         let current = (lens, Double(zoom), lensOptions)
         // fuoco e distanza si leggono sulla coda della fotocamera
@@ -88,7 +95,7 @@ extension CameraModel {
             let near = (self.device?.lensPosition ?? 1) < 0.35
             DispatchQueue.main.async {
                 let env = DirectEnv(lens: current.0, zoom: current.1, options: current.2, near: near,
-                                    userHold: hold, focusSettled: !adjusting, steady: steady)
+                                    userHold: hold, focusSettled: !adjusting && onSubject, steady: steady)
                 self.directorStep(input, env, exposed: !measuring)
             }
         }
@@ -132,6 +139,7 @@ extension CameraModel {
             }
         }
         if view.stage == .ready && view.shootable && director.warning != nil { director.warning = nil }
+        followFocus(view, now: input.now)
         autoShot(view, exposed: exposed, now: input.now)
     }
 
@@ -147,9 +155,9 @@ extension CameraModel {
             if director.closing == 0 { Haptics.tick() }
             director.closing = max(part, 0.01)
         case .fire:
+            // la vibrazione di riuscita arriva quando la foto è salvata, non adesso
             finishRun()
             shoot()
-            Haptics.success()
         }
     }
 
@@ -171,6 +179,7 @@ extension CameraModel {
         guard let plan = director.session.plan, let shown = director.session.view.subject else { return }
         let expected = director.session.expected(plan.turn.upright(shown), zoom: Double(zoom))
         director.session.lensSwitched()
+        director.aim.forget()
         director.session.pause(until: Date().timeIntervalSinceReferenceDate + 1.1)
         setZoom(CGFloat(plan.zoom), byUser: false)
         Task { @MainActor in
@@ -189,9 +198,18 @@ extension CameraModel {
     // Messa a fuoco sul soggetto scelto. Con un comando manuale attivo non si tocca niente
     @MainActor private func focusOnSubject(_ box: Box, turn: Turn) {
         guard !manualControls else { return }
-        let place = turn.screen(box)
-        let change = CoachChange.focus(x: min(max(place.midX, 0), 1), y: min(max(place.midY, 0), 1))
-        if let point = CoachApply.sensorFocusPoint([change]) { focus(at: CGPoint(x: point.x, y: point.y)) }
+        focus(on: director.aim.aim(at: turn.screen(box), now: Date().timeIntervalSinceReferenceDate))
+    }
+
+    // Ti sposti e il soggetto cambia posto nel mirino: il fuoco lo segue. Mentre l'obiettivo cambia si aspetta
+    @MainActor private func followFocus(_ view: DirectView, now: Double) {
+        guard director.session.isActive, !view.searching, !manualControls, !director.session.isPaused(at: now),
+              let subject = view.subject, let point = director.aim.follow(subject, now: now) else { return }
+        focus(on: point)
+    }
+
+    @MainActor private func focus(on place: DirectPoint) {
+        if let point = CoachApply.sensorFocusPoint([.focus(x: place.x, y: place.y)]) { focus(at: CGPoint(x: point.x, y: point.y)) }
     }
 
     // MARK: CAPTURE

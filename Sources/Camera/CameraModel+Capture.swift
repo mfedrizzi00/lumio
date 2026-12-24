@@ -35,10 +35,18 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
     }
 
     func shoot() {
-        let format = self.effectiveFormat
+        let chosen = self.format, wanted = self.effectiveFormat, available = self.formats
         let flash = self.flash
+        let automatic = assist == .shoot
+        if automatic { director.saving = true }
         queue.async {
-            guard self.session.isRunning else { return }
+            guard self.session.isRunning else {
+                if automatic { self.fail("Scatto non riuscito: la fotocamera è ferma") }
+                return
+            }
+            // in «Scatta per me» l'inquadratura scelta conta più del RAW puro, che azzererebbe lo zoom
+            let cropped = (self.device?.videoZoomFactor ?? 1) > 1.001
+            let format = automatic ? chosen.keepingFrame(cropped: cropped, in: available) : wanted
             let settings: AVCapturePhotoSettings
             if format == .raw || format == .proraw {
                 let types = self.output.availableRawPhotoPixelFormatTypes
@@ -48,6 +56,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                 })
                 guard let raw = found else {
                     self.show("RAW non disponibile su questo obiettivo")
+                    self.finished(false)
                     return
                 }
                 settings = AVCapturePhotoSettings(rawPixelFormatType: raw)
@@ -80,16 +89,40 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
             }
             Locator.shared.tag(settings)
             self.orientPhoto()
+            if format != wanted {
+                self.noteLock.lock()
+                self.shotNotes[settings.uniqueID] = "in \(format.rawValue): il RAW puro non accetta lo zoom"
+                self.noteLock.unlock()
+            }
             self.shotsRunning += 1
             self.lastShotAt = Date()
             self.output.capturePhoto(with: settings, delegate: self)
         }
     }
 
+    // «Scatta per me» dice com'è andata solo quando si sa: foto salvata, oppure no
+    func finished(_ saved: Bool) {
+        guard assist == .shoot else { return }
+        DispatchQueue.main.async {
+            guard self.director.saving else { return }
+            self.director.saving = false
+            if saved { Haptics.success() } else { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+        }
+    }
+
+    private func fail(_ text: String) {
+        show(text)
+        finished(false)
+    }
+
     // riuscito o no, lo scatto è finito
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
         queue.async { self.shotsRunning = max(0, self.shotsRunning - 1) }
+        noteLock.lock()
+        shotNotes[resolvedSettings.uniqueID] = nil
+        noteLock.unlock()
+        if error != nil { finished(false) }
     }
 
     func orientPhoto() {
@@ -105,7 +138,7 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                      error: Error?) {
         let (ready, place): (Data?, GeoFix?) = error == nil ? Locator.shared.file(photo) : (nil, nil)
         guard let data = ready else {
-            show("Scatto non riuscito")
+            fail("Scatto non riuscito")
             return
         }
         // prima la copia sul telefono, poi tutto il resto
@@ -121,8 +154,11 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         }
         // i valori letti dal file: quelli usati davvero per questo scatto
         let used = ShotInfo.text(photo.metadata)
+        noteLock.lock()
+        let note = shotNotes[photo.resolvedSettings.uniqueID]
+        noteLock.unlock()
         guard let file else {
-            show("Memoria piena: foto non salvata")
+            fail("Memoria piena: foto non salvata")
             return
         }
         // in Libreria solo dopo che il file è al sicuro: niente voci senza foto
@@ -130,8 +166,9 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                       origin: assist == .shoot ? .direct : .camera, place: place)
         Task {
             let saved = await vault.save(file, place: place) == .saved
-            let done = used.isEmpty ? "Foto salvata" : "Salvata · " + used
+            let done = note.map { "Salvata " + $0 } ?? (used.isEmpty ? "Foto salvata" : "Salvata · " + used)
             show(saved ? done : Self.waitingText(one: true))
+            finished(saved)
         }
     }
 }

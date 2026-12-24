@@ -110,7 +110,11 @@ extension CameraModel {
 
     // La scena è cambiata dopo un tocco: si torna al centro, come fa chi guarda
     func subjectAreaChanged() {
-        guard tapped, !locked, !directActive else { return }
+        guard tapped, !locked, !(directActive && (director.isRunning || director.saving)) else { return }
+        centreFocus()
+    }
+
+    func centreFocus() {
         tapped = false
         queue.async {
             guard let d = self.device, (try? d.lockForConfiguration()) != nil else { return }

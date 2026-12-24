@@ -140,7 +140,7 @@ struct LumioDirectOverlay: View {
             .padding(.horizontal, 14).padding(.vertical, 8).glass()
             .allowsHitTesting(false)
         case .off:
-            Text("Inquadra la scena e premi Avvia")
+            Text(director.saving ? "Salvo la foto…" : "Inquadra la scena e premi Avvia")
                 .font(.caption).foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 12).padding(.vertical, 5).glass()
                 .allowsHitTesting(false)

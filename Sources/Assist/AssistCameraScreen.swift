@@ -95,9 +95,9 @@ struct AssistCameraScreen: View {
                 IconButton(symbol: "chevron.left", label: "Torna a LUMIO Assist") { go(.assist) }
                 Spacer()
                 // il formato si sceglie in Camera Pro: qui si vede quale vale
-                Text(camera.effectiveFormat.rawValue).font(.system(size: 12, weight: .semibold)).tracking(1)
+                Text(camera.shotFormat.rawValue).font(.system(size: 12, weight: .semibold)).tracking(1)
                     .foregroundStyle(Color.muted).padding(.trailing, 10)
-                    .accessibilityLabel("Formato \(camera.effectiveFormat.rawValue)")
+                    .accessibilityLabel("Formato \(camera.shotFormat.rawValue)")
             }
         }
         .padding(.horizontal, 8)
@@ -108,6 +108,8 @@ struct AssistCameraScreen: View {
     private var viewfinder: some View {
         CameraPreview(session: camera.session,
                       onTap: { point, place in
+                          // durante la guida il fuoco segue il soggetto: un tocco durerebbe un attimo
+                          if !learning && camera.director.isRunning { return }
                           focusAnchor = place
                           camera.focus(at: point, keepFocus: openControl == .focus && camera.values[.focus] != nil)
                           showReticle()

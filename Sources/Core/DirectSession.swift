@@ -202,6 +202,7 @@ struct DirectSession {
 
     // dopo un cambio di obiettivo l'immagine si assesta: per un attimo non si giudica
     mutating func pause(until: Double) { pausedUntil = until }
+    func isPaused(at now: Double) -> Bool { now < pausedUntil }
 
     // obiettivo e zoom decisi: si applicano una volta sola
     mutating func lensSwitched() { lensApplied = true }
