@@ -5,21 +5,6 @@ import UIKit
 // La fotocamera dello scatto automatico. Sessione tutta sua: la fotocamera principale non cambia.
 // Ogni comando aspetta la conferma dell'iPhone, non un tempo fisso
 
-// risponde una volta sola: la conferma o, se non arriva mai, il tempo massimo
-private final class Once<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<T, Never>?
-    init(_ c: CheckedContinuation<T, Never>) { continuation = c }
-
-    func answer(_ value: T) {
-        lock.lock()
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        c?.resume(returning: value)
-    }
-}
-
 final class SequenceCamera: NSObject, SequenceDevice, @unchecked Sendable {
     enum LensChoice: String, CaseIterable {
         case macro = "Macro", ultra = "0,5×", wide = "1×", tele = "Tele"
@@ -83,12 +68,8 @@ final class SequenceCamera: NSObject, SequenceDevice, @unchecked Sendable {
     }
 
     // aspetta la conferma dell'iPhone, al massimo `seconds`
-    private func confirmed<T>(within seconds: Double, else late: T, _ work: @escaping (Once<T>) -> Void) async -> T {
-        await withCheckedContinuation { c in
-            let once = Once(c)
-            queue.async { work(once) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.answer(late) }
-        }
+    private func confirmed<T: Sendable>(within seconds: Double, else late: T, _ work: @escaping @Sendable (Once<T>) -> Void) async -> T {
+        await Once.wait(on: queue, within: seconds, else: late, work)
     }
 
     // MARK: apertura e obiettivo

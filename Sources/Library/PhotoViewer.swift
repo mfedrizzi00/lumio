@@ -446,6 +446,8 @@ private struct RecordInfo: View {
                     var info = PhotoInfo(properties: file.properties, typeID: file.typeID, isRaw: file.isRaw,
                                          width: record.width ?? 0, height: record.height ?? 0, bytes: data.count)
                     info.add(record: record)
+                    // ora il peso si sa: la Libreria lo ricorda
+                    if record.bytes != data.count { Library.store.update([record.id]) { $0.bytes = data.count } }
                     return info
                 }.value
             }

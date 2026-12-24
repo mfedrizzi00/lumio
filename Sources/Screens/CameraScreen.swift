@@ -103,7 +103,7 @@ struct CameraScreen: View {
             if event.phase == .ended { camera.capture() }
         }
         .fullScreenCover(isPresented: $showEditor, onDismiss: { camera.start() }) {
-            EditorView(entry: camera.lastData.map { StudioEntry(data: $0, record: camera.lastID) }) { showEditor = false }
+            EditorView(entry: camera.lastData.map { StudioEntry(data: $0, record: camera.lastID, onlyCopy: camera.lastOnlyCopy) }) { showEditor = false }
         }
     }
 
@@ -111,12 +111,21 @@ struct CameraScreen: View {
 
     var topBar: some View {
         HStack {
-            IconButton(symbol: "house", label: "Home") { go(.home) }
+            IconButton(symbol: "house", label: "Home") { go(.home) }.modifier(resting)
             Spacer()
-            IconButton(symbol: camera.flash ? "bolt.fill" : "bolt.slash", label: "Flash",
-                       on: camera.flash) { camera.flash.toggle() }
-                .disabled(!camera.hasFlash)
-                .opacity(camera.hasFlash ? 1 : 0.25)
+            // in Video il lampo non serve: lo stesso tasto accende la luce continua, anche mentre si registra
+            if camera.isVideo {
+                IconButton(symbol: camera.torch ? "flashlight.on.fill" : "flashlight.off.fill", label: "Luce",
+                           on: camera.torch) { camera.toggleTorch() }
+                    .disabled(!camera.hasTorch)
+                    .opacity(camera.hasTorch ? 1 : 0.25)
+            } else {
+                IconButton(symbol: camera.flash ? "bolt.fill" : "bolt.slash", label: "Flash",
+                           on: camera.flash) { camera.flash.toggle() }
+                    .disabled(!camera.hasFlash)
+                    .opacity(camera.hasFlash ? 1 : 0.25)
+                    .modifier(resting)
+            }
             Spacer()
             Button {
                 Haptics.tap()
@@ -140,6 +149,7 @@ struct CameraScreen: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
+            .modifier(resting)
             Spacer()
             IconButton(symbol: "timer", label: "Autoscatto", on: camera.timer > 0) { nextTimer() }
                 .overlay(alignment: .bottomTrailing) {
@@ -147,6 +157,7 @@ struct CameraScreen: View {
                         Text("\(camera.timer)").font(.system(size: 10)).foregroundStyle(Color.gold)
                     }
                 }
+                .modifier(resting)
             Spacer()
             IconButton(symbol: "slider.horizontal.3", label: "Strumenti", on: showTools) {
                 withAnimation(.lumio) {
@@ -154,11 +165,13 @@ struct CameraScreen: View {
                     openControl = nil
                 }
             }
+            .modifier(resting)
         }
-        .disabled(busy)
-        .opacity(busy ? 0.4 : 1)
         .padding(.horizontal, 10)
     }
+
+    // fermi mentre si registra o si uniscono scatti
+    private var resting: Resting { Resting(on: busy) }
 
     var formatLabel: String {
         guard camera.isVideo else { return camera.effectiveFormat.rawValue }
@@ -181,4 +194,9 @@ struct CameraScreen: View {
     func nextTimer() {
         camera.timer = camera.timer == 0 ? 2 : camera.timer == 2 ? 5 : camera.timer == 5 ? 10 : 0
     }
+}
+
+private struct Resting: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { content.disabled(on).opacity(on ? 0.4 : 1) }
 }

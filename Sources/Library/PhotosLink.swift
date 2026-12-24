@@ -87,9 +87,10 @@ enum PhotosLink {
             r.fill(properties: file.properties, typeID: file.typeID, isRaw: file.isRaw, bytes: read.count)
             data = read
         }
-        let name = url.lastPathComponent, probe = r
-        // stesso peso, stesse misure e stesso nome: è la stessa foto
-        if Library.store.all.contains(where: { $0.bytes == probe.bytes && $0.width == probe.width && $0.height == probe.height && $0.name == name }) { return nil }
+        let name = url.lastPathComponent
+        r.name = name
+        let probe = r
+        if Library.store.all.contains(where: { probe.isSameFile(as: $0) }) { return nil }
         var asset: String?
         do {
             try await PHPhotoLibrary.shared().performChanges {
@@ -150,7 +151,6 @@ enum PhotosLink {
     private static func read(_ id: String, asset: String) async -> PhotoRecord? {
         guard var r = Library.store.record(id), let a = PhotoOriginals.asset(asset), let file = PhotoOriginals.resource(a) else { return nil }
         r.name = r.name ?? file.originalFilename
-        r.bytes = PhotoOriginals.bytes(file) ?? r.bytes
         if a.mediaType == .video {
             // in iCloud e non sul telefono: si riprova un'altra volta
             guard let v = await PhotoOriginals.video(a, network: false) else { return nil }
@@ -202,8 +202,7 @@ enum PhotosLink {
     // MARK: esportazione
 
     private static func freshFolder(_ name: String) -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("condividi")
-        try? FileManager.default.removeItem(at: root)
+        let root = (try? TempFiles.shared.folder(.share)) ?? FileManager.default.temporaryDirectory
         let clean = name.map { "/:\\?*\"<>|".contains($0) ? "-" : String($0) }.joined()
         let url = root.appendingPathComponent(clean.isEmpty ? "LUMIO" : clean)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

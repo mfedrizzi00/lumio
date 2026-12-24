@@ -1,6 +1,8 @@
 name: Lumio
 options:
   bundleIdPrefix: com.personale
+  # LUMIO parla italiano: anche i testi di sistema (selettori, condivisione, permessi) seguono la stessa lingua
+  developmentLanguage: it
   preGenCommand: mkdir -p Assets.xcassets/AppIcon.appiconset && cp icon.png Assets.xcassets/AppIcon.appiconset/ && echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > Assets.xcassets/AppIcon.appiconset/Contents.json
 targets:
   Lumio:
@@ -23,6 +25,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: LUMIO
+        CFBundleDevelopmentRegion: it
+        CFBundleLocalizations: [it]
         NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
         NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
         NSLocationWhenInUseUsageDescription: LUMIO scrive nelle foto il luogo dello scatto, solo se accendi «Salva posizione GPS nelle foto». Le coordinate restano nel file.

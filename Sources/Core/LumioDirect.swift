@@ -198,6 +198,10 @@ struct LensOptions: Equatable {
     var hasUltra = false
     var hasTele = false
     var teleRatio = 4.0
+
+    func has(_ lens: Lens) -> Bool { lens == .wide || (lens == .ultra ? hasUltra : hasTele) }
+    // un consiglio vale solo per un obiettivo che il telefono ha
+    func usable(_ lens: Lens) -> Lens { has(lens) ? lens : .wide }
 }
 
 extension Lens {

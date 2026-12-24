@@ -17,8 +17,7 @@ struct OpenMedia: @unchecked Sendable {
 }
 
 enum VideoFiles {
-    static let store = VideoStore(folder: FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("video-studio"))
+    static let store = VideoStore(folder: AppFolders.shared.home("video-studio"))
 
     static func time(_ t: Tick) -> CMTime { CMTime(value: CMTimeValue(t), timescale: CMTimeScale(Ticks.rate)) }
     static func tick(_ t: CMTime) -> Tick { t.isNumeric ? Int(CMTimeConvertScale(t, timescale: CMTimeScale(Ticks.rate), method: .default).value) : 0 }
@@ -30,7 +29,9 @@ enum VideoFiles {
 
     // MARK: aprire
 
-    static func open(_ m: MediaItem, in project: String, store: VideoStore = VideoFiles.store) async -> OpenMedia? {
+    // Senza `network` si apre solo ciò che è già sul telefono
+    static func open(_ m: MediaItem, in project: String, store: VideoStore = VideoFiles.store, network: Bool = false,
+                     progress: (@Sendable (Double) -> Void)? = nil) async -> OpenMedia? {
         if m.kind == .photo {
             guard let name = m.file, let still = photo(store.media(name, in: project)) else { return nil }
             return OpenMedia(still: still)
@@ -41,7 +42,9 @@ enum VideoFiles {
             if FileManager.default.fileExists(atPath: url.path) { asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
         }
         #if canImport(UIKit)
-        if let id = m.asset, PhotoOriginals.canRead, let found = PhotoOriginals.asset(id) { asset = await PhotoOriginals.video(found, network: true) }
+        if let id = m.asset, PhotoOriginals.canRead, let found = PhotoOriginals.asset(id) {
+            asset = await PhotoOriginals.video(found, network: network, exact: true, progress: progress)
+        }
         #endif
         guard let asset else { return nil }
         var out = OpenMedia(asset: asset)
@@ -57,6 +60,16 @@ enum VideoFiles {
             out.audioRange = range
         }
         return out
+    }
+
+    // L'originale c'è ancora in Foto, ma non sul telefono: si può scaricare
+    static func isAway(_ m: MediaItem) -> Bool {
+        #if canImport(UIKit)
+        guard let id = m.asset, PhotoOriginals.canRead else { return false }
+        return PhotoOriginals.asset(id) != nil
+        #else
+        return false
+        #endif
     }
 
     // I video con audio spaziale hanno anche una traccia che qui non serve: si prende quella attiva

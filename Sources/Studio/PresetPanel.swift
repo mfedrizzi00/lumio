@@ -326,6 +326,9 @@ struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    // chiusa la finestra, la copia di passaggio si toglie dopo un po'
+    func makeCoordinator() -> [URL] { [url] }
+    static func dismantleUIViewController(_ controller: UIActivityViewController, coordinator: [URL]) { TempFiles.shared.discardLater(coordinator) }
 }
 
 // Conferma di importazione: dice cosa c'è nel file prima di aggiungerlo

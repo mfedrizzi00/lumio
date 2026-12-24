@@ -126,6 +126,8 @@ final class GuideModel: ObservableObject {
         var result = await askAI(image)
         if result == nil { result = basicPlan(camera) }
         guard !Task.isCancelled else { return }
+        // un obiettivo che questo iPhone non ha non si propone
+        if let wanted = result?.lens { result?.lens = camera.lensOptions.usable(wanted) }
         target = camera.level.heading
         plan = result
         phase = .ready
@@ -161,9 +163,11 @@ final class GuideModel: ObservableObject {
     private func basicPlan(_ camera: CameraModel) -> ShotPlan {
         switch camera.scene {
         case "Ritratto":
+            let tele = camera.lensOptions.hasTele
             return ShotPlan(subject: "Persona", position: "Allontanati di qualche passo, all'altezza degli occhi",
-                            framing: "Occhi sulla linea alta dei terzi", reason: "Il tele deforma meno il viso",
-                            lens: .tele, blur: true, fromAI: false)
+                            framing: "Occhi sulla linea alta dei terzi",
+                            reason: tele ? "Il tele deforma meno il viso" : "Da più lontano il viso si deforma meno: poi ritagli",
+                            lens: tele ? .tele : .wide, blur: true, fromAI: false)
         case "Paesaggio", "Tramonto":
             return ShotPlan(subject: camera.scene, position: "Cerca un elemento in primo piano",
                             framing: "Orizzonte su una linea dei terzi", reason: "La scena acquista profondità",

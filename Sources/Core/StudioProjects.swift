@@ -159,23 +159,47 @@ struct StudioStore {
 
     func thumbnailURL(_ p: StudioProject) -> URL { home(p.id).appendingPathComponent("miniatura.jpg") }
 
-    // La stessa foto riapre lo stesso progetto, con le modifiche di prima
+    // La stessa foto riapre lo stesso progetto, con le modifiche di prima. Se non c'è ancora, lo crea con la copia dell'originale
     func open(_ data: Data, fileExtension ext: String, date: Date = Date()) throws -> StudioProject {
-        let print = Fingerprint.of(data)
-        let id = print + "-" + String(data.count, radix: 16)
-        if let p = load(id), intact(p) { return p }
-        try FileManager.default.createDirectory(at: home(id), withIntermediateDirectories: true)
-        let clean = ext.lowercased().filter { $0.isLetter || $0.isNumber }
-        var p = load(id) ?? StudioProject(id: id, original: "originale." + (clean.isEmpty ? "img" : clean), date: date,
-                                          bytes: data.count, fingerprint: print)
-        p.bytes = data.count
-        p.fingerprint = print
-        try data.write(to: originalURL(p), options: .atomic)
-        // sola lettura: nemmeno un errore nostro può riscriverlo
-        try? FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: originalURL(p).path)
+        let (p, ready) = find(data, ext, date)
+        if ready { return p }
+        try keepOriginal(data, of: p)
         try write(p)
         return p
     }
+
+    // Per una foto che esiste già altrove: finché non si cambia nulla non si scrive nulla.
+    // `stored` falso = bozza: al primo cambiamento si chiama `keepOriginal`, poi `save`
+    func draft(_ data: Data, fileExtension ext: String, date: Date = Date()) throws -> (project: StudioProject, stored: Bool) {
+        let (p, ready) = find(data, ext, date)
+        // un progetto che ha perso il suo originale si ripara subito
+        if ready || FileManager.default.fileExists(atPath: recipeFile(p.id).path) { return (try open(data, fileExtension: ext, date: date), true) }
+        return (p, false)
+    }
+
+    private func find(_ data: Data, _ ext: String, _ date: Date) -> (StudioProject, Bool) {
+        let print = Fingerprint.of(data)
+        let id = print + "-" + String(data.count, radix: 16)
+        let old = load(id)
+        if let old, intact(old) { return (old, true) }
+        let clean = ext.lowercased().filter { $0.isLetter || $0.isNumber }
+        var p = old ?? StudioProject(id: id, original: "originale." + (clean.isEmpty ? "img" : clean), date: date,
+                                     bytes: data.count, fingerprint: print)
+        p.bytes = data.count
+        p.fingerprint = print
+        return (p, false)
+    }
+
+    func keepOriginal(_ data: Data, of p: StudioProject) throws {
+        try FileManager.default.createDirectory(at: home(p.id), withIntermediateDirectories: true)
+        try data.write(to: originalURL(p), options: .atomic)
+        // sola lettura: nemmeno un errore nostro può riscriverlo
+        try? FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: originalURL(p).path)
+    }
+
+    // Progetti senza modifiche e senza cronologia: contengono solo una copia dell'originale.
+    // Prima di toglierne uno va controllato che l'originale esista altrove
+    func untouched() -> [StudioProject] { all().filter { !$0.isEdited && ($0.versions ?? []).isEmpty } }
 
     func load(_ id: String) -> StudioProject? {
         guard let data = try? Data(contentsOf: recipeFile(id)) else { return nil }

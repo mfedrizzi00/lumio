@@ -338,14 +338,7 @@ final class FusionModel: ObservableObject {
     // La risoluzione più alta che sta in memoria con margine; mai oltre 24 MP e mai ingrandita
     var bestLong: Int {
         guard let session else { return 0 }
-        let free = Int(Double(os_proc_available_memory()) * 0.6)
-        var long = min(nativeLong, 5760)
-        while long > 1600 {
-            let s = session.finalSize(long: long)
-            if FusionSession.memory(width: s.width, height: s.height, kind: session.kind) < free { break }
-            long -= 256
-        }
-        return long
+        return session.bestLong(native: nativeLong, memory: Int(Double(os_proc_available_memory()) * 0.6))
     }
 
     var isLimited: Bool { bestLong < nativeLong }
@@ -396,7 +389,9 @@ final class FusionModel: ObservableObject {
         }
     }
 
-    func saveToPhotos(_ url: URL) async -> Bool {
+    func saveToPhotos(_ url: URL) async -> Bool { await BackgroundTime.during("Salvataggio in Foto") { await self.hand(url) } }
+
+    private func hand(_ url: URL) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             message = "Consenti l'accesso a Foto in Impostazioni"

@@ -56,7 +56,7 @@ struct ContentView: View {
                     }
                 case .fusion:
                     FusionView(onClose: { go(.home) }, onEdit: { data in
-                        editing = StudioEntry(data: data)
+                        editing = StudioEntry(data: data, onlyCopy: true)
                         go(.editor)
                     })
                 }

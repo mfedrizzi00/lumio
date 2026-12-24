@@ -190,6 +190,13 @@ struct PhotoRecord: Codable, Equatable, Identifiable {
         read = true
     }
 
+    // È lo stesso file? Nome e misure uguali, poi il peso. Se di uno dei due non si conosce, decide la data dello scatto
+    func isSameFile(as other: PhotoRecord) -> Bool {
+        guard let name, name == other.name, width == other.width, height == other.height else { return false }
+        if let bytes, let theirs = other.bytes { return bytes == theirs }
+        return abs(date.timeIntervalSince(other.date)) < 1.5
+    }
+
     // il luogo saputo dalla fotocamera, solo se il file non lo dice già
     mutating func take(_ fix: GeoFix) {
         guard latitude == nil, longitude == nil else { return }

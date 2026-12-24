@@ -325,6 +325,66 @@ extension CameraModel {
         return false
     }
 
+    // Ferma l'esposizione ai valori di adesso, diaframma compreso. Da chiamare con il dispositivo già bloccato
+    func holdExposure(_ d: AVCaptureDevice, done: @escaping () -> Void) {
+        let f = d.activeFormat
+        let time = CMTimeMinimum(CMTimeMaximum(d.exposureDuration, f.minExposureDuration), f.maxExposureDuration)
+        let iso = Exposure.clamp(d.iso, f.minISO, f.maxISO)
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *), f.minLensAperture < f.maxLensAperture,
+           f.supportsExposureModeCustom(lensAperture: d.lensAperture, duration: time, iso: iso) {
+            d.setExposureModeCustom(lensAperture: d.lensAperture, duration: time, iso: iso) { _ in done() }
+            return
+        }
+        #endif
+        d.setExposureModeCustom(duration: time, iso: iso) { _ in done() }
+    }
+
+    // MARK: luce per il video
+
+    func toggleTorch() {
+        let on = !torch
+        queue.async {
+            self.torchOn = on
+            self.applyTorch()
+        }
+    }
+
+    // Sulla coda della fotocamera. Accende solo in Video, e dice la verità se iOS non la concede
+    func applyTorch() {
+        guard let d = device, d.hasTorch else {
+            torchOn = false
+            DispatchQueue.main.async { if self.torch { self.torch = false } }
+            return
+        }
+        let wanted = torchOn && videoOn
+        if wanted != (d.torchMode == .on), (try? d.lockForConfiguration()) != nil {
+            if !wanted {
+                d.torchMode = .off
+            } else if d.isTorchAvailable && d.isTorchModeSupported(.on) {
+                d.torchMode = .on
+            } else {
+                torchOn = false
+                show("Luce non disponibile: il telefono potrebbe essere troppo caldo")
+            }
+            d.unlockForConfiguration()
+        }
+        let on = torchOn && videoOn
+        DispatchQueue.main.async { if self.torch != on { self.torch = on } }
+    }
+
+    // iOS può spegnerla da solo (calore, sessione ferma): il tasto lo mostra
+    func observeTorch(of d: AVCaptureDevice) {
+        torchObservation = d.observe(\.isTorchActive, options: [.old, .new]) { [weak self] device, change in
+            guard let self, change.oldValue == true, change.newValue == false else { return }
+            self.queue.async {
+                guard self.device === device, self.torchOn, self.session.isRunning else { return }
+                self.torchOn = false
+                DispatchQueue.main.async { self.torch = false }
+            }
+        }
+    }
+
     private func applyAperture(to d: AVCaptureDevice) {
         #if compiler(>=6.4)
         if #available(iOS 27.0, *), let value = manual.aperture {

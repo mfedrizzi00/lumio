@@ -241,6 +241,15 @@ private struct VideoEditor: View {
     }
 
     @ViewBuilder private var note: some View {
+        if !model.away.isEmpty {
+            HStack(spacing: 10) {
+                Text(model.fetching.isEmpty ? (model.away.count == 1 ? "Un originale è su iCloud" : "\(model.away.count) originali sono su iCloud") : model.fetching)
+                    .foregroundStyle(Color.muted)
+                Button(model.fetching.isEmpty ? "Scarica" : "Annulla") { model.fetching.isEmpty ? model.fetch() : model.stopFetching() }
+                    .foregroundStyle(Color.gold)
+            }
+            .font(.caption2.monospacedDigit())
+        }
         if !model.message.isEmpty {
             Button { model.message = "" } label: {
                 Text(model.message).font(.caption2).foregroundStyle(Color.gold).multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, 24)
@@ -333,6 +342,7 @@ private struct WorkCard: View {
                 ProgressView().tint(Color.gold)
             }
             if !model.work.isEmpty { Text(model.work).font(.footnote).multilineTextAlignment(.center) }
+            if model.canStop { Button("Annulla") { model.stopAdding() }.font(.footnote).foregroundStyle(Color.gold) }
             if model.tool == .steady && !model.busy { Button("Annulla") { model.stopMeasuring() }.font(.footnote).foregroundStyle(Color.gold) }
         }
         .padding(20).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: Radius.medium))

@@ -326,6 +326,17 @@ final class FusionSession: @unchecked Sendable {
         return Int(pixels * 4 * (1.34 * 8 + (kind == .hdr ? 9 : 6)))
     }
 
+    // La risoluzione più alta che sta nella memoria data; mai oltre 24 MP e mai ingrandita
+    func bestLong(native: Int, memory free: Int) -> Int {
+        var long = min(native, 5760)
+        while long > 1600 {
+            let s = finalSize(long: long)
+            if Self.memory(width: s.width, height: s.height, kind: kind) < free { break }
+            long -= 256
+        }
+        return long
+    }
+
     // Piena risoluzione: `load` legge una foto alla volta (indice originale) e la libera subito dopo
     func render(_ plan: Plan, long: Int, isCancelled: () -> Bool = { false }, progress: (Double) -> Void = { _ in },
                 load: (Int) throws -> FloatImage) throws -> FloatImage {

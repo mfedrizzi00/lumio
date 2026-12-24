@@ -24,6 +24,9 @@ final class VideoModel: ObservableObject {
     @Published private(set) var workDone: Double?               // e a che punto è, 0...1
     @Published var message = ""
     @Published private(set) var lost: Set<String> = []          // materiale che non si trova più
+    @Published private(set) var away: Set<String> = []          // originali che stanno su iCloud e non ancora sul telefono
+    @Published private(set) var fetching = ""                   // scaricamento in corso, a montaggio aperto
+    @Published private(set) var canStop = false                 // si sta aggiungendo un video da iCloud
     @Published private(set) var waves: [String: Waveform] = [:]
     @Published private(set) var strips: [String: [Thumb]] = [:]
 
@@ -66,6 +69,9 @@ final class VideoModel: ObservableObject {
     private var saveTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
     private var measureTask: Task<Void, Never>?
+    private var fetchTask: Task<Void, Never>?
+    private var download: Task<MediaItem?, Never>?
+    private var stopped = false
     private var motions: [String: [SavedMotion]] = [:]
     private var steadyKeys: [String: String] = [:]
     private var exporter: VideoExporter?
@@ -84,6 +90,8 @@ final class VideoModel: ObservableObject {
     }
 
     private nonisolated static var store: VideoStore { VideoFiles.store }
+    // tutte le scritture dei montaggi passano di qui, una dopo l'altra
+    private nonisolated static let saves = SaveQueue()
 
     var isOpen: Bool { project != nil }
     var clip: Clip? { project?.clip(chosen) }
@@ -93,7 +101,7 @@ final class VideoModel: ObservableObject {
 
     // MARK: progetti
 
-    func reload() async { projects = await Task.detached { Self.store.all() }.value }
+    func reload() async { projects = await Self.saves.run { Self.store.all() } }
 
     func create() async { await open(VideoProject(name: "Montaggio \(projects.count + 1)")) }
 
@@ -114,9 +122,12 @@ final class VideoModel: ObservableObject {
         motions = [:]
         steadyKeys = [:]
         lost = []
+        away = []
         message = ""
         head.time = 0
         for m in p.media { await bring(m, in: p.id) }
+        // chiuso nel frattempo
+        guard project?.id == p.id else { return }
         for name in Set(p.allClips.compactMap(\.lut)) { loadLUT(name, in: p.id) }
         for c in p.allClips { for id in c.followed { kit.follow["\(c.id)/\(id)"] = Self.store.read(FollowPath.self, "segue-\(c.id)-\(id).json", in: p.id) } }
         busy = false
@@ -127,15 +138,68 @@ final class VideoModel: ObservableObject {
         refresh()
         readMaterial()
         measure()
+        // il montaggio è già aperto: quello che sta su iCloud arriva dopo, uno alla volta
+        fetch()
     }
 
-    private func bring(_ m: MediaItem, in id: String) async {
-        if let open = await VideoFiles.open(m, in: id) {
+    private func bring(_ m: MediaItem, in id: String, network: Bool = false) async {
+        let open = await VideoFiles.open(m, in: id, network: network)
+        guard project?.id == id else { return }
+        lost.remove(m.id)
+        away.remove(m.id)
+        if let open {
             kit.media[m.id] = open
-            lost.remove(m.id)
+        } else if VideoFiles.isAway(m) {
+            away.insert(m.id)
         } else {
             lost.insert(m.id)
         }
+    }
+
+    // MARK: originali su iCloud
+
+    func fetch() {
+        guard let p = project, fetchTask == nil else { return }
+        let id = p.id, list = p.media.filter { away.contains($0.id) }
+        guard !list.isEmpty else { return }
+        fetchTask = Task { [weak self] in
+            for (i, m) in list.enumerated() {
+                let title = "Scarico da iCloud" + (list.count > 1 ? " \(i + 1) di \(list.count)" : "")
+                guard let self, !Task.isCancelled, self.project?.id == id else { return }
+                self.fetching = title + "…"
+                let open = await VideoFiles.open(m, in: id, network: true) { value in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.fetchTask != nil, self.fetching.hasPrefix(title) else { return }
+                        self.fetching = title + " · \(Int(value * 100))%"
+                    }
+                }
+                // uscendo o annullando non si tocca più nulla
+                guard !Task.isCancelled, self.project?.id == id else { return }
+                guard let open else { continue }
+                self.kit.media[m.id] = open
+                self.away.remove(m.id)
+                self.built = []         // le tracce sono cambiate: il lettore si ricarica
+                self.refresh()
+            }
+            guard let self, !Task.isCancelled, self.project?.id == id else { return }
+            self.fetchTask = nil
+            self.fetching = ""
+            if !self.away.isEmpty { self.message = "Non tutto è arrivato da iCloud: controlla la rete e riprova" }
+            self.readMaterial()
+            self.measure()
+        }
+    }
+
+    func stopFetching() {
+        fetchTask?.cancel()
+        fetchTask = nil
+        fetching = ""
+    }
+
+    // Ferma l'aggiunta: ciò che è già entrato nel montaggio resta
+    func stopAdding() {
+        stopped = true
+        download?.cancel()
     }
 
     func close() async {
@@ -143,7 +207,12 @@ final class VideoModel: ObservableObject {
         pause()
         commit()
         [readTask, measureTask, commitTask, saveTask].forEach { $0?.cancel() }
-        let cover = await coverImage()
+        stopFetching()
+        stopAdding()
+        // se manca qualcosa la copertina di prima è più giusta di una nera
+        let cover = lost.isEmpty && away.isEmpty ? await coverImage() : nil
+        busy = false
+        work = ""
         if let observer { player.removeTimeObserver(observer) }
         if let ended { NotificationCenter.default.removeObserver(ended) }
         observer = nil
@@ -161,7 +230,8 @@ final class VideoModel: ObservableObject {
         DevelopEngine.brushes.clear()
         VideoPainter.context.clearCaches()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        await Task.detached {
+        // in fila dopo i salvataggi già chiesti: nessuno può arrivare dopo la chiusura
+        await Self.saves.run {
             if p.isEmpty {
                 // un montaggio vuoto non resta in giro
                 Self.store.delete(p.id)
@@ -169,17 +239,17 @@ final class VideoModel: ObservableObject {
             }
             _ = try? Self.store.save(Self.store.sweep(p))
             if let cover, let jpeg = StudioModel.cover(CIImage(cgImage: cover)) { try? jpeg.write(to: Self.store.cover(p.id), options: .atomic) }
-        }.value
+        }
         await reload()
     }
 
     func delete(_ p: VideoProject) async {
-        await Task.detached { Self.store.delete(p.id) }.value
+        await Self.saves.run { Self.store.delete(p.id) }
         await reload()
     }
 
     func duplicate(_ p: VideoProject) async {
-        let done = await Task.detached { (try? Self.store.duplicate(p)) != nil }.value
+        let done = await Self.saves.run { (try? Self.store.duplicate(p)) != nil }
         if !done { message = "Non riesco a duplicare: memoria piena?" }
         await reload()
     }
@@ -190,7 +260,7 @@ final class VideoModel: ObservableObject {
         guard !clean.isEmpty else { return }
         p.name = String(clean.prefix(60))
         let new = p
-        await Task.detached { _ = try? Self.store.save(new, date: new.modified) }.value
+        await Self.saves.run { _ = try? Self.store.save(new, date: new.modified) }
         await reload()
     }
 
@@ -209,10 +279,12 @@ final class VideoModel: ObservableObject {
         guard let id = project?.id, !items.isEmpty else { return }
         pause()
         busy = true
+        stopped = false
         var at = head.time, failed = 0
         for (i, item) in items.enumerated() {
+            guard !stopped, project?.id == id else { break }
             work = items.count > 1 ? "Aggiungo \(i + 1) di \(items.count)…" : "Aggiungo…"
-            if let m = await take(item, in: id) { place(m, overlay: overlay, at: &at) } else { failed += 1 }
+            if let m = await take(item, in: id) { place(m, overlay: overlay, at: &at) } else if !stopped { failed += 1 }
         }
         done(failed)
     }
@@ -221,15 +293,16 @@ final class VideoModel: ObservableObject {
     func add(asset id: String) async {
         guard let p = project else { return }
         busy = true
+        stopped = false
         work = "Apro il video…"
         var failed = 1
         if await PhotoOriginals.askAccess(), let m = await reference(id, name: nil) {
-            await bring(m, in: p.id)
+            await bring(m, in: p.id, network: true)
             var at = head.time
             place(m, overlay: false, at: &at)
             failed = 0
         }
-        done(failed)
+        done(stopped ? 0 : failed)
     }
 
     func add(files: [URL], sound: Bool) async {
@@ -285,9 +358,10 @@ final class VideoModel: ObservableObject {
     private func take(_ item: PhotosPickerItem, in id: String) async -> MediaItem? {
         if let asset = item.itemIdentifier, PhotoOriginals.canRead, PhotoOriginals.asset(asset)?.mediaType == .video,
            let m = await reference(asset, name: nil) {
-            await bring(m, in: id)
+            await bring(m, in: id, network: true)
             return m
         }
+        guard !stopped else { return nil }
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
             guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else { return nil }
             defer { try? FileManager.default.removeItem(at: movie.url) }
@@ -303,9 +377,29 @@ final class VideoModel: ObservableObject {
     }
 
     private func reference(_ asset: String, name: String?) async -> MediaItem? {
-        guard let found = PhotoOriginals.asset(asset), let video = await PhotoOriginals.video(found, network: true) else { return nil }
-        let file = PhotoOriginals.resource(found)?.originalFilename as NSString?
-        guard var m = await VideoFiles.probe(video, name: name ?? file?.deletingPathExtension ?? "Video") else { return nil }
+        guard let found = PhotoOriginals.asset(asset) else { return nil }
+        let file = PhotoOriginals.resource(found)?.originalFilename as NSString?, text = work
+        let title = name ?? file?.deletingPathExtension ?? "Video"
+        let job = Task { () -> MediaItem? in
+            let video = await PhotoOriginals.video(found, network: true, exact: true) { value in
+                Task { @MainActor [weak self] in
+                    guard let self, self.canStop else { return }
+                    self.workDone = value
+                    self.work = "Scarico da iCloud…"
+                }
+            }
+            guard let video else { return nil }
+            return await VideoFiles.probe(video, name: title)
+        }
+        download = job
+        canStop = true
+        defer {
+            download = nil
+            canStop = false
+            workDone = nil
+            work = text
+        }
+        guard var m = await job.value, !stopped else { return nil }
         m.asset = asset
         return m
     }
@@ -417,8 +511,9 @@ final class VideoModel: ObservableObject {
     func save() {
         saveTask?.cancel()
         guard let p = project, !p.isEmpty else { return }
-        Task.detached {
-            if (try? Self.store.save(p)) == nil { await MainActor.run { self.message = "Non riesco a salvare il montaggio: memoria piena?" } }
+        Self.saves.add { [weak self] in
+            guard (try? Self.store.save(p)) == nil else { return }
+            Task { @MainActor in self?.message = "Non riesco a salvare il montaggio: memoria piena?" }
         }
     }
 
@@ -760,7 +855,7 @@ final class VideoModel: ObservableObject {
             message = "Anteprima non riuscita"
             return
         }
-        if let id = b.unread.subtracting(lost).first, let m = p.media.first(where: { $0.id == id }) { message = "Non riesco a leggere «\(m.name)»" }
+        if let id = b.unread.subtracting(lost).subtracting(away).first, let m = p.media.first(where: { $0.id == id }) { message = "Non riesco a leggere «\(m.name)»" }
         if structure == built, let item = player.currentItem {
             // stesse tracce: cambiano solo immagini e volumi, il video non si ricarica
             item.videoComposition = b.video
@@ -967,6 +1062,11 @@ final class VideoModel: ObservableObject {
             message = "Manca un originale usato nel montaggio: toglilo o rimettilo in Foto"
             return nil
         }
+        guard away.isDisjoint(with: Set(p.allClips.map(\.media))) else {
+            message = "Qualche originale è ancora su iCloud: aspetta che arrivi, poi esporta"
+            fetch()
+            return nil
+        }
         let rate = s.rate ?? p.frameRate, size = exportSize(s)
         let needed = s.bytes(width: Int(size.width), height: Int(size.height), fps: rate.value, hdr: p.hdr, length: layout.length)
         guard VideoExportSettings.room(needed: needed, free: VideoFiles.freeBytes) else {
@@ -987,9 +1087,13 @@ final class VideoModel: ObservableObject {
         let job = VideoExporter(), kit = self.kit, waves = self.waves, layout = self.layout
         exporter = job
         clock = ExportClock()
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("video-esporta")
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let folder = try? TempFiles.shared.folder(.video) else {
+            UIApplication.shared.isIdleTimerDisabled = false
+            exporter = nil
+            busy = false
+            message = VideoExporter.Failure.cannotWrite.text
+            return nil
+        }
         let url = folder.appendingPathComponent(UUID().uuidString + "." + s.codec.fileExtension)
         let look = VideoLook(canvas: size, rate: rate, fine: true, prores: s.codec.isProRes)
         let tell: @Sendable (Double) -> Void = { v in
@@ -1018,6 +1122,7 @@ final class VideoModel: ObservableObject {
         VideoPainter.context.clearCaches()
         refresh()
         if let failure {
+            TempFiles.shared.discard(url)
             message = failure.text
             return nil
         }
@@ -1031,13 +1136,18 @@ final class VideoModel: ObservableObject {
         pause()
         commit()
         save()
+        Task { await BackgroundTime.during("Salvataggio del montaggio") { await Self.saves.run {} } }
         if exporter != nil {
             cancelExport()
             message = "Esportazione fermata: LUMIO deve restare aperta sullo schermo"
         }
     }
 
-    func saveToPhotos(_ url: URL, _ s: VideoExportSettings) async {
+    func saveToPhotos(_ url: URL, _ s: VideoExportSettings) async { await BackgroundTime.during("Salvataggio in Foto") { await self.hand(url, s) } }
+
+    private func hand(_ url: URL, _ s: VideoExportSettings) async {
+        // l'archivio di Foto ha la sua copia; quella di passaggio può pesare molti GB
+        defer { TempFiles.shared.discard(url) }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             message = "Consenti l'accesso a Foto in Impostazioni"

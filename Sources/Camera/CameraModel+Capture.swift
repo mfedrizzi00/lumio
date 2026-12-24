@@ -112,23 +112,26 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
         let file = vault.keep(data, raw: photo.isRawPhoto)
         let id = file?.deletingPathExtension().lastPathComponent ?? UUID().uuidString
         let thumbnail = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 768, height: 1024))
+        let kept = file != nil
         DispatchQueue.main.async {
             self.lastData = data
-            self.lastID = id
+            self.lastID = kept ? id : nil
+            self.lastOnlyCopy = !kept
             self.lastShot = thumbnail
         }
-        ShotStore.add(data: data, id: id,
-                      origin: coachMode && directorOn ? .direct : .camera, place: place)
         // i valori letti dal file: quelli usati davvero per questo scatto
         let used = ShotInfo.text(photo.metadata)
         guard let file else {
             show("Memoria piena: foto non salvata")
             return
         }
+        // in Libreria solo dopo che il file è al sicuro: niente voci senza foto
+        ShotStore.add(data: data, id: id,
+                      origin: coachMode && directorOn ? .direct : .camera, place: place)
         Task {
-            let saved = await vault.save(file, place: place)
+            let saved = await vault.save(file, place: place) == .saved
             let done = used.isEmpty ? "Foto salvata" : "Salvata · " + used
-            show(saved ? done : "Non salvata in Foto: è al sicuro, riprovo più tardi")
+            show(saved ? done : Self.waitingText(one: true))
         }
     }
 }

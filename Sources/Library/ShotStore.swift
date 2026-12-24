@@ -38,8 +38,8 @@ enum ShotStore {
     private static let queue = DispatchQueue(label: "lumio.shots")
 
     static let folder: URL = {
-        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots")
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let url = AppFolders.shared.home("shots")
+        AppFolders.keepOutOfBackup(url)
         return url
     }()
 
@@ -110,11 +110,6 @@ enum ShotStore {
         }
     }
 
-    static func bytes(in folder: URL) -> Int {
-        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
-            .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
-    }
-
     // toglie solo le nostre copie ridotte
     static func forget(_ ids: [String]) {
         for id in ids {
@@ -169,10 +164,11 @@ enum ShotStore {
 
     // Miniatura e dati si leggono dal file prima che passi a Foto
     static func addVideo(_ url: URL, summary: String, kind: RecordKind = .original, origin: RecordOrigin = .video) async {
-        var r = PhotoRecord(id: url.deletingPathExtension().lastPathComponent, date: Date(), kind: kind, origin: origin)
+        var r = PhotoRecord(id: url.deletingPathExtension().lastPathComponent, date: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date(),
+                            kind: kind, origin: origin)
         let asset = AVURLAsset(url: url)
         await PhotoOriginals.fill(&r, from: asset)
-        r.detail = summary + " · " + Recording.clock(Int((r.duration ?? 0).rounded()))
+        r.detail = (summary.isEmpty ? "" : summary + " · ") + Recording.clock(Int((r.duration ?? 0).rounded()))
         r.bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
         r.read = true
         let generator = AVAssetImageGenerator(asset: asset)

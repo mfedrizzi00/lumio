@@ -44,6 +44,7 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var lastShot: UIImage?
     var lastData: Data?
     var lastID: String?           // la sua voce in Libreria
+    var lastOnlyCopy = false      // non è arrivata né sul telefono né in Foto: lo Studio la deve tenere
     // Auto o Pro: si ricorda la modalità, non i valori
     @Published var pro = false {
         didSet { UserDefaults.standard.set(pro, forKey: "pro") }
@@ -69,6 +70,8 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var formats: [PhotoFormat] = [.heif, .jpeg]
     @Published var controls: [Control] = [.ev]
     @Published var hasFlash = false
+    @Published var torch = false            // luce continua per il video
+    @Published var hasTorch = false
     @Published var video = VideoState()
     @Published var microphones: [AudioSource] = []
     @Published var microphone: String?
@@ -140,6 +143,9 @@ final class CameraModel: NSObject, ObservableObject {
     var maxBracketCount = 0
     var retriedAfterError = false
     var pressureObservation: NSKeyValueObservation?
+    var torchObservation: NSKeyValueObservation?
+    var torchOn = false
+    @MainActor var closing: BackgroundTime?   // registrazione da chiudere mentre si esce dall'app
     var manual = ManualSettings()
     var parked = ManualSettings()       // i valori di Pro mentre si è in Auto
     var autoLens = AutoLens()
@@ -240,7 +246,11 @@ final class CameraModel: NSObject, ObservableObject {
         countdownRun += 1
         countdown = 0
         coach.cancelRequests()
+        if recording { MainActor.assumeIsolated { closing = BackgroundTime("Chiusura del video") } }
         queue.async {
+            // fermando la fotocamera la luce si spegne
+            self.torchOn = false
+            DispatchQueue.main.async { self.torch = false }
             if self.movie.isRecording { self.movie.stopRecording() }
             if self.session.isRunning { self.session.stopRunning() }
             // la musica di altre app può riprendere

@@ -2,14 +2,17 @@ import AVFoundation
 
 extension CameraModel {
     func configure() {
-        // il rapporto tra tele e grandangolo si legge dalla tripla fotocamera
-        if let triple = AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back) {
-            let steps = triple.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
-            if steps.count == 2 && steps[0] > 0 {
-                let ratio = steps[1] / steps[0]
-                tele = ratio
-                DispatchQueue.main.async { self.teleZoom = ratio }
-            }
+        // quante volte ingrandisce il tele di questo iPhone
+        func camera(_ type: AVCaptureDevice.DeviceType) -> AVCaptureDevice? { AVCaptureDevice.default(type, for: .video, position: .back) }
+        func steps(_ type: AVCaptureDevice.DeviceType) -> [Double] {
+            camera(type)?.virtualDeviceSwitchOverVideoZoomFactors.map { $0.doubleValue } ?? []
+        }
+        let ratio = Lens.teleRatio(triple: steps(.builtInTripleCamera), dual: steps(.builtInDualCamera),
+                                   wideField: camera(.builtInWideAngleCamera).map { Double($0.activeFormat.videoFieldOfView) },
+                                   teleField: camera(.builtInTelephotoCamera).map { Double($0.activeFormat.videoFieldOfView) })
+        if let ratio {
+            tele = CGFloat(ratio)
+            DispatchQueue.main.async { self.teleZoom = CGFloat(ratio) }
         }
         detectLenses()
         session.beginConfiguration()
@@ -56,6 +59,7 @@ extension CameraModel {
         input = newInput
         device = newDevice
         observePressure(of: newDevice)
+        observeTorch(of: newDevice)
 
         rotation = AVCaptureDevice.RotationCoordinator(device: newDevice, previewLayer: nil)
         // il fuoco manuale non vale su un altro obiettivo; gli altri comandi restano
@@ -108,6 +112,7 @@ extension CameraModel {
             d.unlockForConfiguration()
         }
         applyManual()
+        applyTorch()
         publishCapabilities(of: d)
         let rate = videoFPS
         let base = currentLens.baseZoom(tele: tele)
@@ -221,7 +226,7 @@ extension CameraModel {
         let uhd = d.formats.contains {
             CMVideoFormatDescriptionGetDimensions($0.formatDescription).width == 3840
         }
-        let flash = d.hasFlash
+        let flash = d.hasFlash, torch = d.hasTorch && d.isTorchModeSupported(.on)
         let bracket = output.maxBracketedCapturePhotoCount
         maxBracketCount = bracket
         let inVideo = videoOn
@@ -234,6 +239,7 @@ extension CameraModel {
             }
             self.hasUHD = uhd
             self.hasFlash = flash
+            self.hasTorch = torch
         }
     }
 

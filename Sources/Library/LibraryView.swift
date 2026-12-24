@@ -48,7 +48,10 @@ struct LibraryView: View {
         .tint(Color.gold)
         .background(Color.ink.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .onAppear { model.appear() }
+        .onAppear {
+            model.appear()
+            Task { _ = await PhotoVault.shared.retryPending() }
+        }
         .onDisappear { model.disappear() }
         .fullScreenCover(item: $opened) { o in
             PhotoViewer(model: model, ids: o.ids, start: o.id, onEdit: { entry in leave { onEdit(entry) } },
@@ -415,6 +418,8 @@ struct ShareFiles: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    func makeCoordinator() -> [URL] { urls }
+    static func dismantleUIViewController(_ controller: UIActivityViewController, coordinator: [URL]) { TempFiles.shared.discardLater(coordinator) }
 }
 
 // La conferma dice che cosa succede davvero

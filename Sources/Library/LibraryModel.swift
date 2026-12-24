@@ -5,7 +5,15 @@ import SwiftUI
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var query = LibraryQuery() { didSet { if query != oldValue { refresh(soon: query.text != oldValue.text) } } }
-    @Published var sort = LibrarySort.newest { didSet { if sort != oldValue { refresh() } } }
+    @Published var sort = LibrarySort.newest {
+        didSet {
+            guard sort != oldValue else { return }
+            refresh()
+            // il peso si conosce solo dei file già letti: l'ordine lo deve dire
+            let unknown = sort == .largest || sort == .smallest ? store.all.filter { $0.bytes == nil }.count : 0
+            if unknown > 0 { note = "\(unknown) elementi in fondo: il loro peso si saprà aprendo le informazioni" }
+        }
+    }
     @Published private(set) var items: [PhotoRecord] = []
     @Published private(set) var sections: [LibrarySection] = []
     @Published private(set) var unknown = 0

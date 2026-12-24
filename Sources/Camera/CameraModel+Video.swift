@@ -29,6 +29,7 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
                 audioInput = micInput
             }
         } else {
+            torchOn = false
             session.removeOutput(movie)
             if session.canAddOutput(output) { session.addOutput(output) }
             if let micInput = audioInput { session.removeInput(micInput) }
@@ -107,18 +108,25 @@ extension CameraModel: AVCaptureFileOutputRecordingDelegate {
             self.paused = false
         }
         let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
-        guard error == nil || finished == true else {
-            vault.release(outputFileURL)
-            show("Registrazione interrotta")
-            return
-        }
+        let whole = error == nil || finished == true
         if (error as? AVError)?.code == .maximumFileSizeReached { show("Spazio quasi finito: video fermato") }
         let summary = pendingSummary
-        Task {
-            // prima la voce in galleria (serve il file), poi il passaggio a Foto
-            await ShotStore.addVideo(outputFileURL, summary: summary)
-            let saved = await vault.save(outputFileURL)
-            show(saved ? "Video salvato" : "Non salvato in Foto: è al sicuro, riprovo più tardi")
+        Task { @MainActor in
+            await BackgroundTime.during("Salvataggio del video") {
+                // interrotta da una chiamata o da un errore: si salva la parte che si può leggere
+                if !whole, !(await PhotoVault.plays(outputFileURL)) {
+                    vault.setAside(outputFileURL)
+                    show("Registrazione interrotta: il video non si può recuperare")
+                    return
+                }
+                // prima la voce in galleria (serve il file), poi il passaggio a Foto
+                await ShotStore.addVideo(outputFileURL, summary: summary)
+                let saved = await vault.save(outputFileURL) == .saved
+                show(!saved ? (PhotoVault.isDenied ? "Video solo in LUMIO: manca il permesso di Foto" : "Non salvato in Foto: è al sicuro, riprovo più tardi")
+                     : whole ? "Video salvato" : "Registrazione interrotta: salvata la parte fatta")
+            }
+            closing?.end()
+            closing = nil
         }
     }
 }

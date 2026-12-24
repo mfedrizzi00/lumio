@@ -162,6 +162,7 @@ extension CameraScreen {
                 Label(camera.warning, systemImage: "exclamationmark.triangle")
                     .font(.subheadline).padding(12).glass()
             }
+            PendingNotice()
             if camera.recording {
                 Text((camera.paused ? "❚❚ " : "● ") + Recording.clock(camera.seconds)
                      + (camera.video.codec.isProRes ? " · ProRes" : ""))
@@ -175,7 +176,7 @@ extension CameraScreen {
                     .font(.subheadline).padding(12).glass()
             }
             if let item = lastReview { reviewCard(item) }
-                        if !camera.message.isEmpty {
+            if !camera.message.isEmpty {
                 Text(camera.message).font(.subheadline).padding(10).glass()
             }
         }

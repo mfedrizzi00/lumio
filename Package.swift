@@ -15,7 +15,7 @@ let package = Package(
         .target(name: "LumioFusionC", path: "Native", cSettings: [.unsafeFlags(["-O3"])],
                 linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux])), .linkedLibrary("pthread", .when(platforms: [.linux]))]),
         .target(name: "LumioCore", dependencies: ["LumioFusionC"], path: "Sources",
-                sources: mac ? ["Core", "Coach/SceneVision.swift", "Studio/DevelopEngine.swift", "Studio/MaskMaker.swift", "Fusion/FusionFiles.swift",
+                sources: mac ? ["Core", "Coach/SceneVision.swift", "Studio/DevelopEngine.swift", "Studio/MaskMaker.swift", "Fusion/FusionFiles.swift", "Fusion/QuickFusion.swift",
                                 "Video/VideoMedia.swift", "Video/VideoRender.swift", "Video/VideoBuilder.swift", "Video/VideoExporter.swift"] : ["Core"],
                 swiftSettings: flags),
         .testTarget(name: "LumioCoreTests", dependencies: ["LumioCore"], path: "Tests/LumioCoreTests",

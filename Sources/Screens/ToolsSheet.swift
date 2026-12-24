@@ -239,7 +239,7 @@ extension CameraScreen {
         .accessibilityAddTraits(.isButton)
     }
 
-    func startFusion(_ kind: Fusion.Kind) {
+    func startFusion(_ kind: FusionKind) {
         withAnimation(.lumio) { showTools = false }
         camera.fuse(kind)
     }

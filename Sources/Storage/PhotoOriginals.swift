@@ -155,14 +155,11 @@ enum PhotoOriginals {
         return out
     }
 
-    // la dimensione, se iOS la espone; altrimenti resta sconosciuta
-    static func bytes(_ file: PHAssetResource) -> Int? {
-        guard file.responds(to: NSSelectorFromString("fileSize")) else { return nil }
-        return (file.value(forKey: "fileSize") as? NSNumber)?.intValue
-    }
-
+    // Il peso si sa solo dei file che si leggono davvero: per una foto quando se ne aprono le informazioni,
+    // per un video dal suo file. Altrimenti resta sconosciuto
     static func fill(_ r: inout PhotoRecord, from asset: AVAsset) async {
         r.format = .video
+        if let url = (asset as? AVURLAsset)?.url, let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0 { r.bytes = size }
         r.duration = (try? await asset.load(.duration))?.seconds
         if let track = try? await asset.loadTracks(withMediaType: .video).first,
            let (size, turn, fps, kinds) = try? await track.load(.naturalSize, .preferredTransform, .nominalFrameRate, .formatDescriptions) {
@@ -187,15 +184,50 @@ enum PhotoOriginals {
         }
     }
 
-    static func video(_ asset: PHAsset, network: Bool) async -> AVAsset? {
+    // Con `network` un originale che sta su iCloud si scarica: `progress` 0...1. Annullando l'attività si ferma anche iOS
+    // `exact`: solo l'originale vero, mai una versione leggera
+    static func video(_ asset: PHAsset, network: Bool, exact: Bool = false, progress: (@Sendable (Double) -> Void)? = nil) async -> AVAsset? {
         let options = PHVideoRequestOptions()
         options.isNetworkAccessAllowed = network
         options.version = .original
-        return await withCheckedContinuation { done in
-            let box = Buffer()
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { found, _, _ in
-                if box.first() { done.resume(returning: found) }
+        if exact { options.deliveryMode = .highQualityFormat }
+        if let progress { options.progressHandler = { value, _, _, _ in progress(value) } }
+        let request = Request()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                let box = Buffer()
+                let id = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { found, _, _ in
+                    if box.first() { done.resume(returning: found) }
+                }
+                // annullando, iOS può non rispondere più: si risponde da qui
+                request.start(id) { if box.first() { done.resume(returning: nil) } }
             }
+        } onCancel: { request.cancel() }
+    }
+
+    private final class Request: @unchecked Sendable {
+        private let lock = NSLock()
+        private var id: PHImageRequestID?
+        private var stop: (() -> Void)?
+        private var cancelled = false
+
+        func start(_ id: PHImageRequestID, _ stop: @escaping () -> Void) {
+            lock.lock()
+            self.id = id
+            self.stop = stop
+            let late = cancelled
+            lock.unlock()
+            if late { cancel() }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let id = self.id, stop = self.stop
+            self.stop = nil
+            lock.unlock()
+            if let id { PHImageManager.default().cancelImageRequest(id) }
+            stop?()
         }
     }
 }

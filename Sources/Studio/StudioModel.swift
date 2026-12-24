@@ -10,8 +10,7 @@ final class StudioModel: ObservableObject {
         var frame = FrameStyle()
     }
 
-    nonisolated static let store = StudioStore(folder: FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("studio"))
+    nonisolated static let store = StudioStore(folder: AppFolders.shared.home("studio"))
 
     @Published private(set) var project: StudioProject?
     @Published private(set) var projects: [StudioProject] = []
@@ -47,6 +46,7 @@ final class StudioModel: ObservableObject {
 
     private(set) var source: StudioSource?
     private var record: String?             // la voce della Libreria da cui si è partiti
+    private var draft: Data?                // foto non ancora modificata: il progetto non è scritto
     private var base: (key: StudioSource.RawKey, image: CIImage)?
     private var neutral: CIImage?           // la foto senza regolazioni, per il confronto
     private var beforeShape: Recipe?        // con quale ritaglio è disegnato il "prima"
@@ -104,24 +104,27 @@ final class StudioModel: ObservableObject {
         if let known {
             await open(known, record: entry.record)
         } else if let data = entry.data {
-            await open(data: data, record: entry.record)
+            await open(data: data, record: entry.record, onlyCopy: entry.onlyCopy)
         } else {
             message = "Non riesco ad aprire questa foto"
         }
     }
 
-    func open(data: Data, record: String? = nil) async {
+    // `onlyCopy`: la foto non esiste altrove, quindi il progetto si scrive subito.
+    // Negli altri casi l'originale si copia solo al primo cambiamento: guardare una foto non occupa spazio
+    func open(data: Data, record: String? = nil, onlyCopy: Bool = false) async {
         self.record = record
         busy = true
         message = "Apro la foto…"
-        let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
+        let result = await Task.detached { () -> Result<(StudioProject, StudioSource, Bool), Error> in
             Result {
                 // prima si prova a leggerla: un file sbagliato non crea un progetto
                 let source = try StudioSource(data: data)
                 let ext = source.isRaw ? "dng" : source.typeID.contains("heic") ? "heic" : source.typeID.contains("png") ? "png"
                     : source.typeID.contains("tiff") ? "tif" : "jpg"
-                let project = try Self.store.open(data, fileExtension: ext)
-                return (project, source)
+                if onlyCopy, let project = try? Self.store.open(data, fileExtension: ext) { return (project, source, true) }
+                let (project, stored) = try Self.store.draft(data, fileExtension: ext)
+                return (project, source, stored)
             }
         }.value
         await finishOpening(result)
@@ -131,16 +134,16 @@ final class StudioModel: ObservableObject {
         self.record = record
         busy = true
         message = "Apro la foto…"
-        let result = await Task.detached { () -> Result<(StudioProject, StudioSource), Error> in
+        let result = await Task.detached { () -> Result<(StudioProject, StudioSource, Bool), Error> in
             Result {
                 let source = try StudioSource(data: Self.store.original(chosen))
-                return (chosen, source)
+                return (chosen, source, true)
             }
         }.value
         await finishOpening(result)
     }
 
-    private func finishOpening(_ result: Result<(StudioProject, StudioSource), Error>) async {
+    private func finishOpening(_ result: Result<(StudioProject, StudioSource, Bool), Error>) async {
         busy = false
         switch result {
         case .failure(let error):
@@ -149,7 +152,7 @@ final class StudioModel: ObservableObject {
             } else {
                 message = "Non riesco ad aprire questa foto"
             }
-        case .success(let (p, s)):
+        case .success(let (p, s, stored)):
             let needed = await Task.detached { MaskMaker.images(for: p.recipe, project: p, store: Self.store, source: s) }.value
             loading = true
             maskImages = needed
@@ -159,9 +162,10 @@ final class StudioModel: ObservableObject {
             splitting = false
             project = p
             source = s
+            draft = stored ? nil : s.data
             // aperta dalla raccolta dello Studio: si cerca la sua voce in Libreria
             if record == nil { record = Library.store.all.first { $0.project == p.id }?.id }
-            Library.link(record: record, project: p)
+            if stored { Library.link(record: record, project: p) }
             recipe = p.recipe
             frame = p.frame
             history = EditHistory(Edit(recipe: p.recipe, frame: p.frame))
@@ -197,14 +201,15 @@ final class StudioModel: ObservableObject {
     func close() {
         commit()
         saveNow()
-        if var p = project {
+        if var p = project, draft == nil {
             // un punto della cronologia per ogni volta che si chiude con qualcosa di cambiato
             p.keepVersion(date: Date())
             if p != project { p = (try? Self.store.save(p, date: p.modified)) ?? p }
             Library.link(record: record, project: p)
         }
-        let cover = oldCover ? project : nil
+        let cover = oldCover && draft == nil ? project : nil
         oldCover = false
+        draft = nil
         record = nil
         project = nil
         source = nil
@@ -340,6 +345,8 @@ final class StudioModel: ObservableObject {
         }
         message = ""
         if kind.isDetected && maskImages[kind] == nil {
+            // la zona trovata si salva accanto al progetto: da qui il progetto serve
+            guard keepDraft() else { return }
             busy = true
             message = kind == .sky ? "Cerco il cielo…" : "Cerco il soggetto…"
             let found = await Task.detached(priority: .userInitiated) { () -> (image: CIImage, sure: Bool)? in
@@ -412,8 +419,26 @@ final class StudioModel: ObservableObject {
 
     // MARK: salvataggio automatico
 
+    // Primo cambiamento: ora il progetto si scrive davvero, con la sua copia dell'originale
+    private func keepDraft() -> Bool {
+        guard let data = draft, let p = project else { return true }
+        do {
+            try Self.store.keepOriginal(data, of: p)
+            project = try Self.store.save(p)
+            draft = nil
+            Library.link(record: record, project: p)
+            return true
+        } catch {
+            message = "Non riesco a salvare le modifiche: memoria piena?"
+            return false
+        }
+    }
+
     func saveNow() {
         saveTask?.cancel()
+        // foto solo guardata: non c'è nulla da salvare
+        if draft != nil, let p = project, p.recipe == recipe && p.frame == frame { return }
+        guard keepDraft() else { return }
         guard var p = project, p.recipe != recipe || p.frame != frame || !FileManager.default
                 .fileExists(atPath: Self.store.thumbnailURL(p).path) else { return }
         p.recipe = recipe
@@ -549,9 +574,7 @@ final class StudioModel: ObservableObject {
         message = "Sviluppo a piena risoluzione…"
         let recipe = self.recipe, frame = self.frame, info = metadata, masks = maskImages
         let result = await Task.detached(priority: .userInitiated) { () -> (url: URL, missing: [String])? in
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-esporta")
-            try? FileManager.default.removeItem(at: folder)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard let folder = try? TempFiles.shared.folder(.studio) else { return nil }
             let url = folder.appendingPathComponent("LUMIO-\(project.id.prefix(8)).\(settings.format.fileExtension)")
             guard let start = source.base(recipe, longSide: nil) else { return nil }
             var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: true, masks: masks)
@@ -572,7 +595,11 @@ final class StudioModel: ObservableObject {
         return result?.url
     }
 
-    func saveToPhotos(_ url: URL) async {
+    func saveToPhotos(_ url: URL) async { await BackgroundTime.during("Salvataggio in Foto") { await self.hand(url) } }
+
+    private func hand(_ url: URL) async {
+        // salvata o no, la copia di passaggio non serve più: ogni tentativo ne sviluppa una nuova
+        defer { TempFiles.shared.discard(url) }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             message = "Consenti l'accesso a Foto in Impostazioni"
@@ -605,6 +632,7 @@ struct StudioEntry {
     var data: Data?
     var project: String?
     var record: String?
+    var onlyCopy = false        // non è né in Foto né in File: esiste solo qui
 }
 
 // Disegna un progetto senza aprire lo Studio: per vederlo in Libreria
@@ -646,8 +674,7 @@ enum StudioRender {
 final class PresetLibrary: ObservableObject {
     static let shared = PresetLibrary()
 
-    private let store = PresetStore(folder: FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("preset"))
+    private let store = PresetStore(folder: AppFolders.shared.home("preset"))
     @Published private(set) var items: [LumioPreset] = []
     @Published private(set) var collections: [String] = []
     @Published var incoming: PresetFile.Import?      // letto e controllato, in attesa di conferma
@@ -681,7 +708,8 @@ final class PresetLibrary: ObservableObject {
     // file da condividere; il nome del file è quello del preset
     func file(for presets: [LumioPreset], name: String) -> URL? {
         guard let data = try? PresetFile.export(presets) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(PresetRules.fileName(name))
+        guard let folder = try? TempFiles.shared.folder(.share) else { return nil }
+        let url = folder.appendingPathComponent(PresetRules.fileName(name))
         return (try? data.write(to: url, options: .atomic)) == nil ? nil : url
     }
 

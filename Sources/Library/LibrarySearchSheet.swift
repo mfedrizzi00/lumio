@@ -157,7 +157,6 @@ struct LibrarySettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: [PhotosPickerItem] = []
     @State private var showFiles = false
-    @State private var space = ""
 
     var body: some View {
         ScrollView {
@@ -183,13 +182,11 @@ struct LibrarySettingsSheet: View {
                 Text("Posizione delle nuove foto").eyebrow(.gold)
                 GPSRow()
 
+                PendingRows()
+
                 Text("Spazio").eyebrow(.gold)
-                Text("\(model.total) elementi" + space).font(.footnote)
-                Chip(title: "Svuota le miniature") {
-                    ShotStore.clearThumbnails()
-                    measure()
-                }
-                Text("Si rifanno da sole. Le copie ridotte servono a vedere le foto anche senza accesso a Foto").font(.caption2).foregroundStyle(Color.muted)
+                Text("\(model.total) elementi in Libreria").font(.footnote)
+                StorageRows()
             }
             .padding(20)
         }
@@ -198,7 +195,7 @@ struct LibrarySettingsSheet: View {
         .presentationBackground(Color.graphite)
         .presentationDetents([.large])
         .preferredColorScheme(.dark)
-        .onAppear { measure() }
+        .onAppear { PhotoVault.shared.refresh() }
         .onChange(of: picked) { _, new in
             guard !new.isEmpty else { return }
             model.importPicked(new.compactMap(\.itemIdentifier))
@@ -209,13 +206,6 @@ struct LibrarySettingsSheet: View {
             guard case .success(let urls) = result, !urls.isEmpty else { return }
             model.importFiles(urls)
             dismiss()
-        }
-    }
-
-    private func measure() {
-        Task {
-            let sizes = await Task.detached { (ShotStore.bytes(in: ShotStore.folder), ShotStore.bytes(in: ShotStore.thumbs)) }.value
-            space = " · copie ridotte \(InfoFormat.size(sizes.0)) · miniature \(InfoFormat.size(sizes.1))"
         }
     }
 

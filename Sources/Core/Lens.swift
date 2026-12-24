@@ -23,6 +23,18 @@ enum Lens: String, CaseIterable, Identifiable {
         return steps
     }
 
+    // Quante volte il tele ingrandisce rispetto alla principale. Prima i passaggi dichiarati dalle fotocamere virtuali:
+    // la tripla dà [ultra → principale, principale → tele], la doppia con il tele dà solo [principale → tele].
+    // Se mancano, si ricava dagli angoli di campo. nil = non si sa, quindi niente zoom inventati
+    static func teleRatio(triple: [Double], dual: [Double], wideField: Double?, teleField: Double?) -> Double? {
+        if triple.count == 2, triple[0] > 0, triple[1] > triple[0] { return triple[1] / triple[0] }
+        if let first = dual.first, first > 1 { return first }
+        guard let w = wideField, let t = teleField, t > 0, w > t, w < 180 else { return nil }
+        let ratio = tan(w * .pi / 360) / tan(t * .pi / 360)
+        // gli angoli dichiarati sono arrotondati: si torna al mezzo passo più vicino
+        return (ratio * 2).rounded() / 2
+    }
+
     static func best(for zoom: CGFloat, tele: CGFloat) -> Lens {
         zoom < 0.98 ? .ultra : (zoom < tele - 0.02 ? .wide : .tele)
     }

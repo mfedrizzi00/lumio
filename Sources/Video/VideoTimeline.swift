@@ -142,7 +142,7 @@ struct VideoTimeline: View {
             }
             .gesture(carry(s))
             .offset(x: left + shift).zIndex(on ? 1 : 0)
-            .opacity(model.lost.contains(s.media.id) ? 0.4 : 1)
+            .opacity(model.lost.contains(s.media.id) || model.away.contains(s.media.id) ? 0.4 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(s.media.name), \(Ticks.clock(s.length))")
             .accessibilityAddTraits(traits)
@@ -151,6 +151,7 @@ struct VideoTimeline: View {
     private func badges(_ s: ClipSpan, _ on: Bool) -> some View {
         HStack(spacing: 4) {
             if model.lost.contains(s.media.id) { Image(systemName: "exclamationmark.triangle") }
+            if model.away.contains(s.media.id) { Image(systemName: "icloud.and.arrow.down") }
             if s.clip.muted { Image(systemName: "speaker.slash") }
             if !s.clip.speed.isNormal { Text(s.clip.speed.curve.isEmpty ? String(format: "%g×", s.clip.speed.base) : "curva") }
             if s.clip.steady > 0 { Image(systemName: "hand.raised") }
