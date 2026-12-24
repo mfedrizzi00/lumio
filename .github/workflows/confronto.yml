@@ -1,0 +1,28 @@
+name: confronto fuori dall'app
+on: push
+jobs:
+  vision:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sw_vers
+          curl -sL -o v.zip https://github.com/ultralytics/assets/releases/download/v0.0.0/VisDrone2019-DET-val.zip && unzip -q v.zip
+          swiftc -O vision.swift -o vision && ./vision VisDrone2019-DET-val/images
+          echo INIZIO; gzip -9 -c vision.json | base64 -b 4000; echo FINE
+  coreml:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: |
+          curl -sL -o v.zip https://github.com/ultralytics/assets/releases/download/v0.0.0/VisDrone2019-DET-val.zip && unzip -q v.zip
+          git clone -q https://github.com/Peterande/D-FINE dfine && git -C dfine checkout -q c09540b2475cc6eff45b1e1322bbb28eea19bb26
+          patch dfine/src/zoo/dfine/dfine_decoder.py fix.patch
+          curl -sL -o dfine_s_obj2coco.pth https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_s_obj2coco.pth; ls -la *.pth
+          pip -q install torch==2.7.0 torchvision==0.22.0 coremltools==9.0 "numpy<2.4" pillow pyyaml scipy opencv-python-headless pycocotools tensorboard faster-coco-eval calflops transformers loguru
+          python cm.py 2>&1 | grep -E "RISULTATO|Error|error" 

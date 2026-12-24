@@ -1,0 +1,4 @@
+294c294
+<         x = F.linear(x, project.to(x.device)).reshape(-1, 4)
+---
+>         x = torch.matmul(x, project.to(x.device).reshape(-1, 1)).reshape(-1, 4)
