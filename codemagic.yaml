@@ -1,0 +1,22 @@
+workflows:
+  confronto:
+    name: Confronto Vision e Core ML (fuori dall'app)
+    max_build_duration: 25
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Vision
+        script: |
+          curl -sL -o v.zip https://github.com/ultralytics/assets/releases/download/v0.0.0/VisDrone2019-DET-val.zip && unzip -q v.zip
+          sw_vers; xcrun swiftc -O vision.swift -o vision && ./vision VisDrone2019-DET-val/images | tee vision.txt
+      - name: Core ML
+        ignore_failure: true
+        script: |
+          git clone -q https://github.com/Peterande/D-FINE dfine && git -C dfine checkout -q c09540b2475cc6eff45b1e1322bbb28eea19bb26
+          patch dfine/src/zoo/dfine/dfine_decoder.py fix.patch
+          curl -sL -o dfine_s_obj2coco.pth https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_s_obj2coco.pth
+          PY=$(command -v python3.11 || command -v python3.12 || command -v python3); $PY --version; $PY -m venv e; . e/bin/activate
+          pip -q install torch==2.7.0 torchvision==0.22.0 coremltools==9.0 "numpy<2.4" pillow pyyaml scipy opencv-python-headless pycocotools tensorboard faster-coco-eval calflops transformers loguru
+          python cm.py 2>&1 | tee cm.log | grep -E "RISULTATO|Error" ; tail -5 cm.log
+    artifacts: [vision.json, vision.txt, cm.log]
