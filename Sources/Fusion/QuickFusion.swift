@@ -42,9 +42,17 @@ enum QuickFusion {
         var settings = ExportSettings()
         settings.quality = 0.95
         settings.keepLocation = true        // la posizione c'è solo se l'utente l'ha accesa per la fotocamera
-        let url = try TempFiles.shared.folder(.merge).appendingPathComponent("unione.heic")
+        var url = try TempFiles.shared.folder(.merge).appendingPathComponent("unione.heic")
         defer { TempFiles.shared.discard(url) }
-        _ = try FusionFiles.write(image, properties: origin.apply(to: properties[base]), settings: settings, to: url)
+        let tags = origin.apply(to: properties[base])
+        do {
+            _ = try FusionFiles.write(image, properties: tags, settings: settings, to: url)
+        } catch {
+            // HEIF rifiutato: meglio un JPEG che perdere l'unione
+            settings.format = .jpeg
+            url = url.deletingPathExtension().appendingPathExtension("jpg")
+            _ = try FusionFiles.write(image, properties: tags, settings: settings, to: url)
+        }
         return Result(data: try Data(contentsOf: url), used: session.frames.count, width: image.width, height: image.height)
     }
 }

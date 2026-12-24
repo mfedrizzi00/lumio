@@ -317,7 +317,7 @@ enum DevelopEngine {
         let image = plain.settingProperties(wanted)
         let space = settings.space == .p3 ? p3 : srgb
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        let options = [quality: settings.quality]
+        var options = [quality: settings.quality]
         defer { export.clearCaches() }
         switch settings.format {
         case .jpeg:
@@ -325,10 +325,16 @@ enum DevelopEngine {
         case .heif:
             // 10 bit, così i cieli non fanno le righe; se il telefono non ci riesce, 8 bit;
             // se rifiuta i metadati, la foto si salva lo stesso e i dati si aggiungono dopo
-            if (try? export.writeHEIF10Representation(of: image, to: url, colorSpace: space, options: options)) == nil,
-               (try? export.writeHEIFRepresentation(of: image, to: url, format: .RGBA8, colorSpace: space,
-                                                    options: options)) == nil {
-                try export.writeHEIFRepresentation(of: plain, to: url, format: .RGBA8, colorSpace: space, options: options)
+            func attempt() -> Bool {
+                (try? export.writeHEIF10Representation(of: image, to: url, colorSpace: space, options: options)) != nil
+                    || (try? export.writeHEIFRepresentation(of: image, to: url, format: .RGBA8, colorSpace: space, options: options)) != nil
+            }
+            if !attempt() {
+                // non tutti i codificatori accettano la qualità 100%: si riprova appena sotto
+                if settings.quality > 0.97 { options[quality] = 0.97 }
+                if settings.quality <= 0.97 || !attempt() {
+                    try export.writeHEIFRepresentation(of: plain, to: url, format: .RGBA8, colorSpace: space, options: options)
+                }
             }
         case .tiff:
             try export.writeTIFFRepresentation(of: image, to: url, format: .RGBA16, colorSpace: space, options: [:])

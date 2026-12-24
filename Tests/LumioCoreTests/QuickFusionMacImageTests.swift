@@ -8,7 +8,7 @@ import XCTest
 final class QuickFusionMacImageTests: XCTestCase {
     private func shot(_ f: FloatImage, time: Double, second: Int) throws -> Data {
         var s = ExportSettings()
-        s.quality = 1
+        s.quality = 0.95
         s.keepLocation = true
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".heic")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -34,6 +34,21 @@ final class QuickFusionMacImageTests: XCTestCase {
         XCTAssertEqual(record.kind, kind == .hdr ? .hdr : .focus)
         print("MOTORE unione \(kind.rawValue): \(r.width) × \(r.height), \(p["Depth"] ?? "?") bit, \(r.data.count / 1000) KB")
         return try FusionFiles.read(r.data, longSide: nil).image
+    }
+
+    // la qualità al massimo è una scelta possibile nell'esportazione: deve sempre dare un file
+    func testHEIFWritesAtEveryQualityAndSize() throws {
+        for (w, h) in [(720, 960), (1200, 800), (1187, 791)] {
+            for q in [0.5, 0.95, 1.0] {
+                var s = ExportSettings()
+                s.quality = q
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".heic")
+                defer { try? FileManager.default.removeItem(at: url) }
+                XCTAssertNoThrow(try FusionFiles.write(FusionTests.truth.resized(w, h), properties: [:], settings: s, to: url), "\(w) × \(h), qualità \(q)")
+                let p = DevelopEngine.metadata(of: url)
+                print("MOTORE HEIF \(w) × \(h), qualità \(q): \(p["Depth"] ?? "nessun file") bit, \(PendingStore.size(url) / 1000) KB")
+            }
+        }
     }
 
     func testHDRKeepsShadowsAndHighlights() throws {
