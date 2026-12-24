@@ -1,0 +1,11 @@
+on: push
+jobs:
+  tipi:
+    strategy: {fail-fast: false, matrix: {os: [macos-26, macos-15]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          ls /Applications | grep Xcode; sudo xcode-select -s "/Applications/$(ls /Applications | grep -E '^Xcode_[0-9.]+\.app$' | sort -V | tail -1)"; xcodebuild -version; xcrun swift --version
+          xcrun -sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios18.0 -import-objc-header Sources/App/Lumio-Bridging-Header.h -I Native -I Native/include $(find Sources -name '*.swift') 2>&1 | grep -E "error:|Lab.*warning:" | sort -u | head -60; echo FINE

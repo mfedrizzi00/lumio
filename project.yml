@@ -1,0 +1,68 @@
+name: Lumio
+options:
+  bundleIdPrefix: com.personale
+  # LUMIO parla italiano: anche i testi di sistema (selettori, condivisione, permessi) seguono la stessa lingua
+  developmentLanguage: it
+  preGenCommand: mkdir -p Assets.xcassets/AppIcon.appiconset && cp icon.png Assets.xcassets/AppIcon.appiconset/ && echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > Assets.xcassets/AppIcon.appiconset/Contents.json
+targets:
+  Lumio:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources
+      - path: Native
+      # immagini fisse dell'app
+      - path: Resources
+        buildPhase: resources
+      - path: Assets.xcassets
+        optional: true
+    dependencies:
+      # filtro audio e codec del Video Studio
+      - sdk: MediaToolbox.framework
+      - sdk: VideoToolbox.framework
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: LUMIO
+        CFBundleDevelopmentRegion: it
+        CFBundleLocalizations: [it]
+        NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
+        NSMicrophoneUsageDescription: LUMIO usa il microfono per registrare l'audio dei video.
+        NSLocationWhenInUseUsageDescription: LUMIO scrive nelle foto il luogo dello scatto, solo se accendi «Salva posizione GPS nelle foto». Le coordinate restano nel file.
+        NSLocationTemporaryUsageDescriptionDictionary:
+          FotoLuogo: Serve la posizione esatta per scrivere nella foto dove è stata scattata.
+        NSPhotoLibraryAddUsageDescription: LUMIO salva le foto nella tua libreria.
+        NSPhotoLibraryUsageDescription: LUMIO legge la libreria per mostrare le tue foto e i tuoi video e per aprire gli originali nello Studio.
+        UILaunchScreen: {}
+        # le foto non ancora salvate si vedono anche nell'app File
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # preset proprietari: LUMIO apre e condivide i file .lumiopreset
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.personale.lumio.preset
+            UTTypeDescription: Preset LUMIO
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [lumiopreset]
+              public.mime-type: application/x-lumio-preset
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Preset LUMIO
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.personale.lumio.preset]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personale.lumio
+        SWIFT_VERSION: "5.0"
+        # calcoli della fusione in C
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/App/Lumio-Bridging-Header.h
+        GCC_OPTIMIZATION_LEVEL: "3"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+schemes:
+  Lumio:
+    build:
+      targets:
+        Lumio: all
