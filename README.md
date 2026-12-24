@@ -803,3 +803,34 @@ Sostituisce gli accessi descritti nelle fasi 5, 6, 10 e 12: AI Coach e DIRECT no
 6. Muovere il telefono mentre l'anello si chiude: il conto riparte.
 7. Mettere l'app in secondo piano durante la guida: al ritorno è ferma e non scatta.
 8. Cambiare impostazioni in Assist e tornare in Camera Pro: devono essere quelle di prima.
+
+## Fase 14 – LUMIO Assist, passo 2: correzioni di «Scatta per me» (ramo `fase-14-correzioni-scatto`, da `fase-14-assist-accessi`)
+
+Primo passo del progetto Autonomous Photographer: quattro difetti trovati nell'audit (D1–D4). Camera Pro non cambia.
+
+### Cosa cambia
+- **Fuoco (D1):** il punto di fuoco e di esposizione segue il soggetto mentre sposti il telefono (`FocusAim`, `Core/Assist.swift`). Prima restava dov'era il soggetto all'inizio. Lo scatto parte solo se il punto è sul soggetto da almeno 0,3 secondi e il fuoco è fermo.
+  - Il punto si sposta al massimo ogni mezzo secondo e ignora il tremolio della mano.
+  - A ogni Avvia si riparte dal centro. Durante la guida il tocco sul mirino non fa nulla, perché LUMIO lo cambierebbe subito.
+- **Flash (D2):** in LUMIO Assist è sempre spento. La scelta di Camera Pro resta com'era.
+- **RAW con zoom (D3):** il RAW puro azzera lo zoom. Se l'inquadratura lo richiede, «Scatta per me» usa ProRAW, oppure HEIF. Il formato in alto è quello che varrà davvero e il messaggio finale lo dice.
+- **Conferma (D4):** la vibrazione di riuscita arriva quando la foto è salvata in Foto. Se qualcosa va storto la vibrazione è diversa e c'è il motivo. Intanto si legge «Salvo la foto…».
+
+### Verifiche
+- **Test Core:** 305 superati su 305 con Swift 6.2.1 e 6.4.3 (Linux); 306 su 306 sul Mac di Codemagic. I nuovi sono 5, tra cui 1.000 percorsi a caso del soggetto: il fuoco non è mai considerato buono se è altrove.
+- **Compilazione iOS completa:** riuscita su Codemagic il 24 dicembre 2026 (Release, commit `4b23f22`), IPA creata. Dopo è cambiato solo questo README.
+- **Prove con i motori Apple (stessa compilazione):** 16 superate su 16.
+- **iPhone:** niente di questo passo è stato provato.
+
+### Limiti
+- «Fuoco sul soggetto» vuol dire punto di fuoco giusto e autofocus fermo. La nitidezza della foto fatta non si misura ancora (passo 5 del progetto).
+- La zona di fuoco dell'iPhone è più larga di un soggetto molto piccolo: può prendere anche lo sfondo.
+- Il pulsante «Scatta tu» resta finché il nuovo motore non sa aspettare o rinunciare.
+
+### Da provare su iPhone
+1. Avvia su un oggetto vicino con lo sfondo lontano. Segui le indicazioni spostando il telefono: nella foto dev'essere nitido l'oggetto.
+2. Accendi il flash in Camera Pro, poi usa Scatta per me: non deve partire. Tornando in Camera Pro dev'essere ancora acceso.
+3. Scegli RAW in Camera Pro, poi Scatta per me con zoom a 2×: in alto si legge ProRAW e la foto ha la stessa inquadratura del mirino.
+4. La vibrazione finale arriva insieme a «Salvata».
+5. Togli a LUMIO il permesso di Foto e scatta: vibrazione diversa e avviso. Poi ridai il permesso: la foto deve arrivare.
+6. Camera Pro: tocco, blocco del fuoco, RAW e flash come prima.
