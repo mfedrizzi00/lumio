@@ -1017,11 +1017,12 @@ Cinque difetti rimasti aperti dall'audit. Nessuna funzione nuova.
 | Un cambio di temperatura cancellava altri avvisi (M9) | Ogni avviso ha la sua causa e finisce solo con quella. Se ne mostra uno, il più importante |
 | I testi piccoli erano fissi (M1) | Seguono la dimensione scelta in iOS, fino al 30% in più. Restano fissi mirino, ghiere, linea del tempo ed etichette sulle miniature |
 
-**Numero di versione:** Codemagic scrive il numero della compilazione nell'app e nel nome del file (`Lumio-1.0.44.ipa`). In Impostazioni si vede quale versione è installata.
+**Numero di versione:** Codemagic scrive il numero della compilazione nell'app e nel nome del file (per esempio `Lumio-1.0.47.ipa`). In Impostazioni si vede quale versione è installata.
 
 ### Verifiche
 - **Test Core:** 352 superati su 352 con Swift 6.2.1 e 6.4.3 (Linux), 3 nuovi.
 - **Controllo dei tipi:** superato per Studio, Home, Video Studio e parti comuni. Focus Fusion e Libreria non sono coperti: li verifica la compilazione.
-- **Motori Apple su Mac:** prova nuova sui colori della cornice, da eseguire su Codemagic.
-- **Compilazione iOS e iPhone:** da fare.
+- **Compilazione iOS:** riuscita su Codemagic il 25 dicembre 2026, versione 1.0.47.
+- **Motori Apple su Mac:** nessuna prova fallita. Con la cornice una sfumatura che a 8 bit ha 6 livelli ne tiene 1000, e il rosso di Display P3 resta fuori da sRGB.
+- **iPhone:** da fare.
 - **Non provati:** testi più grandi nelle schermate vere; memoria con Focus Fusion e Studio aperti insieme.
