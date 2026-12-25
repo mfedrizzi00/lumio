@@ -47,6 +47,6 @@ Unite alle 118 di prima. 51 soggetti sotto i 300 pixel (riportati a 12 MP): 42 m
 - **D-FINE sul Neural Engine sbaglia di nuovo tutto.** RF-DETR funziona ovunque.
 - **Il capriolo:** nessun modello dell'app dice il nome giusto. Sulla foto intera diversi lo prendono per una persona.
 
-Limiti: i 51 soggetti vengono da poche foto, e quasi la metà da due foto della stessa strada. I riquadri nuovi sono stati disegnati con l'aiuto di D-FINE Large e YOLO26 X, poi corretti a mano: è un piccolo vantaggio per loro.
+Limiti: i 51 soggetti vengono da 8 foto, e 35 da due foto della stessa strada. I riquadri nuovi sono stati disegnati con l'aiuto di D-FINE Large e YOLO26 X, poi corretti a mano: è un piccolo vantaggio per loro.
 
 **Finalisti proposti:** RF-DETR Medium e D-FINE Large.
