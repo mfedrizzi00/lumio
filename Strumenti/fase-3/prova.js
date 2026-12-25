@@ -78,4 +78,5 @@ prova('punteggio: precisione dei riquadri e scene affollate', () => {
   const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', A), S('auto', B), S('cane', [.1, .7, .1, .1])])], ris({ a: [['car', .9, ...A], ['car', .8, .6, .6, .2, .15]] }), { veicolo: .5 });
   assert.deepEqual(p.righe['scena con più di 2 soggetti'], { trovati: 2, totale: 3, nomi: 2 }); vic(p.riquadri, 1);
 });
+prova('un soggetto piccolo conta come lontano anche senza distanza', () => { const v = r => L.voci(F('a', '', '2026-12-24', [S('auto', r)])).lontani; assert.equal(v([.1, .1, .03, .03]), 1); assert.equal(v([.1, .1, .3, .3]), undefined); });
 console.log(n, 'prove superate su', n);

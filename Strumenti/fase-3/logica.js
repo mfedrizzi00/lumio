@@ -86,7 +86,7 @@
     if (f.genere === 'video') return v;
     const fam = new Set(f.soggetti.map(s => s.tipo === 'trattore' || s.tipo === 'agricola' ? 'agricoli' : famiglia(s.tipo)));
     fam.forEach(x => v[x] = 1);
-    if (f.soggetti.some(s => s.distanza === 'lontano' || s.distanza === 'lontanissimo')) v.lontani = 1;
+    if (f.soggetti.some(s => s.distanza === 'lontano' || s.distanza === 'lontanissimo' || (f.larghezza > 0 && famiglia(s.tipo) !== 'altro' && lato(s.riquadro, f) < 300))) v.lontani = 1;   // sotto 300 pixel è piccolo, qualunque sia la distanza
     if (f.soggetti.some(s => s.visibilita === 'parte' || s.visibilita === 'quasi')) v.nascosti = 1;
     if (f.soggetti.length > 1) v['più soggetti'] = 1;
     if (f.vuota) v.vuote = 1;

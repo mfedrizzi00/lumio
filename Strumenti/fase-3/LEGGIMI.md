@@ -14,7 +14,7 @@ Apri `LUMIO-materiale-di-prova.html` con un doppio clic. Non serve installare ni
 ## File
 - `LUMIO-materiale-di-prova.html`: la pagina da usare.
 - `pagina.html` e `logica.js`: i sorgenti. `node costruisci.js` li unisce.
-- `prova.js`: 28 prove della logica (`node prova.js`).
+- `prova.js`: 29 prove della logica (`node prova.js`).
 - `controlla.js`: controlla il file delle annotazioni (`node controlla.js file.json [cartella]`).
 
 ## Formato dei risultati
