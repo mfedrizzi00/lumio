@@ -51,3 +51,27 @@ workflows:
       - Lumio.ipa
       - compilazione.txt
       - prove-apple.txt
+
+  # Da avviare a mano, una volta sola. Non tocca l'app: scarica i pesi ufficiali, li converte in Core ML,
+  # controlla le conversioni su questo Mac e lascia LUMIO-modelli.zip tra i file da scaricare
+  modelli:
+    name: Prepara i modelli per la gara
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+    scripts:
+      - name: Installa Python e librerie
+        script: |
+          brew install uv
+          uv venv --python 3.11 ambiente
+          uv pip install --python ambiente/bin/python -r Strumenti/fase-4/requisiti.txt
+      - name: Scarica, converti e controlla
+        script: ambiente/bin/python Strumenti/fase-4/prepara.py 2> dettagli.txt
+      - name: Crea lo ZIP
+        script: |
+          cat lavoro/Modelli/conversioni.txt
+          cd lavoro && zip -qr ../LUMIO-modelli.zip Modelli
+    artifacts:
+      - LUMIO-modelli.zip
+      - dettagli.txt

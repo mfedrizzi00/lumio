@@ -197,12 +197,22 @@ struct GaraNamed: Codable, Equatable, Sendable {
 struct GaraReport: Sendable {
     var device = "", system = "", started = "", heat: [String] = [], memoryPeak = 0.0, skipped: [String] = []
     var named: [GaraNamed] = []
+    var material = ""                   // vedi GaraFile.signature
+    var weights: [(model: String, all: [GaraWeight], chosen: String?)] = []
+    var problem: String?                // perché non ha potuto correre
+    var crashes: [String] = []          // modelli che hanno fatto chiudere LUMIO
     private(set) var order: [String] = []
     private(set) var runs: [String: [String: GaraResult]] = [:]
 
     mutating func add(_ model: String, _ photo: String, _ r: GaraResult) {
         if runs[model] == nil { order.append(model); runs[model] = [:] }
         runs[model]?[photo] = r
+    }
+
+    // chi si è fermato a metà non ha risultati validi: resta solo il motivo
+    mutating func dropRuns() {
+        order = []
+        runs = [:]
     }
 
     private struct Out: Encodable {
@@ -216,14 +226,17 @@ struct GaraReport: Sendable {
         }
         struct Photo: Encodable { var ms: Double; var scala: Double?; var indicazioni: [Hit] }
         struct Run: Encodable { var modello: String; var foto: [String: Photo] }
+        struct Weight: Encodable { var modello: String; var scelto: String?; var problema: String?; var statoTermico: [String]; var memoriaMassima: Double; var prove: [GaraWeight] }
         var lumioRisultati = 1
+        var materiale: String, peso: [Weight], chiusure: [String]
         var dispositivo: String, sistema: String, iniziata: String, statoTermico: [String], memoriaMassima: Double, saltate: [String], nomiSuRiquadriVeri: [GaraNamed], prove: [Run]
     }
 
     func json() throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try e.encode(Out(dispositivo: device, sistema: system, iniziata: started, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), saltate: skipped.sorted(), nomiSuRiquadriVeri: named,
+        return try e.encode(Out(materiale: material, peso: weights.map { Out.Weight(modello: $0.model, scelto: $0.chosen, problema: problem, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), prove: $0.all) }, chiusure: crashes,
+                                dispositivo: device, sistema: system, iniziata: started, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), saltate: skipped.sorted(), nomiSuRiquadriVeri: named,
                                 prove: order.map { m in Out.Run(modello: m, foto: (runs[m] ?? [:]).mapValues { Out.Photo(ms: ($0.ms * 10).rounded() / 10, scala: $0.scale, indicazioni: $0.hits.map { Out.Hit(h: $0) }) }) }))
     }
 }

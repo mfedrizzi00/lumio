@@ -87,7 +87,7 @@ struct LabView: View {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Riconoscimento sulle tue foto").font(.system(size: 16))
-                        Text("Per ora solo Apple Vision").font(.system(size: 12)).foregroundStyle(Color.muted)
+                        Text("Apple Vision e i modelli AI da confrontare").font(.system(size: 12)).foregroundStyle(Color.muted)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Color.muted)

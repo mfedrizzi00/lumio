@@ -1,0 +1,8 @@
+
+# Gara dei modelli: pesi e modelli convertiti non vanno nel repository
+lavoro/
+ambiente/
+Modelli/
+*.mlpackage
+*.pth
+*.pt

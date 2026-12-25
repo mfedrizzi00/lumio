@@ -945,3 +945,40 @@ Le foto si leggono dalla cartella scelta: LUMIO non le copia, non le modifica e 
 - Con i gruppi non ancora chiusi il risultato serve a preparare la gara, non a decidere.
 
 File toccati tra quelli esistenti: solo `Sources/Lab/LabView.swift` (la voce «Gara»).
+
+## Fase 4 – Gara dei modelli AI (ramo `fase-4-gara-modelli`, da `fase-3b-gara-vision`)
+
+La schermata **Misure → Gara** ora fa correre anche i modelli Core ML, accanto ad Apple Vision che resta il riferimento. **Nessun modello è scelto e nessuno è dentro l'app:** si leggono dalla cartella che scegli.
+
+### Come si usa
+1. **Codemagic, flusso «Prepara i modelli per la gara»**, una volta sola: produce `LUMIO-modelli.zip`. Vedi `Strumenti/fase-4/LEGGIMI.md`.
+2. **Codemagic, flusso «Crea IPA»**, su questo ramo.
+3. Nella pagina `Strumenti/fase-3/LUMIO-materiale-di-prova.html` finisci le foto senza nome, chiudi i gruppi e salva.
+4. Metti nella cartella delle foto il file salvato e la cartella `Modelli`, poi copia tutto sull'iPhone.
+5. Misure → Gara: scegli la cartella e fai correre un concorrente per volta. I risultati si aggiungono allo stesso file.
+
+### Che cosa fa per ogni modello
+- **Peso:** caricamento, primo sguardo, mediana e massimo di 20 sguardi, memoria. Su processore, grafica, Neural Engine e scelta di iOS.
+- **Conti giusti:** confronta ogni processore con il solo processore centrale. Corre sul più veloce che dà almeno il 98% di indicazioni uguali.
+- **Gara:** foto intera, scena e 6 riquadri, e di nuovo con la distanza simulata. Stesse foto, stessi ritagli e stessa regola per i doppioni per tutti, Vision compreso.
+- **Se LUMIO si chiude** durante un modello, chi aveva già finito è salvo e alla riapertura lo dice.
+- **Se il telefono scotta** aspetta.
+
+### Annotazioni
+- `node Strumenti/fase-3/controlla.js file.json [cartella]` cerca riquadri sbagliati, dati mancanti e percorsi che non esistono.
+- La pagina confronta l'aspetto delle foto: quelle quasi uguali restano nello stesso gruppo, anche con date diverse o senza data. Non riconosce lo stesso luogo fotografato in modo diverso in giorni diversi.
+- Le foto aggiunte dopo la chiusura si possono dividere senza toccare i gruppi già chiusi.
+
+### Verifiche
+- **Test Core:** 338 superati su 338 con Swift 6.2.1 e 6.4.3 (Linux). Nuovi in questa fase: 9.
+- **Logica dei gruppi e dei punteggi:** 28 prove su 28. Pagina provata in Chrome con immagini finte.
+- **Conversione in Core ML:** riuscita qui per 7 modelli su 7. D-FINE e YOLO26 con i pesi veri, RF-DETR solo con la struttura vera e pesi casuali: i suoi pesi da qui non si scaricano.
+- **Modelli Core ML eseguiti:** NO, serve un Mac o un iPhone. Il controllo lo fa il flusso di Codemagic, che NON è ancora stato avviato.
+- **Controllo dei tipi delle schermate:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
+- **Compilazione iOS:** NON eseguita.
+- **iPhone:** NON provata. Nessuna precisione, velocità o memoria di questi modelli è stata misurata sull'iPhone 18 Pro.
+
+### Non ancora fatto
+- Batteria e dieci minuti di lavoro continuo: dopo la gara, solo per i due finalisti.
+- Il gruppo sigillato non si apre dalla schermata Gara: serve un passo apposta, alla fine.
+- Il motore fotografico è solo progettato: `Documenti/Motore-fotografico.md`.

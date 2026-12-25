@@ -126,6 +126,23 @@ function scheda() {
 function guai() { const f = D.foto[qui], g = $('#guai'); if (!f || !g) return; const m = L.mancanze([f]); g.replaceChildren(m.length ? el('ul', { cls: 'guai' }, ...m[0][1].map(x => el('li', {}, x))) : el('p', { cls: 'nota' }, 'Completa.')); }
 
 // MARK: gruppi
+// L'aspetto si calcola qui, dai file aperti sul computer: serve a tenere insieme le foto quasi uguali
+let guarda = false;
+async function aspetti(l) {
+  const t = document.createElement('canvas'); t.width = 17; t.height = 16; const c = t.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < l.length; i++) {
+    const f = l[i]; if (i % 10 === 0) di(`Confronto l’aspetto delle foto: ${i} di ${l.length}`, 0);
+    try { const b = await createImageBitmap(file[f.nome], { resizeWidth: 17, resizeHeight: 16, resizeQuality: 'high' }); c.drawImage(b, 0, 0); b.close(); const p = c.getImageData(0, 0, 17, 16).data; f.aspetto = L.aspetto(Array.from({ length: 272 }, (_, k) => 0.3 * p[k * 4] + 0.59 * p[k * 4 + 1] + 0.11 * p[k * 4 + 2])); } catch (_) { f.aspetto = 'no'; }
+  }
+  di('Confronto finito'); tieni();
+}
+const chiudi = async (l, d, e) => {
+  if (!confirm('Chiudo i gruppi? Le foto sigillate non si potranno più cambiare.')) return; e.target.disabled = true; di('Calcolo le impronte dei file sigillati…', 0);
+  const v = D.gruppi, g = { quando: v ? v.quando : new Date().toISOString(), foto: v ? { ...v.foto } : {}, impronte: v ? { ...v.impronte } : {} };
+  if (v) g.aggiunte = [...(v.aggiunte || []), new Date().toISOString()];
+  for (const f of l) { if (g.foto[f.nome]) continue; g.foto[f.nome] = d.gruppi[d.di.get(f.nome)]; if (g.foto[f.nome] === 'sigillato') g.impronte[f.nome] = { note: await impronta(new TextEncoder().encode(testoVero(f))), file: await impronta(await file[f.nome].arrayBuffer()) }; }
+  D.gruppi = g; tieni(); pagGruppi(); elenco(); di('Gruppi chiusi. Ora salva il lavoro', 0);
+};
 const tabella = (t, r) => el('div', { cls: 'tab' }, el('table', {}, el('thead', {}, el('tr', {}, ...t.map(x => el('th', {}, x)))), el('tbody', {}, ...r.map(x => el('tr', {}, ...x.map(y => el('td', {}, String(y))))))));
 const impronta = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
 const testoVero = f => JSON.stringify([f.nome, f.larghezza, f.altezza, f.luogo, f.giorno, f.luce, !!f.vuota, !!f.vale, f.soggetti.map(s => [s.tipo, s.riquadro, s.distanza, s.visibilita, s.difficolta, !!s.migliore, s.momento ?? null]), f.zone]);
@@ -134,16 +151,22 @@ function pagGruppi() {
   if (D.gruppi) {
     const n = q => l.filter(f => gruppo(f) === q), fuori = l.filter(f => !gruppo(f));
     o.push(el('p', {}, `Gruppi chiusi il ${new Date(D.gruppi.quando).toLocaleString('it-IT')}. Il sigillato non si può più cambiare.`), tabella(['Gruppo', 'Foto', 'Video', 'Soggetti nelle foto'], L.GRUPPI.map(q => [q, n(q).filter(f => f.genere === 'foto').length, n(q).filter(f => f.genere === 'video').length, n(q).filter(f => f.genere === 'foto').reduce((a, f) => a + f.soggetti.length, 0)])));
-    if (fuori.length) o.push(el('p', { cls: 'guai', style: 'padding:0' }, `${fuori.length} file aggiunti dopo la chiusura restano fuori da tutti i gruppi.`));
+    if (fuori.length) {
+      const k = fuori.filter(f => !finita(f)).length, s = fuori.filter(f => !file[f.nome]).length, a = D.aperture.length > 0;
+      o.push(el('p', {}, `${fuori.length} file aggiunti dopo la chiusura.` + (a ? ' Il sigillato è già stato aperto: restano fuori.' : k ? ` Prima completa le ${k} foto senza risposta.` : s ? ' Riapri la cartella per poterli dividere.' : '')));
+      if (!a && !k && !s) o.push(el('button', { cls: 'si', onclick: async e => { e.target.disabled = true; await aspetti(fuori.filter(f => f.genere === 'foto' && !f.aspetto)); chiudi(l, L.dividi(l, 18, 300, D.gruppi.foto), e); } }, 'Dividi le foto nuove nei gruppi'));
+    }
     o.push(el('button', { onclick: async e => { e.target.disabled = true; const s = l.filter(f => gruppo(f) === 'sigillato'), g = []; let v = 0; for (const [nome, h] of Object.entries(D.gruppi.impronte)) { const f = D.foto[nome]; if (!f || await impronta(new TextEncoder().encode(testoVero(f))) !== h.note) g.push(nome + ': annotazione cambiata'); if (file[nome]) { v++; if (await impronta(await file[nome].arrayBuffer()) !== h.file) g.push(nome + ': file cambiato'); } } e.target.disabled = false; di(g.length ? g.join('; ') : `Sigillo integro: ${s.length} annotazioni e ${v} file controllati`, 0); } }, 'Controlla il sigillo'));
   } else if (!l.length) o.push(el('p', {}, 'Prima apri e annota le foto.'));
   else if (m.length) o.push(el('p', {}, `Mancano dati in ${m.length} file su ${l.length}. I gruppi si creano quando sono tutti completi.`), el('div', { cls: 'riga' }, ...m.slice(0, 40).map(x => el('button', { onclick: () => { mostraPagina('annota'); apri(x[0]); } }, x[0]))));
   else {
+    const ciechi = l.filter(f => f.genere === 'foto' && !f.aspetto && file[f.nome]);
+    if (ciechi.length) { if (!guarda) { guarda = true; aspetti(ciechi).then(() => { guarda = false; pagGruppi(); }); } c.replaceChildren(...o, el('p', {}, 'Confronto l’aspetto delle foto per tenere insieme quelle quasi uguali…')); return; }
     const d = L.dividi(l), nomi = [...new Set(L.GRUPPI.flatMap(q => Object.keys(d.conti[q] || {})))];
-    o.push(el('p', {}, `${l.length} file, ${d.scene} giorni diversi. Le foto dello stesso giorno restano insieme.`), tabella(['Che cosa contiene', ...L.GRUPPI], nomi.map(x => [x, ...L.GRUPPI.map(q => d.conti[q][x] || 0)])));
+    o.push(el('p', {}, `${l.length} file, ${d.scene} scene. Le foto dello stesso giorno restano insieme, e anche quelle quasi uguali: ${d.coppie.length} coppie.`), tabella(['Che cosa contiene', ...L.GRUPPI], nomi.map(x => [x, ...L.GRUPPI.map(q => d.conti[q][x] || 0)])));
     for (const x of d.errori) o.push(el('p', { cls: 'guai', style: 'padding:0' }, x)); for (const x of d.avvisi) o.push(el('p', { cls: 'nota' }, x));
     const senza = l.filter(f => !file[f.nome]).length; if (senza) o.push(el('p', { cls: 'guai', style: 'padding:0' }, `Per sigillare servono i file: riapri la cartella (${senza} mancanti).`));
-    o.push(el('button', { cls: 'si', disabled: d.errori.length > 0 || senza > 0, onclick: async e => { if (!confirm('Chiudo i gruppi? Le foto sigillate non si potranno più cambiare.')) return; e.target.disabled = true; di('Calcolo le impronte dei file sigillati…', 0); const g = { quando: new Date().toISOString(), foto: {}, impronte: {} }; for (const f of l) { g.foto[f.nome] = d.gruppi[L.scena(f)]; if (g.foto[f.nome] === 'sigillato') g.impronte[f.nome] = { note: await impronta(new TextEncoder().encode(testoVero(f))), file: await impronta(await file[f.nome].arrayBuffer()) }; } D.gruppi = g; tieni(); pagGruppi(); elenco(); di('Gruppi chiusi. Ora salva il lavoro', 0); } }, 'Chiudi i gruppi'));
+    o.push(el('button', { cls: 'si', disabled: d.errori.length > 0 || senza > 0, onclick: e => chiudi(l, d, e) }, 'Chiudi i gruppi'));
   }
   c.replaceChildren(...o);
 }

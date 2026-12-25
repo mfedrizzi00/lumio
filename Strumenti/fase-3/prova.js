@@ -57,4 +57,25 @@ prova('distanza simulata: misura ridotta, foto non simulate escluse', () => {
   const p = L.punteggio(f, { foto: { a: { ms: 5, scala: .1, indicazioni: [['auto', .9, ...A]] } } }, { veicolo: .5 });
   assert.deepEqual(p.righe.tutti, { trovati: 1, totale: 1, nomi: 1 }); assert.deepEqual(p.mancano, []); assert(p.righe['misura: 40–100 px']);   // 806 px × 0,1
 });
+prova('aspetto: uguale per foto più chiare, diverso per foto diverse', () => {
+  const g = Array.from({ length: 272 }, () => caso() * 200), h = Array.from({ length: 272 }, () => caso() * 200);
+  assert.equal(L.aspetto(g).length, 64); assert.equal(L.diversi(L.aspetto(g), L.aspetto(g.map(x => x + 30))), 0); assert(L.diversi(L.aspetto(g), L.aspetto(h)) > 80); assert.equal(L.diversi('', 'ff'), Infinity); assert.equal(L.diversi('f0', '0f'), 8);
+});
+prova('foto quasi uguali: stessa scena anche in giorni diversi o senza data', () => {
+  const a = 'f'.repeat(64), b = 'e' + 'f'.repeat(63), c = '0'.repeat(64), P = (n, g, x) => F(n, '', g, [], { aspetto: x });
+  const s = L.scene([P('1', '2026-01-01', a), P('2', '2026-01-02', b), P('3', '', a), P('4', '', c), P('5', '2026-01-03', c.replace('0', '1').replace(/0/g, '5'))]);
+  assert.equal(s.di.get('1'), s.di.get('2')); assert.equal(s.di.get('3'), s.di.get('1')); assert.equal(s.di.get('4'), 'senza data'); assert.notEqual(s.di.get('5'), s.di.get('1')); assert.equal(s.coppie.length, 3);
+});
+prova('foto aggiunte dopo: i gruppi già chiusi non cambiano', () => {
+  const f = raccolta(28, caso), d = L.dividi(f), g = Object.fromEntries(f.map(x => [x.nome, d.gruppi[L.scena(x)]]));
+  const nuove = Array.from({ length: 40 }, (_, i) => F('n' + i, '', i < 4 ? f[i].giorno : '2027-01-' + String(1 + i % 20).padStart(2, '0'), [S('auto', [.1, .1, .02, .02], { distanza: 'lontano' })]));
+  const e = L.dividi([...f, ...nuove], 18, 300, g);
+  for (const x of f) assert.equal(e.gruppi[e.di.get(x.nome)], g[x.nome]);
+  for (let i = 0; i < 4; i++) assert.equal(e.gruppi[e.di.get('n' + i)], g[f[i].nome]);          // stesso giorno, stesso gruppo
+  assert.equal(new Set(nuove.map(x => e.gruppi[e.di.get(x.nome)])).size, 3);
+});
+prova('punteggio: precisione dei riquadri e scene affollate', () => {
+  const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', A), S('auto', B), S('cane', [.1, .7, .1, .1])])], ris({ a: [['car', .9, ...A], ['car', .8, .6, .6, .2, .15]] }), { veicolo: .5 });
+  assert.deepEqual(p.righe['scena con più di 2 soggetti'], { trovati: 2, totale: 3, nomi: 2 }); vic(p.riquadri, 1);
+});
 console.log(n, 'prove superate su', n);

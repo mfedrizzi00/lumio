@@ -36,6 +36,28 @@
   // Lo stesso giorno sta sempre nello stesso gruppo, qualunque sia il luogo: è più severo e non chiede niente a chi annota.
   // Le foto senza data non si possono confrontare con le altre: vanno tutte nello sviluppo.
   const SENZA = 'senza data', scena = f => f.giorno || SENZA;
+  // L'aspetto di una foto in 256 bit: ogni bit dice se un punto è più chiaro di quello accanto. `grigi`: 17 × 16 valori
+  function aspetto(grigi) {
+    let s = '';
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c += 4) { let n = 0; for (let k = 0; k < 4; k++) n = n * 2 + (grigi[r * 17 + c + k] > grigi[r * 17 + c + k + 1] ? 1 : 0); s += n.toString(16); }
+    return s;
+  }
+  const UNI = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4], GEMELLE = 40;   // su 256: due foto qualsiasi ne hanno di solito più di 80 diversi
+  function diversi(a, b) { if (!a || !b || a.length !== b.length) return Infinity; let n = 0; for (let i = 0; i < a.length; i++) n += UNI[parseInt(a[i], 16) ^ parseInt(b[i], 16)]; return n; }
+  // La scena di ogni foto. Oltre al giorno conta l'aspetto: due foto quasi uguali non finiscono mai in gruppi diversi, nemmeno se una copia ha perso la data
+  function scene(foto) {
+    const su = new Map(), cima = k => { while (su.get(k) !== k) k = su.get(k); return k; }, chiave = new Map(), coppie = [];
+    for (const f of foto) { const k = scena(f); chiave.set(f.nome, k); if (!su.has(k)) su.set(k, k); }
+    const A = foto.filter(f => f.aspetto && f.aspetto.length === 64);
+    for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) if (diversi(A[i].aspetto, A[j].aspetto) <= GEMELLE) coppie.push([A[i], A[j]]);
+    for (const [a, b] of coppie) {
+      const x = scena(a), y = scena(b); if (x === y) continue;
+      if (x === SENZA) chiave.set(a.nome, y); else if (y === SENZA) chiave.set(b.nome, x);      // la copia senza data segue l'originale
+      else { const p = cima(x), q = cima(y); if (p !== q) su.set(p > q ? p : q, p > q ? q : p); }
+    }
+    const out = new Map(); for (const f of foto) out.set(f.nome, cima(chiave.get(f.nome)));
+    return { di: out, coppie: coppie.map(([a, b]) => [a.nome, b.nome]) };
+  }
   // Mette da parte, senza cancellare niente, ciò che la gara non usa. Restituisce quante cose ha sistemato
   function sistema(D) {
     const base = n => n.replace(/\.[^.\/]+$/, ''), foto = new Set(Object.values(D.foto).filter(f => f.genere === 'foto').map(f => base(f.nome)));
@@ -72,21 +94,21 @@
     return v;
   }
   function caso(seme) { let a = seme >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  function dividi(foto, seme = 18, tentativi = 300) {
-    const scene = new Map();
-    for (const f of foto) { const k = scena(f); if (!scene.has(k)) scene.set(k, { k, n: 0, v: {} }); const s = scene.get(k); s.n++; const v = voci(f); for (const x in v) s.v[x] = (s.v[x] || 0) + v[x]; }
-    const S = [...scene.values()], tot = {}; S.forEach(s => { for (const x in s.v) tot[x] = (tot[x] || 0) + s.v[x]; });
+  function dividi(foto, seme = 18, tentativi = 300, chiusi = null) {    // `chiusi`: nome → gruppo già deciso, che non cambia più
+    const mappa = new Map(), sc = scene(foto);
+    for (const f of foto) { const k = sc.di.get(f.nome); if (!mappa.has(k)) mappa.set(k, { k, n: 0, v: {}, g: -1 }); const s = mappa.get(k); if (chiusi && chiusi[f.nome]) s.g = Math.max(s.g, GRUPPI.indexOf(chiusi[f.nome])); s.n++; const v = voci(f); for (const x in v) s.v[x] = (s.v[x] || 0) + v[x]; }
+    const S = [...mappa.values()], tot = {}; S.forEach(s => { for (const x in s.v) tot[x] = (tot[x] || 0) + s.v[x]; });
     const errori = [], avvisi = [];
     if (S.length < 6) errori.push(`Ci sono solo ${S.length} giorni diversi. Ne servono almeno 6, meglio 20 o più.`);
     const nomi = Object.keys(tot), meta = nomi.map(x => QUOTE.map(q => tot[x] * q)), peso = nomi.map(x => x === 'foto' || x === 'video' ? 4 : 1);
     const V = S.map(s => nomi.map(x => s.v[x] || 0));
     const costo = C => { let c = 0; for (let i = 0; i < nomi.length; i++) for (let j = 0; j < 3; j++) { const d = C[j][i] - meta[i][j]; c += peso[i] * d * d / (meta[i][j] + 0.5); } return c; };
     let meglio = null;
-    const r = caso(seme), fermo = S.map(s => s.k === SENZA);
+    const r = caso(seme), fermo = S.map(s => s.g >= 0 || s.k === SENZA), posto = S.map(s => Math.max(0, s.g));
     for (let t = 0; t < tentativi && S.length; t++) {
       const ord = S.map((s, i) => [s.n + r() * 3, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), C = [0, 1, 2].map(() => nomi.map(() => 0)), dove = Array(S.length).fill(0);
       const metti = (i, j, k) => { for (let q = 0; q < nomi.length; q++) C[j][q] += k * V[i][q]; };
-      for (const i of ord) { let b = 0, bc = Infinity; for (let j = 0; j < (fermo[i] ? 1 : 3); j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
+      for (const i of ord) { let b = posto[i], bc = Infinity; for (let j = fermo[i] ? posto[i] : 0; j < (fermo[i] ? posto[i] + 1 : 3); j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
       let c = costo(C);
       for (let giro = 0, mosso = true; mosso && giro < 20; giro++) {
         mosso = false;
@@ -105,7 +127,7 @@
       GRUPPI.forEach((n, j) => { for (const x of ['foto', 'video']) if (tot[x]) { const a = tot[x] * QUOTE[j], b = conti[n][x] || 0; if (Math.abs(a - b) > Math.max(2, a * 0.2)) errori.push(`${n}: ${b} ${x} invece di circa ${Math.round(a)}. Una scena è troppo grande, oppure le scene sono poche: servono foto di altri giorni.`); } });
       nomi.forEach((x, i) => { if (x !== 'foto' && x !== 'video') GRUPPI.forEach((n, j) => { if (!meglio.C[j][i]) avvisi.push(`Nel gruppo ${n} non c'è nessuna foto con «${x}».`); }); });
     }
-    return { gruppi, conti, errori, avvisi, scene: S.length };
+    return { gruppi, conti, errori, avvisi, scene: S.length, di: sc.di, coppie: sc.coppie };
   }
 
   // MARK: punteggi
@@ -117,7 +139,7 @@
     for (const d of ind) {
       const r = d.slice(2, 6); let b = null, bs = SOGLIA;
       for (const v of veri) { if (presi.has(v.i)) continue; const s = somiglianza(r, v.s.riquadro); if (s >= bs) { bs = s; b = v; } }
-      if (b) { presi.add(b.i); trovati.set(b.i, [d[1], tipo(d[0]) === b.s.tipo]); esiti.push([d[1], true]); }
+      if (b) { presi.add(b.i); trovati.set(b.i, [d[1], tipo(d[0]) === b.s.tipo, bs]); esiti.push([d[1], true]); }
       else if (!zone.some(z => comune(r, z) > 0.5 * r[2] * r[3])) esiti.push([d[1], false]);
     }
     return { esiti, veri, trovati };
@@ -146,7 +168,7 @@
   const MISURE = [['sotto 40 px', 0, 40], ['40–100 px', 40, 100], ['100–300 px', 100, 300], ['oltre 300 px', 300, Infinity]];
   function punteggio(foto, ris, soglie) {
     foto = guardate(foto, ris);
-    const mancano = foto.filter(f => !ris.foto[f.nome]).map(f => f.nome), righe = {}, chi = {};
+    const mancano = foto.filter(f => !ris.foto[f.nome]).map(f => f.nome), righe = {}, chi = {}, strette = [];
     const segna = (k, preso, nome) => { const r = righe[k] = righe[k] || { trovati: 0, totale: 0, nomi: 0 }; r.totale++; if (preso) r.trovati++; if (nome) r.nomi++; };
     const giuste = {}, false_ = {}; let falseVuote = 0, vuote = 0;
     for (const f of foto) {
@@ -157,8 +179,9 @@
         const t = soglie[fam], a = abbina(f, t == null ? [] : ind.filter(d => d[1] >= t), fam);
         a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && libera) falseVuote++; });
         for (const v of a.veri) {
-          const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], L = lato(v.s.riquadro, f) * ((ris.foto[f.nome] || {}).scala || 1);
-          chi[f.nome + '#' + v.i] = ok;
+          const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], molti = f.soggetti.filter(s => famiglia(s.tipo) !== 'altro').length > 2, L = lato(v.s.riquadro, f) * ((ris.foto[f.nome] || {}).scala || 1);
+          chi[f.nome + '#' + v.i] = ok; if (ok && fam !== 'altro') strette.push(h[2]);
+          if (molti && fam !== 'altro') segna('scena con più di 2 soggetti', ok, n);
           if (fam !== 'altro') segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
           for (const [k, x] of [['distanza', v.s.distanza], ['visibilità', v.s.visibilita], ['difficoltà', v.s.difficolta]]) if (x) segna(k + ': ' + x, ok, n);
         }
@@ -166,7 +189,8 @@
     }
     const precisione = {}; for (const fam of FAMIGLIE) { const a = giuste[fam] || 0, b = false_[fam] || 0; if (a + b) precisione[fam] = [a, a + b]; }
     const ms = foto.map(f => (ris.foto[f.nome] || {}).ms).filter(x => x > 0).sort((a, b) => a - b);
-    return { righe, precisione, falseVuote, vuote, mancano, chi, ms: ms.length ? ms[ms.length >> 1] : null };
+    strette.sort((a, b) => a - b);
+    return { righe, precisione, riquadri: strette.length ? strette[strette.length >> 1] : null, falseVuote, vuote, mancano, chi, ms: ms.length ? ms[ms.length >> 1] : null };
   }
   // Due modelli sugli stessi soggetti: contano solo quelli su cui non sono d'accordo (prova di McNemar, esatta)
   function confronto(a, b) {
@@ -193,6 +217,6 @@
     } catch (_) {}
     return null;
   }
-  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, prove, tara, punteggio, intervallo, confronto, giornoExif };
+  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, aspetto, diversi, scene, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, prove, tara, punteggio, intervallo, confronto, giornoExif };
   if (typeof module !== 'undefined') module.exports = g.Logica;
 })(typeof window === 'undefined' ? globalThis : window);

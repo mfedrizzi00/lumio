@@ -44,8 +44,8 @@ struct GaraView: View {
 
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Apple Vision sulle tue foto").font(.system(size: 18))
-            Text("Scegli la cartella con le foto e il file lumio-annotazioni.json. LUMIO le guarda qui, sul telefono: non le copia e non le invia. Il risultato contiene solo nomi di file e numeri.")
+            Text("Chi riconosce meglio, sulle tue foto").font(.system(size: 18))
+            Text("Scegli la cartella con le foto, il file lumio-annotazioni.json e la cartella Modelli. LUMIO guarda tutto qui, sul telefono: non copia le foto e non le invia. Il risultato contiene solo nomi di file e numeri.")
                 .font(.system(size: 13)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -61,7 +61,8 @@ struct GaraView: View {
         case .ready, .done:
             VStack(alignment: .leading, spacing: 6) {
                 if runner.stage == .done { Text("Prova finita").eyebrow(.gold) }
-                ForEach(runner.facts, id: \.self) { Text($0).font(.system(size: 14)) }
+                ForEach(runner.facts, id: \.self) { Text($0).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true) }
+                if runner.stage == .ready { choice.padding(.top, 10) }
             }
         case .running:
             VStack(alignment: .leading, spacing: 10) {
@@ -74,14 +75,40 @@ struct GaraView: View {
         if !problem.isEmpty { Text(problem).font(.system(size: 13)).foregroundStyle(Color.amber) }
     }
 
+    // Uno per volta va benissimo: i risultati si aggiungono allo stesso file
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Chi corre").eyebrow()
+            ForEach(runner.contenders) { c in
+                let on = runner.chosen.contains(c.name)
+                Button {
+                    Haptics.tap()
+                    if on { runner.chosen.remove(c.name) } else { runner.chosen.insert(c.name) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.gold : Color.muted)
+                        Text(c.name).font(.system(size: 15))
+                        Spacer()
+                        if runner.done.contains(c.name) { Text("già provato").font(.system(size: 12)).foregroundStyle(Color.muted) }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
     @ViewBuilder private var buttons: some View {
         HStack(spacing: 10) {
             if runner.stage == .running {
                 Chip(title: "STOP", on: true) { runner.stop() }
             } else {
-                if runner.stage == .ready { GoldButton(title: "Avvia") { runner.start() } }
+                if runner.stage == .ready, !runner.chosen.isEmpty { GoldButton(title: "Avvia") { runner.start() } }
+                if runner.stage != .ready, runner.stage != .opening, runner.canGoAgain { GoldButton(title: "Continua la gara") { runner.again() } }
                 Chip(title: runner.stage == .empty ? "Scegli la cartella" : "Altra cartella") { picking = true }
-                if saved { Chip(title: "Condividi l'ultimo risultato") { share() } }
+                if saved { Chip(title: "Condividi") { share() } }
             }
         }
     }
