@@ -27,3 +27,26 @@ Apple Vision: 0 veicoli su 70 e 7 animali su 26, contati senza soglia.
 - Come vanno i soggetti davvero lontani. La simulazione incolla una foto piccola su uno sfondo sfocato: può favorire un modello e penalizzarne un altro.
 - Batteria e calore in 10 minuti di lavoro. Finora il telefono è rimasto tra normale e tiepido.
 - Il giudizio finale: serve il gruppo sigillato, da aprire una volta sola.
+
+## Seconda parte, stessa sera: 17 foto nuove con soggetti piccoli veri
+
+Unite alle 118 di prima. 51 soggetti sotto i 300 pixel (riportati a 12 MP): 42 mezzi, 8 persone, 1 capriolo. Soglie ricalcolate sul gruppo di sviluppo.
+
+| Modello | Piccoli, foto intera | Piccoli, 6 riquadri | Grandi, 6 riquadri |
+| --- | --- | --- | --- |
+| RF-DETR Small | 29 su 51 | 39 su 51 | 117 su 139 |
+| **RF-DETR Medium** | 29 su 51 | **47 su 51** | 118 su 139 |
+| RF-DETR Large | 31 su 51 | 46 su 51 | 117 su 139 |
+| **D-FINE Large** | 30 su 51 | **46 su 51** | 124 su 139 |
+| D-FINE X | 30 su 51 | 40 su 51 | 115 su 139 |
+| YOLO26 Medium | 33 su 51 | 42 su 51 | 124 su 139 |
+| YOLO26 X | 38 su 51 | 49 su 51 | 121 su 139 |
+
+- **Il vantaggio di D-FINE Large sui soggetti lontani non si conferma.** Con la distanza simulata batteva RF-DETR Large 21 a 4; con foto vere sono pari (4 a 4). La simulazione ingannava.
+- **I 6 riquadri servono davvero:** RF-DETR Medium passa da 29 a 47, D-FINE Large da 30 a 46.
+- **D-FINE sul Neural Engine sbaglia di nuovo tutto.** RF-DETR funziona ovunque.
+- **Il capriolo:** nessun modello dell'app dice il nome giusto. Sulla foto intera diversi lo prendono per una persona.
+
+Limiti: i 51 soggetti vengono da poche foto, e quasi la metà da due foto della stessa strada. I riquadri nuovi sono stati disegnati con l'aiuto di D-FINE Large e YOLO26 X, poi corretti a mano: è un piccolo vantaggio per loro.
+
+**Finalisti proposti:** RF-DETR Medium e D-FINE Large.
