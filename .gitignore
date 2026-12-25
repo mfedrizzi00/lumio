@@ -6,3 +6,4 @@ Modelli/
 *.mlpackage
 *.pth
 *.pt
+__pycache__/
