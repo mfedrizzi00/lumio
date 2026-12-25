@@ -1,0 +1,30 @@
+{
+ "fissate": "2026-12-25, prima di aprire il sigillo",
+ "precisione": 0.9,
+ "soglie": {
+  "RF-DETR Medium": {
+   "foto intera": {
+    "veicolo": 0.2459,
+    "persona": 0.251,
+    "animale": 0.2411
+   },
+   "scena e 6 riquadri": {
+    "veicolo": 0.3496,
+    "persona": 0.3602,
+    "animale": 0.4591
+   }
+  },
+  "D-FINE Large": {
+   "foto intera": {
+    "veicolo": 0.4851,
+    "persona": 0.5232,
+    "animale": 0.5587
+   },
+   "scena e 6 riquadri": {
+    "veicolo": 0.5792,
+    "persona": 0.5673,
+    "animale": 0.6905
+   }
+  }
+ }
+}

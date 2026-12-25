@@ -100,6 +100,35 @@ final class GaraModelsTests: XCTestCase {
         XCTAssertEqual((o["peso"] as? [[String: Any]])?.first?["problema"] as? String, "si è fermato")
     }
 
+    func testTheSealIsOpenedOnce() throws {
+        func file(_ model: String, _ opened: String?) throws -> Data {
+            var r = GaraReport()
+            r.material = "s"
+            r.opened = opened
+            r.broken = ["b.jpg"]
+            r.weights = [(model, [], nil)]
+            r.add(model + GaraNames.whole, "a", GaraResult(hits: [], ms: 1, scale: nil))
+            return try r.json()
+        }
+        let both = GaraFile.join(try file("A", "prima"), try file("B", "dopo")), o = try XCTUnwrap(JSONSerialization.jsonObject(with: both) as? [String: Any])
+        XCTAssertEqual(GaraFile.opened(both, material: "s"), "prima")
+        XCTAssertNil(GaraFile.opened(both, material: "altro"))
+        XCTAssertNil(GaraFile.opened(nil, material: "s"))
+        XCTAssertEqual(GaraFile.done(both, material: "s"), ["A", "B"])
+        XCTAssertEqual(o["sigilloRotto"] as? [String], ["b.jpg"])
+        // nella gara normale non si parla di sigillo
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: file("A", nil)) as? [String: Any])["sigilloRotto"])
+    }
+
+    func testNotesKeepTheSealedPhotosApart() throws {
+        let text = #"{"lumioMateriale":1,"foto":{"a.jpg":{"genere":"foto","soggetti":[{"tipo":"auto","riquadro":[0.1,0.1,0.2,0.2]}]},"b.jpg":{"genere":"foto","soggetti":[{"tipo":"cane","riquadro":[0.1,0.1,0.2,0.2]}]}},"gruppi":{"foto":{"a.jpg":"verifica","b.jpg":"sigillato"},"impronte":{"b.jpg":{"note":"n","file":"abc"}}}}"#
+        let n = try XCTUnwrap(GaraNotes(Data(text.utf8)))
+        XCTAssertEqual(n.photos.map(\.name), ["a.jpg"])
+        XCTAssertEqual(n.closed.map(\.name), ["b.jpg"])
+        XCTAssertEqual(n.closed.first?.subjects.first?.kind, "cane")
+        XCTAssertEqual(n.seals, ["b.jpg": "abc"])
+    }
+
     func testSignatureAndNames() {
         let p = GaraPhoto(name: "a", subjects: [GaraSubject(kind: "auto", box: Box(x: 0.1, y: 0.1, width: 0.2, height: 0.2))]), q = GaraPhoto(name: "b", subjects: [])
         var changed = p

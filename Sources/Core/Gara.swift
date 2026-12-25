@@ -18,13 +18,16 @@ struct GaraPhoto: Equatable, Sendable {
 // Il file scritto dalla pagina «Materiale di prova»
 struct GaraNotes: Equatable, Sendable {
     var photos: [GaraPhoto]
-    var sealed: Int         // foto del gruppo sigillato: non si guardano finché non si decide
+    var sealed: Int { closed.count }        // foto del gruppo sigillato: si guardano solo nella finale
+    var closed: [GaraPhoto]
+    var seals: [String: String]             // impronta SHA-256 di ogni file sigillato
     var unfinished: Int     // foto senza risposta: non si possono valutare
 
     private struct File: Decodable {
         struct Subject: Decodable { var tipo: String?; var riquadro: [Double]? }
         struct Photo: Decodable { var genere: String?; var daparte: String?; var vuota: Bool?; var soggetti: [Subject]? }
-        struct Groups: Decodable { var foto: [String: String]? }
+        struct Seal: Decodable { var file: String? }
+        struct Groups: Decodable { var foto: [String: String]?; var impronte: [String: Seal]? }
         var lumioMateriale: Int
         var foto: [String: Photo]
         var gruppi: Groups?
@@ -33,17 +36,17 @@ struct GaraNotes: Equatable, Sendable {
     init?(_ data: Data) {
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.lumioMateriale == 1 else { return nil }
         photos = []
-        sealed = 0
+        closed = []
+        seals = (file.gruppi?.impronte ?? [:]).compactMapValues(\.file)
         unfinished = 0
         for (name, p) in file.foto.sorted(by: { $0.key < $1.key }) where p.genere != "video" && p.daparte == nil {
-            if file.gruppi?.foto?[name] == "sigillato" { sealed += 1; continue }
             let all = p.soggetti ?? []
             let good = all.compactMap { s -> GaraSubject? in
                 guard let kind = s.tipo, !kind.isEmpty, let r = s.riquadro, r.count == 4, r.allSatisfy({ $0.isFinite }), r[2] > 0, r[3] > 0 else { return nil }
                 return GaraSubject(kind: kind, box: Box(x: r[0], y: r[1], width: r[2], height: r[3]))
             }
             if good.count < all.count || (all.isEmpty && p.vuota != true) { unfinished += 1; continue }
-            photos.append(GaraPhoto(name: name, subjects: good))
+            if file.gruppi?.foto?[name] == "sigillato" { closed.append(GaraPhoto(name: name, subjects: good)) } else { photos.append(GaraPhoto(name: name, subjects: good)) }
         }
     }
 }
@@ -200,6 +203,8 @@ struct GaraReport: Sendable {
     var material = ""                   // vedi GaraFile.signature
     var weights: [(model: String, all: [GaraWeight], chosen: String?)] = []
     var problem: String?                // perché non ha potuto correre
+    var opened: String?                 // solo nella finale: quando si è aperto il sigillo
+    var broken: [String] = []           // foto sigillate il cui file è cambiato
     var crashes: [String] = []          // modelli che hanno fatto chiudere LUMIO
     private(set) var order: [String] = []
     private(set) var runs: [String: [String: GaraResult]] = [:]
@@ -229,13 +234,14 @@ struct GaraReport: Sendable {
         struct Weight: Encodable { var modello: String; var scelto: String?; var problema: String?; var statoTermico: [String]; var memoriaMassima: Double; var prove: [GaraWeight] }
         var lumioRisultati = 1
         var materiale: String, peso: [Weight], chiusure: [String]
+        var aperto: String?, sigilloRotto: [String]?
         var dispositivo: String, sistema: String, iniziata: String, statoTermico: [String], memoriaMassima: Double, saltate: [String], nomiSuRiquadriVeri: [GaraNamed], prove: [Run]
     }
 
     func json() throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try e.encode(Out(materiale: material, peso: weights.map { Out.Weight(modello: $0.model, scelto: $0.chosen, problema: problem, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), prove: $0.all) }, chiusure: crashes,
+        return try e.encode(Out(materiale: material, peso: weights.map { Out.Weight(modello: $0.model, scelto: $0.chosen, problema: problem, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), prove: $0.all) }, chiusure: crashes, aperto: opened, sigilloRotto: opened == nil ? nil : broken.sorted(),
                                 dispositivo: device, sistema: system, iniziata: started, statoTermico: heat, memoriaMassima: memoryPeak.rounded(), saltate: skipped.sorted(), nomiSuRiquadriVeri: named,
                                 prove: order.map { m in Out.Run(modello: m, foto: (runs[m] ?? [:]).mapValues { Out.Photo(ms: ($0.ms * 10).rounded() / 10, scala: $0.scale, indicazioni: $0.hits.map { Out.Hit(h: $0) }) }) }))
     }

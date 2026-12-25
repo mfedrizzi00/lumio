@@ -970,8 +970,8 @@ La schermata **Misure → Gara** ora fa correre anche i modelli Core ML, accanto
 - Le foto aggiunte dopo la chiusura si possono dividere senza toccare i gruppi già chiusi.
 
 ### Verifiche
-- **Test Core:** 338 superati su 338 con Swift 6.2.1 e 6.4.3 (Linux). Nuovi in questa fase: 9.
-- **Logica dei gruppi e dei punteggi:** 28 prove su 28. Pagina provata in Chrome con immagini finte.
+- **Test Core:** 340 superati su 340 con Swift 6.2.1 e 6.4.3 (Linux). Nuovi in questa fase: 11.
+- **Logica dei gruppi e dei punteggi:** 29 prove su 29. Pagina provata in Chrome con immagini finte.
 - **Conversione in Core ML:** riuscita qui per 7 modelli su 7. D-FINE e YOLO26 con i pesi veri, RF-DETR solo con la struttura vera e pesi casuali: i suoi pesi da qui non si scaricano.
 - **Modelli Core ML eseguiti:** sì, su un Mac di Codemagic (tutte le indicazioni sicure ritrovate, 7 modelli su 7) e sull'iPhone.
 - **Controllo dei tipi delle schermate:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
@@ -980,5 +980,11 @@ La schermata **Misure → Gara** ora fa correre anche i modelli Core ML, accanto
 
 ### Non ancora fatto
 - Batteria e dieci minuti di lavoro continuo: dopo la gara, solo per i due finalisti.
-- Il gruppo sigillato non si apre dalla schermata Gara: serve un passo apposta, alla fine.
 - Il motore fotografico è solo progettato: `Documenti/Motore-fotografico.md`.
+
+### La finale
+In Gara, quando la cartella contiene tutte le foto sigillate e i due finalisti, compare **La finale**. Corrono RF-DETR Medium, D-FINE Large e Apple Vision, una volta sola.
+- Prima controlla che ogni foto sigillata sia identica a quella del giorno in cui si sono chiusi i gruppi.
+- La data di apertura resta scritta nel risultato, `lumio-finale.json`. Chi ha finito non corre di nuovo; se si interrompe si riprende da chi manca.
+- Regole e soglie sono state fissate prima: `Documenti/Gara-risultati.md` e `Strumenti/fase-4/soglie-finale.json`.
+- **Stato:** test Core e controllo dei tipi superati. Compilazione iOS e prova su iPhone da fare.

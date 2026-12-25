@@ -50,3 +50,14 @@ Unite alle 118 di prima. 51 soggetti sotto i 300 pixel (riportati a 12 MP): 42 m
 Limiti: i 51 soggetti vengono da 8 foto, e 35 da due foto della stessa strada. I riquadri nuovi sono stati disegnati con l'aiuto di D-FINE Large e YOLO26 X, poi corretti a mano: è un piccolo vantaggio per loro.
 
 **Finalisti proposti:** RF-DETR Medium e D-FINE Large.
+
+## La finale: regole fissate prima di aprire il sigillo
+
+Scritte il 25 dicembre 2026, prima di guardare le 46 foto sigillate.
+
+1. **Chi corre:** RF-DETR Medium, D-FINE Large e Apple Vision.
+2. **Soglie:** quelle di `Strumenti/fase-4/soglie-finale.json`, ricavate dal solo gruppo di sviluppo. Non si toccano più.
+3. **Prova che decide:** scena e 6 riquadri. Contano mezzi, persone e animali. La foto intera si riporta a parte.
+4. **Vince** chi trova più soggetti, se la differenza non può essere un caso (prova di McNemar, 0,05). Se non si può dire, vince **RF-DETR Medium**: è più veloce, usa meno memoria e funziona su tutti i processori.
+5. **Requisito per entrare nell'app:** almeno il 70% dei soggetti da 40 pixel in su, con almeno 8 indicazioni giuste su 10, e almeno 10 punti sopra Apple Vision.
+6. **Il risultato si dà due volte:** su tutte le 46 foto e sulle 40 originali. Le 6 aggiunte la sera stessa hanno riquadri disegnati con l'aiuto di D-FINE Large e YOLO26 X, che quindi le avevano già viste.

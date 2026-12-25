@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UIKit
 import Vision
@@ -176,7 +177,23 @@ final class GaraRunner: ObservableObject {
     @Published private(set) var done: Set<String> = []
     @Published var chosen: Set<String> = []
 
+    // La finale: solo i finalisti, solo le foto sigillate, una volta sola
+    struct Finale: Equatable, Sendable {
+        var photos: Int
+        var missing: Int                // foto sigillate che non sono nella cartella
+        var racers: [Contender]
+        var absent: [String]            // finalisti che non sono nella cartella
+        var done: Set<String>
+        var opened: String?
+        var ready: Bool { photos > 0 && missing == 0 && absent.isEmpty }
+        var left: [Contender] { racers.filter { !done.contains($0.name) } }
+    }
+    @Published private(set) var finale: Finale?
+
     private var folder: URL?
+    private var closed: [(photo: GaraPhoto, path: String)] = []
+    private var closedMaterial = ""
+    private var seals: [String: String] = [:]
     private var scoped = false
     private var photos: [(photo: GaraPhoto, path: String)] = []
     private var material = ""
@@ -187,6 +204,8 @@ final class GaraRunner: ObservableObject {
     // non «Gara»: AppFolders sposterebbe via una cartella con quel nome messa in Documenti insieme alle foto
     static var home: URL { AppFolders.shared.home("gara-risultati") }
     static var file: URL { home.appendingPathComponent("lumio-gara.json") }
+    static var finalFile: URL { home.appendingPathComponent("lumio-finale.json") }
+    static var finalSaved: Bool { FileManager.default.fileExists(atPath: finalFile.path) }
     static var saved: Bool { FileManager.default.fileExists(atPath: file.path) }
     // il nome di chi sta correndo: se resta scritto, LUMIO si è chiusa a metà
     private static var mark: URL { home.appendingPathComponent("in-corso.txt") }
@@ -205,7 +224,7 @@ final class GaraRunner: ObservableObject {
                 // se ci sono più annotazioni vale quella con i gruppi già chiusi: una vecchia farebbe guardare anche le foto sigillate
                 let notes = list.filter { $0.lowercased().hasSuffix(".json") && !$0.lowercased().contains(".mlpackage/") }.compactMap { p in GaraFolder.read(url, p).flatMap { GaraNotes($0) }.map { ($0, p) } }
                 guard let best = notes.max(by: { ($0.0.sealed > 0 ? 1 : 0, $0.0.photos.count) < ($1.0.sealed > 0 ? 1 : 0, $1.0.photos.count) }) else { return (nil, "", [:], models) }
-                return (best.0, best.1, GaraFiles.match(best.0.photos, list), models)
+                return (best.0, best.1, GaraFiles.match(best.0.photos + best.0.closed, list), models)
             }.value
             guard !Task.isCancelled else { return }
             task = nil
@@ -220,6 +239,12 @@ final class GaraRunner: ObservableObject {
             if found.models.isEmpty { lines.append("Nessun modello nella cartella: corre solo Apple Vision") }
             lines.append("Annotazioni: \(found.name)")
             contenders = [Contender(name: GaraVision.name)] + found.models
+            closed = notes.closed.compactMap { p in found.files[p.name].map { (photo: p, path: $0) } }
+            closedMaterial = GaraFile.signature(notes.closed)
+            seals = notes.seals
+            let end = try? Data(contentsOf: Self.finalFile), racers = contenders.filter { $0.path == nil || GaraList.finalists.contains($0.name) }
+            finale = Finale(photos: closed.count, missing: notes.closed.count - closed.count, racers: racers, absent: GaraList.finalists.filter { n in !racers.contains { $0.name == n } },
+                          done: GaraFile.done(end, material: closedMaterial), opened: GaraFile.opened(end, material: closedMaterial))
             done = GaraFile.done(try? Data(contentsOf: Self.file), material: material)
             if let last = try? String(contentsOf: Self.mark, encoding: .utf8), !last.isEmpty {
                 crashes = [last]
@@ -240,6 +265,8 @@ final class GaraRunner: ObservableObject {
         facts = []
         contenders = []
         crashes = []
+        closed = []
+        finale = nil
     }
 
     func leave() {
@@ -270,19 +297,39 @@ final class GaraRunner: ObservableObject {
 
     func start() {
         let running = contenders.filter { chosen.contains($0.name) }
-        guard let folder, stage != .running, !photos.isEmpty, !running.isEmpty else { return }
-        let photos = photos, material = material, halt = GaraStop()
+        guard stage != .running, !photos.isEmpty, !running.isEmpty else { return }
+        run(running, photos, material, finale: false)
+    }
+
+    // Se si interrompe, si riprende da chi manca: chi ha finito non corre di nuovo
+    func startFinal() {
+        guard let f = finale, f.ready, stage != .running, !f.left.isEmpty else { return }
+        run(f.left, closed, closedMaterial, finale: true)
+    }
+
+    private func run(_ running: [Contender], _ photos: [(photo: GaraPhoto, path: String)], _ material: String, finale isFinal: Bool) {
+        guard let folder else { return }
+        let halt = GaraStop(), file = isFinal ? Self.finalFile : Self.file, seals = seals
         self.halt = halt
         stage = .running
         progress = 0
         UIApplication.shared.isIdleTimerDisabled = true
         task = Task {
-            var lines: [String] = []
+            var lines: [String] = [], opened: String?, broken: [String] = []
+            if isFinal {
+                step = "Controllo il sigillo"
+                broken = await Task.detached(priority: .userInitiated) { Self.broken(photos, seals, folder) }.value
+                guard !Task.isCancelled, !halt.now else { return }
+                opened = finale?.opened ?? ISO8601DateFormatter().string(from: Date())
+                if !broken.isEmpty { lines.append("\(broken.count) foto sigillate sono cambiate dopo la chiusura") }
+            }
             for (i, c) in running.enumerated() {
                 try? Data(c.name.utf8).write(to: Self.mark, options: .atomic)
                 var report = GaraReport()
                 report.material = material
                 report.crashes = crashes
+                report.opened = opened
+                report.broken = broken
                 report.device = LabProbe.model
                 report.system = LabProbe.version
                 report.started = ISO8601DateFormatter().string(from: Date())
@@ -294,16 +341,17 @@ final class GaraRunner: ObservableObject {
                     }
                 }
                 let empty = report
-                let end = await Task.detached(priority: .userInitiated) { await Self.race(c, folder: folder, photos: photos, report: empty, halt: halt, tell: tell) }.value, problem = end.problem
+                let end = await Task.detached(priority: .userInitiated) { await Self.race(c, folder: folder, photos: photos, far: !isFinal, report: empty, halt: halt, tell: tell) }.value, problem = end.problem
                 report = end.report
                 report.problem = problem
                 if problem != nil { report.dropRuns() }
                 guard !Task.isCancelled, !halt.now else { return }
                 try? FileManager.default.removeItem(at: Self.mark)
                 do {
-                    try GaraFile.join(try? Data(contentsOf: Self.file), report.json()).write(to: Self.file, options: .atomic)
+                    try GaraFile.join(try? Data(contentsOf: file), report.json()).write(to: file, options: .atomic)
+                    if isFinal { finale?.opened = opened }
                     if let problem { lines.append("\(c.name): \(problem)") } else {
-                        done.insert(c.name)
+                        if isFinal { finale?.done.insert(c.name) } else { done.insert(c.name) }
                         lines.append("\(c.name): \(photos.count - report.skipped.count) foto" + (report.skipped.isEmpty ? "" : ", \(report.skipped.count) non leggibili"))
                     }
                 } catch { lines.append("\(c.name): risultato non salvato, \(error.localizedDescription)") }
@@ -316,7 +364,7 @@ final class GaraRunner: ObservableObject {
     }
 
     // Un concorrente: prima quanto pesa, poi tutte le foto. Restituisce il motivo se non ha potuto correre
-    nonisolated private static func race(_ c: Contender, folder: URL, photos: [(photo: GaraPhoto, path: String)], report: GaraReport, halt: GaraStop, tell: @Sendable (String, Double) -> Void) async -> (report: GaraReport, problem: String?) {
+    nonisolated private static func race(_ c: Contender, folder: URL, photos: [(photo: GaraPhoto, path: String)], far simulated: Bool, report: GaraReport, halt: GaraStop, tell: @Sendable (String, Double) -> Void) async -> (report: GaraReport, problem: String?) {
         var report = report
         report.heat.append(LabProbe.heat)
         report.memoryPeak = LabProbe.memory() ?? 0
@@ -354,7 +402,7 @@ final class GaraRunner: ObservableObject {
             tell("Foto \(i + 1) di \(photos.count)", 0.05 + 0.95 * Double(i) / Double(photos.count))
             guard let data = GaraFolder.read(folder, p.path) else { report.skipped.append(p.photo.name); continue }
             do {
-                for far in [false, true] {
+                for far in simulated ? [false, true] : [false] {
                     guard let seen = try autoreleasepool(invoking: { try GaraLook.look(data, p.photo, far: far, eyes) }) else {
                         if !far { report.skipped.append(p.photo.name) }
                         break
@@ -367,6 +415,14 @@ final class GaraRunner: ObservableObject {
         }
         report.heat.append(LabProbe.heat)
         return (report, nil)
+    }
+
+    // Le foto sigillate devono essere le stesse del giorno in cui si sono chiusi i gruppi
+    nonisolated private static func broken(_ photos: [(photo: GaraPhoto, path: String)], _ seals: [String: String], _ folder: URL) -> [String] {
+        photos.filter { p in
+            guard let seal = seals[p.photo.name] else { return true }
+            return autoreleasepool { GaraFolder.read(folder, p.path).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } } != seal
+        }.map(\.photo.name)
     }
 
     // Niente misure falsate, e niente telefono che scotta

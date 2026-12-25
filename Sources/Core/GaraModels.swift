@@ -94,6 +94,9 @@ enum GaraAgreement {
 }
 
 enum GaraList {
+    // Scelti il 25 dicembre 2026 sui gruppi di sviluppo e verifica. Con loro corre Apple Vision, che fa da riferimento
+    static let finalists = ["RF-DETR Medium", "D-FINE Large"]
+
     // I modelli nella cartella: «Modelli/RF-DETR Large.mlpackage/…» → nome e percorso. Un modello è a sua volta una cartella
     static func models(_ files: [String]) -> [(name: String, path: String)] {
         var out: [String: String] = [:]
@@ -131,8 +134,15 @@ enum GaraFile {
             b[key] = (a[key] as? [[String: Any]] ?? []).filter { !names.contains($0["modello"] as? String ?? "") } + fresh
         }
         if (b["nomiSuRiquadriVeri"] as? [Any] ?? []).isEmpty { b["nomiSuRiquadriVeri"] = a["nomiSuRiquadriVeri"] ?? [Any]() }
+        if let first = a["aperto"] { b["aperto"] = first }        // vale la prima apertura
         b["chiusure"] = Array(Set((a["chiusure"] as? [String] ?? []) + (b["chiusure"] as? [String] ?? []))).sorted()
         return (try? JSONSerialization.data(withJSONObject: b, options: [.sortedKeys, .withoutEscapingSlashes])) ?? new
+    }
+
+    // Quando si è aperto il sigillo di questo materiale. nil: mai
+    static func opened(_ data: Data?, material: String) -> String? {
+        guard let o = object(data), o["materiale"] as? String == material else { return nil }
+        return o["aperto"] as? String
     }
 
     // Chi ha già corso su questo materiale: «RF-DETR Large, foto intera» → «RF-DETR Large»
