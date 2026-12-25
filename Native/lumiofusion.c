@@ -1080,7 +1080,7 @@ static void light_rows(void *p, int from, int to) {
             float m = k->mask && k->ref ? sample_map(k->mask, k->mw, k->mh, gx, gy) : 0;
             // un riferimento bruciato non ha niente da prestare
             if (m > 0.004f) m *= 1 - step3(0.88f, 0.96f, top3(k->ref + i * 3));
-            k->part[i] = table(k->weight, v) * sample_map(k->autom, k->mw, k->mh, gx, gy) + (k->own ? sample_map(k->own, k->mw, k->mh, gx, gy) : 0) + 1e-9f;
+            k->part[i] = table(k->weight, v) * sample_map(k->autom, k->mw, k->mh, gx, gy) + (k->own ? sample_map(k->own, k->mw, k->mh, gx, gy) : 0) + 1e-12f;
             for (int q = 0; q < 3; q++) {
                 float s = table(k->light, at[c + q]) - k->gain;
                 if (m > 0.004f) s += m * (table(k->light, k->ref[i * 3 + q]) - k->ref_gain - s);
@@ -1127,25 +1127,25 @@ static int overall(const float *y, int w, int h, float *a, float *b, int r) {
     return 1;
 }
 
-#define CEILING -0.35f          // un po' di spazio sopra le luci più forti
+#define CEILING -0.1f          // un po' di spazio sopra le luci più forti
 typedef struct { float top, low, floor, power, shadows, highlights, black; } tone_curve;
 
 static inline float curve(const tone_curve *c, float base) {
     // 0 = le ombre più profonde, 1 = le luci più forti: le luci restano dove sono, i toni medi vanno al loro posto
     float t = clampf((base - c->low) / (c->top - c->low), 0, 1.15f);
     float o = c->floor + (CEILING - c->floor) * powf(t, c->power);
-    return o + 1.6f * c->shadows * (1 - step3(0, 0.7f, t)) - 1.4f * c->highlights * step3(0.45f, 1, t);
+    return o + 2.0f * c->shadows * (1 - step3(0, 0.7f, t)) - 1.4f * c->highlights * step3(0.45f, 1, t);
 }
 
 static inline void develop(const tone_curve *c, const float *light, float y, float base, float *out) {
-    float add = curve(c, base) + 1.15f * (y - base);
+    float add = curve(c, base) + 1.2f * (y - base);
     // vicino al bianco il colore si spegne piano, invece di virare quando un canale si taglia
-    float colour = 1.04f * (1 - 0.55f * step3(-1.2f, 0.6f, add));
+    float colour = 1.0f * (1 - 0.55f * step3(-1.2f, 0.6f, add));
     for (int q = 0; q < 3; q++) {
         float v = exp2f(add + colour * (light[q] - y));
         if (v > 0.6f) v = 0.6f + 0.36f * (1 - expf(-(v - 0.6f) / 0.36f));         // niente tagli netti in alto
         v = clampf((encode(v) - c->black) / (1 - c->black), 0, 1);
-        out[q] = v + 0.3f * (v * v * (3 - 2 * v) - v);
+        out[q] = v + 0.45f * (v * v * (3 - 2 * v) - v);
     }
 }
 
@@ -1183,19 +1183,19 @@ int lf_blend_finish_light(lf_blend *b, float middle, float shadows, float highli
     t.low = fminf(o[(size_t)(m * 0.015)], t.top - 0.5f);
     float half = o[m / 2], span = t.top - t.low;
     // una scena normale tiene il suo contrasto; una molto ampia si stringe, mai sotto i due quinti
-    t.floor = -fmaxf(0.5f, fminf(span, fmaxf(6.2f, span * 0.40f)));
+    t.floor = -fmaxf(0.5f, fminf(span, fmaxf(6.8f, span * 0.42f)));
     float place = clampf((half - t.low) / span, 0.05f, 0.95f), want = clampf((log2f(middle) - t.floor) / (CEILING - t.floor), 0.2f, 0.92f);
     t.power = clampf(logf(want) / logf(place), 0.55f, 1.8f);
-    t.shadows = clampf(shadows, -1, 1);
-    t.highlights = clampf(highlights, -1, 1);
-    // il nero: poco sotto il punto più scuro che resta
+    // il nero: poco sotto il punto più scuro che resta. Si decide prima dei cursori, che altrimenti si annullerebbero
     for (size_t i = 0; i < m; i++) {
         float v[3];
         develop(&t, small + i * 3, y[i], y[i] * a[i] + c[i], v);
         o[i] = top3(v);
     }
     qsort(o, m, 4, compare);
-    t.black = clampf(0.6f * o[(size_t)(m * 0.003)], 0, 0.12f);
+    t.black = clampf(0.8f * o[(size_t)(m * 0.003)], 0, 0.16f);
+    t.shadows = clampf(shadows, -1, 1);
+    t.highlights = clampf(highlights, -1, 1);
     tone_ctx k = {rgb, a, c, w, h, mw, mh, t};
     parallel(h, (long)n * 8, tone_rows, &k);
     free(small);

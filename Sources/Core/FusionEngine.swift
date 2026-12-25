@@ -265,8 +265,8 @@ final class FusionSession: @unchecked Sendable {
             reduced = previews.map { $0.resized(mapWidth, mapHeight) }
             // ogni foto si confronta con la vicina: due molto lontane non hanno toni in comune
             gains = [Float](repeating: 0, count: reduced.count)
-            for k in stride(from: reference + 1, to: reduced.count, by: 1) { gains[k] = gains[k - 1] + max(0, gain(k, over: k - 1)) }
-            for k in stride(from: reference - 1, through: 0, by: -1) { gains[k] = gains[k + 1] - max(0, gain(k + 1, over: k)) }
+            for k in stride(from: reference + 1, to: reduced.count, by: 1) { gains[k] = gains[k - 1] + gain(k, over: k - 1) }
+            for k in stride(from: reference - 1, through: 0, by: -1) { gains[k] = gains[k + 1] - gain(k + 1, over: k) }
             // una scena notturna resta notturna, una chiara resta chiara
             let light = stride(from: 0, to: cells * 3, by: 3).map { i -> Double in
                 let p = reduced[reference].data
@@ -328,7 +328,7 @@ final class FusionSession: @unchecked Sendable {
             for i in 0..<cells {
                 var sum: Float = 0
                 for k in 0..<n {
-                    all[cells * k + i] *= 1 - masks[k][i] + 1e-7
+                    all[cells * k + i] *= max(0, 1 - masks[k][i]) + 1e-9
                     sum += all[cells * k + i]
                 }
                 for k in 0..<n { all[cells * k + i] /= max(sum, 1e-12) }
@@ -428,7 +428,7 @@ final class FusionSession: @unchecked Sendable {
             } else {
                 // la scelta automatica vale meno dove questa foto si è mossa, e niente dove hai scelto tu
                 let mask = plan.masks[k], hand = plan.painted
-                let autom = mask.indices.map { (1 - mask[$0] + 1e-7) * (1 - (hand?[$0] ?? 0)) }
+                let autom = mask.indices.map { (max(0, 1 - mask[$0]) + 1e-9) * (1 - (hand?[$0] ?? 0)) }
                 done = Self.with(plan.own.isEmpty ? nil : plan.own[k]) { own in
                     Self.with(base?.data) { ground in
                         lf_blend_add_light(blend, image.data, ground, gains, Int32(gains.count), Int32(k), Int32(reference), autom, own, mask, mw, mh)

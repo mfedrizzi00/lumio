@@ -1044,7 +1044,7 @@ Vale per Focus Fusion e per HDR e Focus stacking della fotocamera: usano lo stes
 | --- | --- | --- |
 | Fuoco, 6 scatti da 12 MP simulati a mano libera: somiglianza con la foto giusta | 37,2 dB | 41,1 dB |
 | Scarto di allineamento mediano, HDR simulato a 12 MP | 0,37–0,39 px | 0,09–0,16 px |
-| HDR a 12 MP: dettaglio fedele all'originale | 0,949 | 0,964 |
+| HDR a 12 MP: dettaglio fedele all'originale | 0,949 | 0,960 |
 | Fuoco, 3 sequenze vere: nitidezza media | 29,3 / 17,7 / 14,5 | 30,8 / 19,2 / 14,8 |
 
 ### Verifiche
