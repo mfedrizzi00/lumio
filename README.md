@@ -988,4 +988,4 @@ In Gara, quando la cartella contiene tutte le foto sigillate e i due finalisti, 
 - La data di apertura resta scritta nel risultato, `lumio-finale.json`. Chi ha finito non corre di nuovo; se si interrompe si riprende da chi manca.
 - Regole e soglie sono state fissate prima: `Documenti/Gara-risultati.md` e `Strumenti/fase-4/soglie-finale.json`.
 - **Risultato, 25 dicembre 2026, su iPhone 18 Pro:** vince RF-DETR Medium per la regola del pari (56 soggetti su 69, D-FINE Large 58). Il requisito è superato sulle 46 foto e mancato di poco sulle 40 originali. Nessun modello è ancora integrato. Numeri e limiti in `Documenti/Gara-risultati.md`.
-- **Stato:** test Core e controllo dei tipi superati. Compilazione iOS e prova su iPhone da fare.
+- **Stato:** test Core e controllo dei tipi superati. App compilata su Codemagic e finale eseguita sull'iPhone 18 Pro il 25 dicembre 2026.
