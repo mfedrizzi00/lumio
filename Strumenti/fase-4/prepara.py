@@ -8,7 +8,7 @@ Tutti i modelli escono con la stessa forma, così LUMIO li tratta allo stesso mo
   escono «punteggi»  1 × N × classi   e   «riquadri»  1 × N × 4 (centro x, centro y, larghezza, altezza, tra 0 e 1)
 Il resto è scritto dentro il modello, alla voce «lumio».
 """
-import json, os, shutil, subprocess, sys, time, traceback, urllib.request, warnings, zipfile
+import json, os, shutil, subprocess, sys, time, traceback, warnings, zipfile
 from pathlib import Path
 warnings.filterwarnings('ignore')
 import numpy as np, torch, cv2, coremltools as ct
@@ -39,7 +39,8 @@ MODELLI = {
 def scarica(url, dove):
     if not dove.exists():
         dove.parent.mkdir(parents=True, exist_ok=True); parte = dove.with_suffix('.parte')
-        with urllib.request.urlopen(url) as r, open(parte, 'wb') as f: shutil.copyfileobj(r, f)
+        # curl usa i certificati del sistema: il Python di python.org su Mac ne è privo
+        subprocess.run(['curl', '-fsSL', '--retry', '3', '-o', str(parte), url], check=True)
         parte.rename(dove)
     return dove
 
@@ -184,4 +185,7 @@ def main():
     (FUORI / 'conversioni.txt').parent.mkdir(parents=True, exist_ok=True); (FUORI / 'conversioni.txt').write_text('\n'.join(note) + '\n')
     sys.exit(0 if bene else 1)
 
-if __name__ == '__main__': main()
+if __name__ == '__main__':
+    try: main()
+    except Exception as e:                  # l'errore deve leggersi anche nella pagina di Codemagic
+        traceback.print_exc(); print(f'FERMATO: {type(e).__name__}: {str(e)[:500]}', flush=True); sys.exit(1)

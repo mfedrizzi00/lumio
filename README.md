@@ -973,7 +973,7 @@ La schermata **Misure → Gara** ora fa correre anche i modelli Core ML, accanto
 - **Test Core:** 338 superati su 338 con Swift 6.2.1 e 6.4.3 (Linux). Nuovi in questa fase: 9.
 - **Logica dei gruppi e dei punteggi:** 28 prove su 28. Pagina provata in Chrome con immagini finte.
 - **Conversione in Core ML:** riuscita qui per 7 modelli su 7. D-FINE e YOLO26 con i pesi veri, RF-DETR solo con la struttura vera e pesi casuali: i suoi pesi da qui non si scaricano.
-- **Modelli Core ML eseguiti:** NO, serve un Mac o un iPhone. Il controllo lo fa il flusso di Codemagic, che NON è ancora stato avviato.
+- **Modelli Core ML eseguiti:** NO, serve un Mac o un iPhone. Il controllo lo fa il flusso di Codemagic. Primo avvio il 25 dicembre 2026: fermo subito, il Python di quel Mac non aveva i certificati per scaricare. Corretto, da rilanciare.
 - **Controllo dei tipi delle schermate:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
 - **Compilazione iOS:** NON eseguita.
 - **iPhone:** NON provata. Nessuna precisione, velocità o memoria di questi modelli è stata misurata sull'iPhone 18 Pro.

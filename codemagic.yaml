@@ -67,7 +67,9 @@ workflows:
           uv venv --python 3.11 ambiente
           uv pip install --python ambiente/bin/python -r Strumenti/fase-4/requisiti.txt
       - name: Scarica, converti e controlla
-        script: ambiente/bin/python Strumenti/fase-4/prepara.py 2> dettagli.txt
+        script: |
+          export SSL_CERT_FILE="$(ambiente/bin/python -m certifi)" REQUESTS_CA_BUNDLE="$(ambiente/bin/python -m certifi)"
+          ambiente/bin/python Strumenti/fase-4/prepara.py 2> dettagli.txt || { grep -vE "it/s|passes/s|ops/s" dettagli.txt | tail -40; exit 1; }
       - name: Crea lo ZIP
         script: |
           cat lavoro/Modelli/conversioni.txt
