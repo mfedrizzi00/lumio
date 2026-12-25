@@ -14,9 +14,14 @@ Apri `LUMIO-materiale-di-prova.html` con un doppio clic. Non serve installare ni
 ## File
 - `LUMIO-materiale-di-prova.html`: la pagina da usare.
 - `pagina.html` e `logica.js`: i sorgenti. `node costruisci.js` li unisce.
-- `prova.js`: 22 prove della logica (`node prova.js`).
+- `prova.js`: 24 prove della logica (`node prova.js`).
 
-## Formato dei risultati (per la fase 4)
+## Formato dei risultati
+LUMIO scrive `lumio-gara.json` (Misure → Gara), con più prove in un solo file:
+```json
+{ "lumioRisultati": 1, "prove": [ { "modello": "Nome", "foto": { … } }, … ] }
+```
+`scala` accanto a `ms` indica una foto rimpicciolita per simulare la distanza: la misura del soggetto si riduce allo stesso modo. Va bene anche un file con un solo modello:
 ```json
 { "lumioRisultati": 1, "modello": "Nome", "foto": { "IMG_001.jpg": { "ms": 120, "indicazioni": [["car", 0.87, 0.10, 0.20, 0.30, 0.15]] } } }
 ```

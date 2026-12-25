@@ -123,7 +123,17 @@
     return { esiti, veri, trovati };
   }
   function intervallo(k, n, z = 1.96) { if (!n) return [0, 1]; const p = k / n, d = 1 + z * z / n, m = (p + z * z / (2 * n)) / d, e = z / d * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [Math.max(0, m - e), Math.min(1, m + e)]; }
+  // Il file di LUMIO contiene più prove: una per ogni modo di guardare, più quelle a distanza simulata
+  function prove(j) {
+    if (!j || j.lumioRisultati !== 1) return null;
+    const p = Array.isArray(j.prove) ? j.prove : [j];
+    if (!p.length || p.some(x => !x || !x.modello || !x.foto)) return null;
+    return p.map(x => ({ ...x, lumioRisultati: 1, dispositivo: j.dispositivo, sistema: j.sistema }));
+  }
+  // Con la distanza simulata contano solo le foto rimpicciolite davvero: vuote e già piccole restano fuori
+  const guardate = (foto, ris) => Object.values(ris.foto).some(r => r.scala) ? foto.filter(f => ris.foto[f.nome]) : foto;
   function tara(foto, ris, minima = 0.9) {   // la soglia più bassa che dà almeno 9 indicazioni giuste su 10
+    foto = guardate(foto, ris);
     const out = {};
     for (const fam of FAMIGLIE) {
       const e = foto.flatMap(f => abbina(f, (ris.foto[f.nome] || { indicazioni: [] }).indicazioni, fam).esiti).sort((a, b) => b[0] - a[0]);
@@ -135,6 +145,7 @@
   }
   const MISURE = [['sotto 40 px', 0, 40], ['40–100 px', 40, 100], ['100–300 px', 100, 300], ['oltre 300 px', 300, Infinity]];
   function punteggio(foto, ris, soglie) {
+    foto = guardate(foto, ris);
     const mancano = foto.filter(f => !ris.foto[f.nome]).map(f => f.nome), righe = {}, chi = {};
     const segna = (k, preso, nome) => { const r = righe[k] = righe[k] || { trovati: 0, totale: 0, nomi: 0 }; r.totale++; if (preso) r.trovati++; if (nome) r.nomi++; };
     const giuste = {}, false_ = {}; let falseVuote = 0, vuote = 0;
@@ -146,7 +157,7 @@
         const t = soglie[fam], a = abbina(f, t == null ? [] : ind.filter(d => d[1] >= t), fam);
         a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && libera) falseVuote++; });
         for (const v of a.veri) {
-          const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], L = lato(v.s.riquadro, f);
+          const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], L = lato(v.s.riquadro, f) * ((ris.foto[f.nome] || {}).scala || 1);
           chi[f.nome + '#' + v.i] = ok;
           if (fam !== 'altro') segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
           for (const [k, x] of [['distanza', v.s.distanza], ['visibilità', v.s.visibilita], ['difficoltà', v.s.difficolta]]) if (x) segna(k + ': ' + x, ok, n);
@@ -182,6 +193,6 @@
     } catch (_) {}
     return null;
   }
-  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, tara, punteggio, intervallo, confronto, giornoExif };
+  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, prove, tara, punteggio, intervallo, confronto, giornoExif };
   if (typeof module !== 'undefined') module.exports = g.Logica;
 })(typeof window === 'undefined' ? globalThis : window);

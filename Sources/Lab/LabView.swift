@@ -10,6 +10,7 @@ struct LabView: View {
     @State private var report: SharedFiles?
     @State private var reading: LabText?
     @State private var erasing = false
+    @State private var race = false
     @State private var problem = ""
 
     var body: some View {
@@ -28,6 +29,7 @@ struct LabView: View {
                     .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
                     ForEach(LabTest.all) { row($0) }
                     results
+                    raceRow
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
@@ -40,6 +42,7 @@ struct LabView: View {
         }
         .onChange(of: on) { _, new in LabLog.shared.enabled = new }
         .fullScreenCover(item: $open, onDismiss: refresh) { LabRunView(test: $0) }
+        .fullScreenCover(isPresented: $race) { GaraView() }
         .sheet(item: $report) { ShareFiles(urls: $0.urls) }
         .sheet(item: $reading) { LabTextView(text: $0.text) }
         .confirmationDialog("Cancellare tutte le misure?", isPresented: $erasing, titleVisibility: .visible) {
@@ -71,6 +74,31 @@ struct LabView: View {
         .buttonStyle(PressStyle())
         .disabled(!on)
         .opacity(on ? 1 : 0.4)
+    }
+
+    // la gara lavora solo quando la avvii e salva solo il suo risultato: non dipende dall'interruttore
+    private var raceRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Gara").eyebrow()
+            Button {
+                Haptics.tap()
+                race = true
+            } label: {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Riconoscimento sulle tue foto").font(.system(size: 16))
+                        Text("Per ora solo Apple Vision").font(.system(size: 12)).foregroundStyle(Color.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Color.muted)
+                }
+                .padding(.horizontal, 18).frame(minHeight: 64)
+                .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.medium))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(.top, 10)
     }
 
     private var results: some View {

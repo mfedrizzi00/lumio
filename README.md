@@ -908,3 +908,40 @@ Punto debole: il riconoscimento, non la velocità. Nessun modello AI scelto.
 - Nella prova 5 la risposta «dentro un riquadro?» è troppo generosa: molti riquadri coprono quasi tutta la foto. Vale solo il tipo indicato dai rilevatori.
 - La prova 5 guarda un fotogramma solo. «Scatta per me» ne guarda diversi prima di decidere, quindi può fare un po' meglio.
 - La prova 6 fa lavorare il riconoscimento senza pause: è il caso peggiore.
+
+## Fase 3B – Gara: Apple Vision sulle foto dell'autore (ramo `fase-3b-gara-vision`, da `fase-3-4-progetto`)
+
+Serve un punto di partenza misurato prima di provare i modelli AI. **Nessun modello è stato aggiunto né scelto.** «Scatta per me» non cambia.
+
+### Come si usa
+1. Metti `lumio-annotazioni.json` dentro la cartella delle foto e porta la cartella sull'iPhone.
+2. LUMIO Assist → **Misure** → in fondo, **Gara** → «Scegli la cartella» → «Avvia». Lascia LUMIO aperta.
+3. «Condividi l'ultimo risultato»: il file è `lumio-gara.json`.
+
+### Che cosa prova
+| Nome | Che cosa fa |
+| --- | --- |
+| Apple Vision, foto intera | Persone, cani e gatti sulla foto a 1024 px |
+| Apple Vision, scena e 6 riquadri | Lo stesso, più sei riquadri ingranditi |
+| Apple Vision con nomi, foto intera | In più, prova a dare un nome a ogni oggetto trovato |
+| Apple Vision con nomi, scena e 6 riquadri | Le due cose insieme |
+
+Ogni prova si ripete con la **distanza simulata**: la foto si rimpicciolisce finché il soggetto più grande misura 120 px in un'inquadratura da 12 MP. A parte si registrano le parole di Apple sui riquadri disegnati a mano.
+
+### Foto e privacy
+Le foto si leggono dalla cartella scelta: LUMIO non le copia, non le modifica e non le invia. Il risultato contiene nomi di file, riquadri, parole e numeri. Le foto del gruppo sigillato non si aprono.
+
+### Verifiche
+- **Test Core:** 329 superati su 329 con Swift 6.2.1 e 6.4.3 (Linux). I nuovi sono 8.
+- **Logica dei punteggi:** 24 prove su 24. Provata anche sulle annotazioni vere con risultati inventati: tutto trovato dà 148 su 148, niente trovato dà 0.
+- **Controllo dei tipi delle schermate nuove:** riuscito su Linux con librerie Apple finte. Non sostituisce la compilazione.
+- **Compilazione iOS:** NON eseguita. Si fa con Codemagic.
+- **iPhone:** NON provata. Nessun risultato di Apple Vision su queste foto è ancora disponibile.
+
+### Limiti
+- La distanza simulata toglie solo pixel: niente foschia né prospettiva. Non sostituisce foto di soggetti davvero lontani.
+- Nelle prove «con nomi» il tempo è un po' più alto del necessario: persone e animali si cercano due volte.
+- Se LUMIO va in secondo piano la prova si interrompe e non salva. Il risultato precedente resta.
+- Con i gruppi non ancora chiusi il risultato serve a preparare la gara, non a decidere.
+
+File toccati tra quelli esistenti: solo `Sources/Lab/LabView.swift` (la voce «Gara»).

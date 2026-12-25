@@ -51,4 +51,10 @@ prova('soglia: punteggi uguali si accettano o si scartano insieme', () => { cons
 prova('intervallo di incertezza (valori noti)', () => { const [a, b] = L.intervallo(70, 100); vic(a, .604, 1e-3); vic(b, .781, 1e-3); });
 prova('confronto tra due modelli (valori noti)', () => { const c = (a, b) => L.confronto({ chi: a }, { chi: b }), x = {}, y = {}; for (let i = 0; i < 10; i++) { x[i] = true; y[i] = i >= 8; } const r = c(x, y); assert.equal(r.soloA, 8); vic(r.p, 2 / 256); assert.equal(c(x, x).p, 1); });
 prova('nomi COCO', () => { assert.equal(L.famiglia('cow'), 'animale'); assert.equal(L.tipo('truck'), 'camion'); assert.equal(L.famiglia('pizza'), null); });
+prova('risultati di LUMIO: un file, più prove', () => { const p = L.prove({ lumioRisultati: 1, dispositivo: 'x', prove: [{ modello: 'A', foto: {} }, { modello: 'B', foto: {} }] }); assert.deepEqual(p.map(x => x.modello), ['A', 'B']); assert.equal(L.prove({ lumioRisultati: 1, modello: 'C', foto: {} }).length, 1); assert.equal(L.prove({ lumioRisultati: 1 }), null); assert.equal(L.prove({ lumioRisultati: 1, prove: [] }), null); assert.equal(L.prove(null), null); });
+prova('distanza simulata: misura ridotta, foto non simulate escluse', () => {
+  const f = [F('a', 'x', '2026-12-24', [S('auto', A)]), F('b', 'x', '2026-12-24', [S('auto', A)]), F('c', 'x', '2026-12-24')];
+  const p = L.punteggio(f, { foto: { a: { ms: 5, scala: .1, indicazioni: [['auto', .9, ...A]] } } }, { veicolo: .5 });
+  assert.deepEqual(p.righe.tutti, { trovati: 1, totale: 1, nomi: 1 }); assert.deepEqual(p.mancano, []); assert(p.righe['misura: 40–100 px']);   // 806 px × 0,1
+});
 console.log(n, 'prove superate su', n);
