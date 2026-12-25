@@ -12,11 +12,15 @@ extension CameraModel {
             // pronto, ma fermo: l'analisi parte solo quando l'utente preme Avvia
             directActive = true
             director.reset()
+            coach.finder.open { [weak self] ready in
+                if !ready { self?.show("Riconoscimento di base: il modello non si è aperto") }
+            }
             // l'obiettivo lo sceglie LUMIO
             queue.async { self.autoLens = AutoLens() }
         } else if !active && directActive {
             directActive = false
             coach.setDirector(false)
+            coach.finder.close()
             director.reset()
         }
     }

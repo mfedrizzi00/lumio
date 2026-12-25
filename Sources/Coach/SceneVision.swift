@@ -7,7 +7,8 @@ import Vision
 enum SceneVision {
     // Tutto quello che si può inquadrare, da rilevatori diversi. Nessuno di questi deve
     // riconoscere *cosa* è l'oggetto. `light`: solo i più leggeri, se il telefono è caldo
-    static func elements(in image: CGImage, reader: SceneReader, light: Bool) -> [SceneElement] {
+    // `known`: quello che ha già trovato il modello. Vision resta sempre: vede anche cose senza nome
+    static func elements(in image: CGImage, reader: SceneReader, light: Bool, known: [Known] = []) -> [SceneElement] {
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
         // uno alla volta: se un rilevatore fallisce, gli altri valgono lo stesso
         func run<R: VNRequest>(_ request: R) -> R {
@@ -18,6 +19,10 @@ enum SceneVision {
         func add(_ box: Box, _ kind: ElementKind, _ confidence: Double) {
             found.append(SceneElement(box: box, kind: kind, confidence: confidence,
                                       contrast: reader.contrast(of: box), light: reader.light(of: box)))
+        }
+        for k in known {
+            found.append(SceneElement(box: k.box, kind: k.kind, confidence: k.confidence, contrast: reader.contrast(of: k.box),
+                                      light: reader.light(of: k.box), name: k.name, known: true))
         }
         for item in run(VNDetectFaceRectanglesRequest()).results ?? [] {
             add(topLeft(item.boundingBox), .face, Double(item.confidence))

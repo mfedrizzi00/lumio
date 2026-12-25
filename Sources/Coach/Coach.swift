@@ -38,6 +38,8 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let lock = NSLock()
     private let imageContext = CIContext()
     private var waiting: [(CGImage?) -> Void] = []
+    let finder = SubjectFinder()        // aperto solo in «Scatta per me»
+    private var firstScan = Date.distantPast
 
     func setAnalysis(_ on: Bool) {
         lock.lock()
@@ -56,6 +58,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         directorOn = on
         command = .unlock
+        firstScan = Date()
         lock.unlock()
     }
 
@@ -189,10 +192,10 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     // MARK: «Scatta per me»
 
     // Il fotogramma ridotto e raddrizzato: da qui in poi le coordinate sono quelle di chi fotografa
-    private func upright(_ pixels: CVPixelBuffer, _ turned: Turn) -> CGImage? {
+    private func upright(_ pixels: CVPixelBuffer, _ turned: Turn, side: CGFloat = 1024) -> CGImage? {
         let way: CGImagePropertyOrientation = turned == .left ? .left : turned == .right ? .right : .up
         let source = CIImage(cvPixelBuffer: pixels).oriented(way)
-        let scale = min(1, 1024 / max(source.extent.width, source.extent.height))
+        let scale = min(1, side / max(source.extent.width, source.extent.height))
         let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         return imageContext.createCGImage(small, from: small.extent.integral)
     }
@@ -200,10 +203,17 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     // Una rilevazione completa: ogni voce trovata è un voto vero, niente copie
     private func scan(_ pixels: CVPixelBuffer, _ turned: Turn, slow: Bool) {
         guard Date().timeIntervalSince(lastScan) > (slow ? 0.7 : 0.3) else { return }
+        // appena entrati il modello si sta aprendo: si aspetta un momento, poi si va avanti con Vision
+        lock.lock()
+        let since = firstScan
+        lock.unlock()
+        if finder.state == .loading, Date().timeIntervalSince(since) < 4 { return }
         lastScan = Date()
         guard let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) else { return }
         let reader = SceneReader(grid.turned(turned))
-        let found = SceneVision.elements(in: image, reader: reader, light: slow)
+        // a telefono caldo il modello guarda solo la scena intera
+        let known = finder.look(image, full: slow || finder.state != .ready ? nil : upright(pixels, turned, side: 4032))
+        let found = SceneVision.elements(in: image, reader: reader, light: slow, known: known)
         // il nome della scena serve solo a scegliere lo stile della composizione
         if Date().timeIntervalSince(lastScene) > 1 {
             lastScene = Date()
@@ -219,7 +229,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var box = wanted
         let reader = FrameSampler.grid(pixels).map { SceneReader($0.turned(turned)) }
         if refine, !signature.isEmpty, let reader, let image = upright(pixels, turned) {
-            let seen = SceneVision.elements(in: image, reader: reader, light: true)
+            let seen = SceneVision.elements(in: image, reader: reader, light: true, known: finder.look(image, full: nil))
             if let real = Reacquire.best(seen, last: wanted, signature: signature, seconds: 0,
                                          signatureOf: { reader.signature(of: $0) }) { box = real }
         }
@@ -267,7 +277,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
            let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) {
             lastScan = Date()
             let reader = SceneReader(grid.turned(turned))
-            let seen = SceneVision.elements(in: image, reader: reader, light: slow)
+            let seen = SceneVision.elements(in: image, reader: reader, light: slow, known: finder.look(image, full: nil))
             if let box = Reacquire.best(seen, last: lastSeen, signature: signature,
                                         seconds: Date().timeIntervalSince(lastSeenAt),
                                         signatureOf: { reader.signature(of: $0) }) {

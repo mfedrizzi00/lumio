@@ -987,5 +987,21 @@ In Gara, quando la cartella contiene tutte le foto sigillate e i due finalisti, 
 - Prima controlla che ogni foto sigillata sia identica a quella del giorno in cui si sono chiusi i gruppi.
 - La data di apertura resta scritta nel risultato, `lumio-finale.json`. Chi ha finito non corre di nuovo; se si interrompe si riprende da chi manca.
 - Regole e soglie sono state fissate prima: `Documenti/Gara-risultati.md` e `Strumenti/fase-4/soglie-finale.json`.
-- **Risultato, 25 dicembre 2026, su iPhone 18 Pro:** vince RF-DETR Medium per la regola del pari (56 soggetti su 69, D-FINE Large 58). Il requisito è superato sulle 46 foto e mancato di poco sulle 40 originali. Nessun modello è ancora integrato. Numeri e limiti in `Documenti/Gara-risultati.md`.
+- **Risultato, 25 dicembre 2026, su iPhone 18 Pro:** vince RF-DETR Medium per la regola del pari (56 soggetti su 69, D-FINE Large 58). Il requisito è superato sulle 46 foto e mancato di poco sulle 40 originali. Numeri e limiti in `Documenti/Gara-risultati.md`.
 - **Stato:** test Core e controllo dei tipi superati. App compilata su Codemagic e finale eseguita sull'iPhone 18 Pro il 25 dicembre 2026.
+
+## Fase 5, primo passo: RF-DETR Medium in «Scatta per me»
+Ramo `fase-5-riconoscimento`. Il vincitore della gara entra nell'app per essere provato sul campo.
+
+- **Dove:** solo in «Scatta per me». Si apre entrando e si libera uscendo. Camera Pro e «Impara e migliora» non lo aprono.
+- **Come:** Vision resta attivo. RF-DETR aggiunge persone, animali e mezzi, con le soglie ferme della finale: scena e 6 riquadri durante l'analisi, solo la scena quando ritrova un soggetto perso o il telefono è caldo.
+- **Scelta:** un mezzo riconosciuto vale più di un oggetto qualunque e meno di volti, animali e persone. Un soggetto lontano resta in gara anche se è piccolo.
+- **Nomi:** Auto, Autobus, Due ruote, Cane, Gatto, Uccello. Camion e trattori sono «Mezzo», perché il modello li confonde; diventa «Trattore» solo se lo dice Vision con sicurezza. Gli altri animali sono «Animale».
+- **Se il modello non si apre:** LUMIO lo dice e continua con Vision, come prima.
+- **Il modello:** `Riconoscimento/RFDETRMedium.mlpackage`, 61 MB, licenza Apache 2.0 allegata. Tutto sul telefono.
+
+### Verifiche
+- **Test Core:** 349 superati su 349 con Swift 6.2.1 e 6.4.3 (Linux), 9 nuovi.
+- **Controllo dei tipi:** riuscito per il modello. `Coach.swift` e la fotocamera non sono coperti: li verifica solo la compilazione.
+- **Compilazione iOS:** da fare.
+- **iPhone 18 Pro:** da fare. Tempi, calore e qualità delle scelte dentro la fotocamera non sono ancora misurati.

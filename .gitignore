@@ -7,3 +7,5 @@ Modelli/
 *.pth
 *.pt
 __pycache__/
+# l'unico che fa parte dell'app: RF-DETR Medium, Apache 2.0
+!Riconoscimento/RFDETRMedium.mlpackage

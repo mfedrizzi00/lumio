@@ -32,6 +32,8 @@ workflows:
           fi
       - name: Crea il file IPA
         script: |
+          if [ ! -d build/Build/Products/Release-iphoneos/Lumio.app/RFDETRMedium.mlmodelc ]; then echo "MANCA IL MODELLO"; exit 66; fi
+          echo "MODELLO DENTRO L'APP"
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Lumio.app Payload/
           zip -r Lumio.ipa Payload

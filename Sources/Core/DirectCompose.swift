@@ -5,6 +5,7 @@ import Foundation
 
 enum ElementKind: String, Equatable {
     case face, person, animal
+    case vehicle    // auto, trattori, camion, moto: li trova il modello
     case object     // un oggetto staccato dallo sfondo, anche senza saperne il nome
     case region     // una zona che attira l'occhio, non per forza un oggetto
 }
@@ -16,6 +17,8 @@ struct SceneElement: Equatable {
     var contrast = 0.5      // 0...1, quanto si stacca dal resto
     var light = 0.5         // 0...1, quanto è illuminato
     var cues = 1            // quanti rilevatori diversi lo hanno visto
+    var name: String?       // detto dal modello, se è affidabile
+    var known = false       // trovato dal modello: vale anche se è piccolo
 }
 
 struct DirectPoint: Equatable {
@@ -54,19 +57,24 @@ enum Elements {
     static func merge(_ all: [SceneElement]) -> [SceneElement] {
         func rank(_ k: ElementKind) -> Int {
             switch k {
-            case .face: return 4
-            case .animal: return 3
-            case .person: return 2
+            case .face: return 5
+            case .animal: return 4
+            case .person: return 3
+            case .vehicle: return 2
             case .object: return 1
             case .region: return 0
             }
         }
         var kept: [SceneElement] = []
-        let usable = all.filter { $0.box.area > 0.0015 && $0.confidence > 0.2 }
+        let usable = all.filter { $0.box.area > ($0.known ? Finder.smallest : 0.0015) && $0.confidence > 0.2 }
         for e in usable.sorted(by: { (rank($0.kind), $0.confidence) > (rank($1.kind), $1.confidence) }) {
             if let k = kept.firstIndex(where: { iou($0.box, e.box) > 0.55 && !($0.kind == .face && e.kind == .person) }) {
                 kept[k].cues += 1
                 kept[k].confidence = max(kept[k].confidence, e.confidence)
+                if kept[k].kind == e.kind {
+                    kept[k].name = kept[k].name ?? e.name
+                    kept[k].known = kept[k].known || e.known
+                }
             } else {
                 kept.append(e)
             }
@@ -79,7 +87,7 @@ enum Elements {
         case .face: return .face
         case .person: return .body
         case .animal: return .animal
-        case .object, .region: return .salient
+        case .vehicle, .object, .region: return .salient
         }
     }
 
@@ -212,6 +220,7 @@ enum SubjectRanker {
         case .face: return 1.0
         case .animal: return 0.9
         case .person: return 0.8
+        case .vehicle: return 0.75
         case .object: return 0.5
         case .region: return 0.2
         }
@@ -245,6 +254,12 @@ enum SubjectRanker {
         let ratio = (a.box.area / max(b.box.area, 1e-9)).squareRoot()
         let reach = 0.02 + 0.35 * min(max(a.box.width, a.box.height), max(b.box.width, b.box.height))
         return ratio > 0.65 && ratio < 1.55 && a.box.distance(to: b.box) < reach
+    }
+
+    // Il nome detto più spesso. A pari merito il primo in ordine alfabetico: sempre lo stesso
+    static func commonName(_ names: [String]) -> String? {
+        let count = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
+        return count.min { a, b in a.value != b.value ? a.value > b.value : a.key < b.key }?.key
     }
 
     // Tutti gli elementi visti nell'analisi, raggruppati, dal più interessante
@@ -281,6 +296,7 @@ enum SubjectRanker {
             e.contrast = g.items.map { $0.contrast }.reduce(0, +) / n
             e.light = g.items.map { $0.light }.reduce(0, +) / n
             e.cues = g.items.map { $0.cues }.max() ?? 1
+            e.name = commonName(g.items.compactMap { $0.name })
             let presence = Double(g.samples.count) / total
             return SubjectCandidate(box: e.box, last: boxes[boxes.count - 1], kind: e.kind, presence: presence,
                                     samples: g.samples, element: e, interest: interest(e, presence: presence))

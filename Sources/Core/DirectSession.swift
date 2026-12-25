@@ -124,8 +124,10 @@ struct DirectPlan: Equatable {
     var subject: Box            // il soggetto scelto, dove era alla fine dell'analisi
     var candidates: Int         // soggetti possibili confrontati
     var interest: Double
+    var name: String?           // detto dal modello: «Auto», «Mezzo», «Gatto»
 
     var title: String {
+        if basis == .subject, let name { return name }
         switch basis {
         case .horizon: return "Orizzonte"
         case .scene: return kind == .generic ? "Composizione della scena" : kind.title
@@ -312,7 +314,7 @@ struct DirectSession {
         plan = DirectPlan(basis: basis, kind: kind, source: Elements.source(pick.kind), target: target,
                           lens: chosen.lens, zoom: zoom, lensReason: chosen.reason, included: shot.included,
                           heading: input.heading, turn: input.turn, score: shot.score, subject: pick.last,
-                          candidates: count, interest: pick.interest)
+                          candidates: count, interest: pick.interest, name: pick.element.name)
         lensApplied = chosen.lens == env.lens && abs(zoom / max(env.zoom, 0.01) - 1) < 0.02
         okCount = 0
         inPosition = false
@@ -384,6 +386,8 @@ struct DirectSession {
         }
         let kind = order.max { a, b in kinds.filter { $0 == a }.count < kinds.filter { $0 == b }.count } ?? .generic
         // "Ritratto" e "Animali" valgono solo se c'è davvero una persona o un animale
+        // un mezzo davanti a una casa resta il soggetto: non si inquadra come un edificio
+        if pick.kind == .vehicle && (kind == .generic || kind == .portrait || kind == .animal || kind == .building) { return .detail }
         if pick.kind == .object && (kind == .generic || kind == .portrait || kind == .animal) { return .detail }
         if pick.kind == .region && (kind == .portrait || kind == .animal || kind == .detail) { return .generic }
         return kind

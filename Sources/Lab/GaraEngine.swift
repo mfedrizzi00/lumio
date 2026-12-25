@@ -1,7 +1,7 @@
 import CoreML
 import UIKit
 
-// Un modello da provare: si apre dalla cartella scelta, si prepara sul telefono e si libera alla fine. Non entra in LUMIO
+// Un modello che trova soggetti. In gara si apre dalla cartella scelta e si libera alla fine; in «Scatta per me» lo usa SubjectFinder
 final class GaraEngine {
     enum Problem: LocalizedError {
         case notOurs, wrongOutput

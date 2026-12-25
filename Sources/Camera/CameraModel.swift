@@ -223,8 +223,9 @@ final class CameraModel: NSObject, ObservableObject {
         }
         coach.onSubjectName = { [weak self] text in
             DispatchQueue.main.async {
-                guard let self, self.director.session.isActive else { return }
-                self.director.title = text
+                guard let self, let plan = self.director.session.plan, self.director.session.isActive,
+                      let title = Finder.title(plan.name, guess: text) else { return }
+                self.director.title = title
             }
         }
         refreshDirector()
