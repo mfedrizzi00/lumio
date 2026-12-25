@@ -66,6 +66,14 @@ final class FusionSession: @unchecked Sendable {
         var overlap: Double
     }
 
+    // Griglia di spostamenti, in parti della larghezza e dell'altezza del risultato: vale a ogni risoluzione
+    struct Mesh: Equatable {
+        var columns: Int
+        var rows: Int
+        var dx: [Float]
+        var dy: [Float]
+    }
+
     static let analysisSide = 1000
     static let goodMatch = 0.55     // foto diverse danno circa 0,2, la stessa scena oltre 0,75
 
@@ -76,12 +84,14 @@ final class FusionSession: @unchecked Sendable {
     let alignments: [Alignment]
     let crop: Box                   // parte del riferimento coperta da tutte le foto
     private let analysis: (width: Int, height: Int)
+    private let meshes: [Mesh?]             // piccoli spostamenti che restano dopo `alignments`, zona per zona
     private let previews: [FloatImage]      // già allineate e ritagliate
     let mapWidth: Int
     let mapHeight: Int
     private var sharp: [Float] = []         // fuoco: mappe di nitidezza
     private var reduced: [FloatImage] = []  // HDR: anteprime alla dimensione delle mappe
-    private var luts: [[Float]] = []
+    private var gains: [Float] = []         // HDR: stop di luce di ogni foto rispetto al riferimento, misurati
+    private var middle = 0.18               // HDR: luminosità voluta per i toni medi
     private(set) var brush: [UInt8]         // 0 = automatico, k + 1 = usa la foto k
 
     var previewWidth: Int { previews[0].width }
@@ -137,8 +147,18 @@ final class FusionSession: @unchecked Sendable {
         for (k, i) in frames.enumerated() {
             if isCancelled() { throw FusionError.cancelled }
             ready.append(Self.place(images[i], alignments[k].matrix, crop, (w, h), size))
-            progress(0.7 + 0.2 * Double(k + 1) / Double(frames.count))
+            progress(0.7 + 0.1 * Double(k + 1) / Double(frames.count))
         }
+        // l'allineamento generale lascia 1-2 pixel a piena risoluzione: si correggono zona per zona
+        var nets = [Mesh?](repeating: nil, count: frames.count)
+        for (k, i) in frames.enumerated() where k != reference {
+            if isCancelled() { throw FusionError.cancelled }
+            guard let net = Self.mesh(ready[reference], ready[k]) else { continue }
+            nets[k] = net
+            ready[k] = Self.place(images[i], alignments[k].matrix, crop, (w, h), size, net)
+            progress(0.8 + 0.18 * Double(k + 1) / Double(frames.count))
+        }
+        meshes = nets
         previews = ready
         let k = min(1, (kind == .focus ? 800.0 : 1000.0) / Double(max(size.0, size.1)))
         mapWidth = max(8, Int(Double(size.0) * k))
@@ -202,8 +222,18 @@ final class FusionSession: @unchecked Sendable {
         return (max(16, Int((crop.width * Double(w) * k).rounded(.down))), max(16, Int((crop.height * Double(h) * k).rounded(.down))))
     }
 
+    // Quanto manca a `moving`, già ridisegnata, per combaciare con il riferimento
+    static func mesh(_ reference: FloatImage, _ moving: FloatImage) -> Mesh? {
+        let w = reference.width, h = reference.height, long = 24, short = 18
+        let columns = w >= h ? long : short, rows = w >= h ? short : long
+        guard min(w, h) >= 200, moving.width == w, moving.height == h else { return nil }
+        var dx = [Float](repeating: 0, count: columns * rows), dy = dx
+        guard lf_mesh(reference.gray, moving.gray, Int32(w), Int32(h), Int32(columns), Int32(rows), &dx, &dy) == 1 else { return nil }
+        return Mesh(columns: columns, rows: rows, dx: dx.map { $0 / Float(w) }, dy: dy.map { $0 / Float(h) })
+    }
+
     // Ridisegna una foto, a qualsiasi risoluzione, nella posizione e nel ritaglio finali. Un solo ricampionamento
-    private static func place(_ image: FloatImage, _ matrix: [Double], _ crop: Box, _ a: (Int, Int), _ size: (Int, Int)) -> FloatImage {
+    private static func place(_ image: FloatImage, _ matrix: [Double], _ crop: Box, _ a: (Int, Int), _ size: (Int, Int), _ mesh: Mesh? = nil) -> FloatImage {
         let aw = Double(a.0), ah = Double(a.1)
         let sx = crop.width * aw / Double(size.0), sy = crop.height * ah / Double(size.1)
         let from: [Double] = [sx, 0, 0.5 * sx + crop.x * aw - 0.5, 0, sy, 0.5 * sy + crop.y * ah - 0.5, 0, 0, 1]
@@ -211,7 +241,12 @@ final class FusionSession: @unchecked Sendable {
         let to: [Double] = [fx, 0, 0.5 * fx - 0.5, 0, fy, 0.5 * fy - 0.5, 0, 0, 1]
         let m = multiply(to, multiply(matrix, from))
         var out = FloatImage(width: size.0, height: size.1)
-        lf_warp(image.data, Int32(image.width), Int32(image.height), 3, m, &out.data, Int32(size.0), Int32(size.1))
+        if let mesh {
+            lf_warp_mesh(image.data, Int32(image.width), Int32(image.height), 3, m, mesh.dx, mesh.dy, Int32(mesh.columns), Int32(mesh.rows),
+                         &out.data, Int32(size.0), Int32(size.1))
+        } else {
+            lf_warp(image.data, Int32(image.width), Int32(image.height), 3, m, &out.data, Int32(size.0), Int32(size.1))
+        }
         return out
     }
 
@@ -228,18 +263,28 @@ final class FusionSession: @unchecked Sendable {
             }
         } else {
             reduced = previews.map { $0.resized(mapWidth, mapHeight) }
-            luts = reduced.map { frame in
-                var lut = [Float](repeating: 0, count: 768)
-                lf_exposure_lut(reduced[reference].data, frame.data, Int32(cells), &lut)
-                return lut
-            }
+            // ogni foto si confronta con la vicina: due molto lontane non hanno toni in comune
+            gains = [Float](repeating: 0, count: reduced.count)
+            for k in stride(from: reference + 1, to: reduced.count, by: 1) { gains[k] = gains[k - 1] + max(0, gain(k, over: k - 1)) }
+            for k in stride(from: reference - 1, through: 0, by: -1) { gains[k] = gains[k + 1] - max(0, gain(k + 1, over: k)) }
+            // una scena notturna resta notturna, una chiara resta chiara
+            let light = stride(from: 0, to: cells * 3, by: 3).map { i -> Double in
+                let p = reduced[reference].data
+                return 0.25 * ColorSpaceMath.linear(Double(p[i])) + 0.65 * ColorSpaceMath.linear(Double(p[i + 1])) + 0.10 * ColorSpaceMath.linear(Double(p[i + 2]))
+            }.sorted()
+            middle = min(max(pow(max(light[cells / 2], 1e-4), 0.4) * pow(0.22, 0.6), 0.12), 0.26)
         }
     }
 
+    private func gain(_ k: Int, over j: Int) -> Float { lf_light_gain(reduced[k].data, reduced[j].data, Int32(mapWidth * mapHeight)) }
+
     // Le decisioni: quanto pesa ogni foto in ogni zona, e dove qualcosa si è mosso
     struct Plan {
-        var weights: [[Float]]
+        var weights: [[Float]]      // sommano a 1 in ogni punto
         var masks: [[Float]]        // HDR; vuote per il fuoco
+        var painted: [Float]?       // dove hai scelto tu
+        var own: [[Float]]          // HDR: la parte scelta a mano di ogni foto; vuote se non hai dipinto
+        var middle: Double, shadows: Double, highlights: Double
         var moved: Double           // parte della foto con movimento
         var confident: Double       // fuoco: parte della foto dove una zona nitida è chiara
     }
@@ -253,25 +298,44 @@ final class FusionSession: @unchecked Sendable {
             lf_focus_weights(sharp, Int32(n), mw, mh, Float(s.smooth), &all, &sure)
             confident = Double(sure.filter { $0 > 0.5 }.count) / Double(cells)
         } else {
-            var stack: [Float] = []
-            stack.reserveCapacity(cells * 3 * n)
-            var touched = [Bool](repeating: false, count: cells)
-            for k in 0..<n {
-                var mask = [Float](repeating: 0, count: cells), frame = reduced[k]
-                if k != reference && s.motion > 0 {
-                    lf_motion(reduced[reference].data, frame.data, mw, mh, luts[k], Float(s.motion), &mask)
-                    // dove l'utente ha scelto questa foto, vale la sua scelta
-                    for i in 0..<cells where Int(brush[i]) == k + 1 { mask[i] = 0 }
-                    for i in 0..<cells where mask[i] > 0.5 { touched[i] = true }
-                    lf_replace_motion(&frame.data, reduced[reference].data, mw, mh, luts[k], mask, mw, mh)
+            masks = [[Float]](repeating: [Float](repeating: 0, count: cells), count: n)
+            if s.motion > 0 {
+                // dal riferimento verso le estremità: la vicina già controllata aiuta dove il riferimento è nero o bruciato
+                for step in [1, -1] {
+                    var k = reference + step
+                    while k >= 0 && k < n {
+                        let near = k - step
+                        if near == reference {
+                            lf_motion(reduced[reference].data, reduced[k].data, nil, nil, mw, mh, Float(s.motion), &masks[k])
+                        } else {
+                            let checked = masks[near]
+                            lf_motion(reduced[reference].data, reduced[k].data, reduced[near].data, checked, mw, mh, Float(s.motion), &masks[k])
+                        }
+                        k += step
+                    }
                 }
-                masks.append(mask)
-                stack += frame.data
+            }
+            var touched = [Bool](repeating: false, count: cells)
+            for k in 0..<n where k != reference {
+                for i in 0..<cells {
+                    // dove l'utente ha scelto questa foto, vale la sua scelta
+                    if Int(brush[i]) == k + 1 { masks[k][i] = 0 }
+                    if masks[k][i] > 0.5 { touched[i] = true }
+                }
             }
             moved = Double(touched.filter { $0 }.count) / Double(cells)
-            lf_exposure_weights(stack, Int32(n), mw, mh, Int32(reference), Float(s.shadows), Float(s.highlights), &all)
+            lf_light_weights(reduced.flatMap(\.data), Int32(n), Int32(cells), gains, &all)
+            for i in 0..<cells {
+                var sum: Float = 0
+                for k in 0..<n {
+                    all[cells * k + i] *= 1 - masks[k][i] + 1e-7
+                    sum += all[cells * k + i]
+                }
+                for k in 0..<n { all[cells * k + i] /= max(sum, 1e-12) }
+            }
         }
         var weights = (0..<n).map { Array(all[cells * $0..<cells * ($0 + 1)]) }
+        var hand: [Float]?, own: [[Float]] = []
         if brush.contains(where: { $0 != 0 }) {
             let soft = max(1.2, Float(max(mapWidth, mapHeight)) / 300)
             func blurred(_ map: [Float]) -> [Float] {
@@ -280,12 +344,15 @@ final class FusionSession: @unchecked Sendable {
                 return out
             }
             let painted = blurred(brush.map { $0 == 0 ? Float(0) : 1 })
+            hand = painted
             for k in 0..<n {
                 let mine = blurred(brush.map { Int($0) == k + 1 ? Float(1) : 0 })
+                if kind == .hdr { own.append(mine) }
                 for i in 0..<cells { weights[k][i] = weights[k][i] * (1 - painted[i]) + mine[i] }
             }
         }
-        return Plan(weights: weights, masks: masks, moved: moved, confident: confident)
+        return Plan(weights: weights, masks: masks, painted: hand, own: own, middle: middle, shadows: s.shadows, highlights: s.highlights,
+                    moved: moved, confident: confident)
     }
 
     // MARK: correzioni
@@ -320,10 +387,10 @@ final class FusionSession: @unchecked Sendable {
         return (s.0, s.1)
     }
 
-    // Memoria al massimo, in byte: due piramidi a colori, due di pesi, la foto e (HDR) il riferimento
+    // Memoria al massimo, in byte: due piramidi a colori, due di pesi, la foto e il riferimento (HDR) o le mappe del dettaglio (fuoco)
     static func memory(width: Int, height: Int, kind: FusionKind) -> Int {
         let pixels = Double(width * height)
-        return Int(pixels * 4 * (1.34 * 8 + (kind == .hdr ? 9 : 6)))
+        return Int(pixels * 4 * (1.34 * 8 + (kind == .hdr ? 9 : 8)))
     }
 
     // La risoluzione più alta che sta nella memoria data; mai oltre 24 MP e mai ingrandita
@@ -342,7 +409,7 @@ final class FusionSession: @unchecked Sendable {
                 load: (Int) throws -> FloatImage) throws -> FloatImage {
         let size = Self.outputSize(crop, analysis.width, analysis.height, long: long)
         return try merge(plan, size: size, isCancelled: isCancelled, progress: progress) { k in
-            Self.place(try load(self.frames[k]), self.alignments[k].matrix, self.crop, (self.analysis.width, self.analysis.height), size)
+            Self.place(try load(self.frames[k]), self.alignments[k].matrix, self.crop, (self.analysis.width, self.analysis.height), size, self.meshes[k])
         }
     }
 
@@ -354,17 +421,35 @@ final class FusionSession: @unchecked Sendable {
         let base = kind == .hdr && plan.masks.contains { $0.contains { $0 > 0.004 } } ? try frame(reference) : nil
         for k in 0..<previews.count {
             if isCancelled() { throw FusionError.cancelled }
-            var image = k == reference ? try base ?? frame(k) : try frame(k)
-            if let base, k != reference {
-                lf_replace_motion(&image.data, base.data, w, h, luts[k], plan.masks[k], mw, mh)
+            let image = k == reference ? try base ?? frame(k) : try frame(k)
+            let done: Int32
+            if kind == .focus {
+                done = Self.with(plan.painted) { lf_blend_add_focus(blend, image.data, plan.weights[k], $0, mw, mh) }
+            } else {
+                // la scelta automatica vale meno dove questa foto si è mossa, e niente dove hai scelto tu
+                let mask = plan.masks[k], hand = plan.painted
+                let autom = mask.indices.map { (1 - mask[$0] + 1e-7) * (1 - (hand?[$0] ?? 0)) }
+                done = Self.with(plan.own.isEmpty ? nil : plan.own[k]) { own in
+                    Self.with(base?.data) { ground in
+                        lf_blend_add_light(blend, image.data, ground, gains, Int32(gains.count), Int32(k), Int32(reference), autom, own, mask, mw, mh)
+                    }
+                }
             }
-            guard lf_blend_add(blend, image.data, plan.weights[k], mw, mh) == 1 else { throw FusionError.memory }
+            guard done == 1 else { throw FusionError.memory }
             progress(Double(k + 1) / Double(previews.count + 1))
         }
         var out = FloatImage(width: size.0, height: size.1)
-        guard lf_blend_finish(blend, &out.data) == 1 else { throw FusionError.memory }
+        let made = kind == .focus ? lf_blend_finish(blend, &out.data)
+            : lf_blend_finish_light(blend, Float(plan.middle), Float(plan.shadows), Float(plan.highlights), &out.data)
+        guard made == 1 else { throw FusionError.memory }
         progress(1)
         return out
+    }
+
+    // Un dato che può mancare, passato al C
+    private static func with<R>(_ data: [Float]?, _ work: (UnsafePointer<Float>?) -> R) -> R {
+        guard let data else { return work(nil) }
+        return data.withUnsafeBufferPointer { work($0.baseAddress) }
     }
 
     // Quanto cambia la zona nitida tra le foto, per riconoscere un focus stacking

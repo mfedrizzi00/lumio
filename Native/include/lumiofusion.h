@@ -26,21 +26,35 @@ void lf_sharpness(const float *gray, int w, int h, float *map, int mw, int mh);
 // smooth 0...1 = quanto sono morbidi i passaggi. confidence (facoltativa) = 0 dove nessuna foto è nitida
 void lf_focus_weights(const float *sharp, int n, int mw, int mh, float smooth, float *weights, float *confidence);
 
-// HDR. lut: 3 x 256, dal valore nel riferimento a quello atteso in questa foto
-void lf_exposure_lut(const float *reference, const float *frame, int count, float *lut);
-// Dove questa foto non corrisponde a ciò che il riferimento fa prevedere, qualcosa si è mosso
-void lf_motion(const float *reference, const float *frame, int w, int h, const float *lut, float strength, float *mask);
-// Nelle zone mosse la foto prende il contenuto del riferimento, con la propria esposizione
-void lf_replace_motion(float *frame, const float *reference, int w, int h, const float *lut, const float *mask, int mw, int mh);
-// Pesi di esposizione. shadows e highlights -1...1
-void lf_exposure_weights(const float *frames, int n, int w, int h, int reference, float shadows, float highlights, float *weights);
+// Dopo lf_align restano pochi pixel di scarto, diversi da zona a zona. Su una griglia gw x gh trova lo spostamento
+// che manca a `moving`, già ridisegnata sul riferimento: moving(x + dx, y + dy) = reference(x, y). In pixel
+int lf_mesh(const float *reference, const float *moving, int w, int h, int gw, int gh, float *dx, float *dy);
+// Come lf_warp, più la griglia: dx e dy in parti della larghezza e dell'altezza
+void lf_warp_mesh(const float *src, int sw, int sh, int channels, const double H[9], const float *dx, const float *dy, int gw, int gh, float *dst, int dw, int dh);
+
+// HDR. Stop di luce in più raccolti da `frame` rispetto a `other`, misurati sulle foto
+float lf_light_gain(const float *frame, const float *other, int count);
+// Quanto pesa ogni foto in ogni punto. gains: stop di ognuna rispetto al riferimento
+void lf_light_weights(const float *frames, int n, int count, const float *gains, float *weights);
+// 3 x 256: come un valore di `a` appare in `b`
+void lf_tone_lut(const float *a, const float *b, int count, float *lut);
+// Dove `frame` non corrisponde a ciò che il riferimento fa prevedere, qualcosa si è mosso. `near` è la foto vicina
+// già controllata, con la sua maschera: decide dove il riferimento è nero o bruciato. Può mancare
+void lf_motion(const float *reference, const float *frame, const float *near, const float *near_mask, int w, int h, float strength, float *mask);
 
 // Fusione a piramide: si aggiunge una foto alla volta, così la memoria non dipende dal numero di foto
 typedef struct lf_blend lf_blend;
 lf_blend *lf_blend_new(int w, int h);
-int lf_blend_add(lf_blend *b, const float *rgb, const float *weight, int mw, int mh);
-int lf_blend_finish(lf_blend *b, float *rgb);
 void lf_blend_free(lf_blend *b);
+// Fuoco: in ogni punto, a ogni misura di dettaglio, vince la foto più nitida. `painted` 0...1 = scelto a mano (facoltativa)
+int lf_blend_add_focus(lf_blend *b, const float *rgb, const float *weight, const float *painted, int mw, int mh);
+int lf_blend_finish(lf_blend *b, float *rgb);
+// HDR: le foto si uniscono in stop di luce. `autom` = quanto vale la scelta automatica, `own` = dove questa foto è scelta a mano,
+// `mask` = dove si prende il contenuto del riferimento. `reference`, `own` e `mask` possono mancare
+int lf_blend_add_light(lf_blend *b, const float *rgb, const float *reference, const float *gains, int n, int k, int ref,
+                       const float *autom, const float *own, const float *mask, int mw, int mh);
+// Dalla luce alla foto. `middle`: luminosità voluta per i toni medi (lineare). shadows e highlights -1...1
+int lf_blend_finish_light(lf_blend *b, float middle, float shadows, float highlights, float *rgb);
 
 #ifdef __cplusplus
 }

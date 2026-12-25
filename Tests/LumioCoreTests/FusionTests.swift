@@ -225,9 +225,9 @@ final class FusionTests: XCTestCase {
         // dove il disco sta solo nella prima e nella terza foto il risultato deve essere quello senza disco
         let still = try session(.hdr, Self.hdrFrames(disc: false), reference: 1)
         let wanted = try still.preview(still.plan(FusionSettings()))
-        func error(_ i: FloatImage) -> Double {
+        func error(_ i: FloatImage, _ places: [(Double, Double)]) -> Double {
             var sum = 0.0, n = 0.0
-            for (cx, cy) in [(195.0 + 9, 210.0 - 5), (330.0, 210.0)] {
+            for (cx, cy) in places {
                 let x0 = Int(cx - s.crop.x * 600), y0 = Int(cy - s.crop.y * 400)
                 for y in (y0 - 10)..<(y0 + 10) { for x in (x0 - 6)..<(x0 + 6) { for c in 0..<3 {
                     sum += abs(Double(i.data[(y * i.width + x) * 3 + c] - wanted.data[(y * wanted.width + x) * 3 + c]))
@@ -236,8 +236,72 @@ final class FusionTests: XCTestCase {
             }
             return sum / n
         }
-        print("FUSIONE mosso: errore senza controllo \(error(ghosts)), con controllo \(error(clean)), zona mossa \(s.plan(FusionSettings()).moved)")
-        XCTAssertLessThan(error(clean), error(ghosts) * 0.6)
+        let first = [(204.0, 205.0)], both = [(204.0, 205.0), (330.0, 210.0)]
+        print("FUSIONE mosso: errore senza controllo \(error(ghosts, first)), con controllo \(error(clean, first)), zona mossa \(s.plan(FusionSettings()).moved)")
+        XCTAssertLessThan(error(clean, first), error(ghosts, first) * 0.4)
+        XCTAssertLessThan(error(clean, both), 0.02)
+    }
+
+    // MARK: difetti visti su sequenze vere
+
+    // Mano, prospettiva vicina, obiettivo che respira: lo scarto cambia da zona a zona e un movimento solo non basta
+    func testLocalShiftsAreCorrected() throws {
+        var dx = [Float](repeating: 0, count: 12 * 8), dy = dx
+        for r in 0..<8 { for c in 0..<12 {
+            dx[r * 12 + c] = Float(sin(Double(c) * 0.9) * 2.2 / 600)
+            dy[r * 12 + c] = Float(cos(Double(r) * 1.1) * 1.8 / 400)
+        } }
+        var other = FloatImage(width: 600, height: 400)
+        lf_warp_mesh(Self.truth.data, 600, 400, 3, [1, 0, 0, 0, 1, 0, 0, 0, 1], dx, dy, 12, 8, &other.data, 600, 400)
+        let s = try session(.focus, [Self.truth, other], reference: 0)
+        var sum = 0.0
+        for i in other.data.indices {
+            let d = Double(Self.truth.data[i] - other.data[i])
+            sum += d * d
+        }
+        let plain: Double = -10 * log10(sum / Double(other.data.count))
+        print("FUSIONE scarti locali: prima \(plain) dB, dopo \(quality(s.aligned(1), s)) dB")
+        XCTAssertGreaterThan(quality(s.aligned(1), s), plain + 5)
+    }
+
+    // Prima ogni zona finiva a metà strada: i muri bianchi uscivano grigi
+    func testBrightZonesStayBright() throws {
+        let s = try session(.hdr, Self.hdrFrames(disc: false), reference: 1)
+        let g = try s.preview(s.plan(FusionSettings())).gray
+        func light(_ xs: ClosedRange<Double>) -> Double {
+            var sum = 0.0, n = 0.0
+            for y in (s.previewHeight / 8)..<(s.previewHeight * 7 / 8) { for x in Int(xs.lowerBound * Double(s.previewWidth))..<Int(xs.upperBound * Double(s.previewWidth)) {
+                sum += Double(g[y * s.previewWidth + x])
+                n += 1
+            } }
+            return sum / n
+        }
+        let left = light(0.03...0.2), right = light(0.8...0.97)
+        print("FUSIONE hdr: zona scura \(left), zona chiara \(right)")
+        XCTAssertGreaterThan(right, left + 0.15)
+        XCTAssertGreaterThan(left, 0.12)        // ma le ombre si vedono
+    }
+
+    // L'iPhone schiarisce e scurisce le zone per conto suo: una scena ferma non deve risultare mossa
+    func testLocalTonesAreNotMotion() throws {
+        var f = Self.hdrFrames(disc: false)
+        for k in [0, 2] { for y in 0..<400 { for x in 0..<600 {
+            let up = 1 + 0.22 * sin(Double(x) / 95 + Double(k)) * cos(Double(y) / 80)
+            for c in 0..<3 { let i = (y * 600 + x) * 3 + c; f[k].data[i] = Float(ColorSpaceMath.encoded(min(1, ColorSpaceMath.linear(Double(f[k].data[i])) * up))) }
+        } } }
+        let s = try session(.hdr, f, reference: 1)
+        XCTAssertLessThan(s.plan(FusionSettings()).moved, 0.02)
+    }
+
+    // Il pennello comanda anche nell'HDR
+    func testBrushWorksOnHDR() throws {
+        let s = try session(.hdr, Self.hdrFrames(disc: false), reference: 1)
+        let before = try s.preview(s.plan(FusionSettings()))
+        s.paint(x: 0.5, y: 0.5, radius: 0.1, frame: 0)
+        let plan = s.plan(FusionSettings()), cell = s.mapHeight / 2 * s.mapWidth + s.mapWidth / 2
+        XCTAssertGreaterThan(plan.weights[0][cell], 0.95)
+        let after = try s.preview(plan), far = (s.previewHeight / 2 * s.previewWidth + s.previewWidth / 12) * 3
+        XCTAssertEqual(before.data[far], after.data[far], accuracy: 0.03)
     }
 
     // MARK: correzioni e piena risoluzione

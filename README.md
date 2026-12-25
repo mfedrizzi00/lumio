@@ -1026,3 +1026,33 @@ Cinque difetti rimasti aperti dall'audit. Nessuna funzione nuova.
 - **Motori Apple su Mac:** nessuna prova fallita. Con la cornice una sfumatura che a 8 bit ha 6 livelli ne tiene 1000, e il rosso di Display P3 resta fuori da sRGB.
 - **iPhone:** da fare.
 - **Non provati:** testi più grandi nelle schermate vere; memoria con Focus Fusion e Studio aperti insieme.
+
+## Fase 16 – Focus Fusion: l'unione rifatta (ramo `fase-16-fusione`, da `fase-15-rifiniture`)
+Vale per Focus Fusion e per HDR e Focus stacking della fotocamera: usano lo stesso motore.
+
+| Difetto trovato su sequenze vere | Ora |
+| --- | --- |
+| Un solo movimento per tutta la foto lasciava 1–2 pixel di scarto a 12 MP | Dopo l'allineamento generale si corregge lo scarto zona per zona, su una griglia 24 × 18 (`lf_mesh`) |
+| Fuoco: ogni zona era una media, risultato morbido e aloni attorno agli oggetti vicini | A ogni misura di dettaglio vince la foto più nitida, punto per punto; la mappa fa da guida (`lf_blend_add_focus`) |
+| HDR: ogni zona finiva a metà strada, i bianchi uscivano grigi | Le foto si riportano alla luce della scena, in stop, e si uniscono lì. Poi si comprime solo la luce d'insieme, senza aloni (`lf_blend_add_light`, `lf_blend_finish_light`) |
+| HDR: una scena ferma poteva sembrare mossa, con macchie | Il movimento si cerca per intervalli e ignora le differenze larghe e morbide dell'iPhone (`lf_motion`) |
+
+«Ombre» e «Alte luci» ora agiscono sulla luce d'insieme. Pennello, mappa, annullo e formati non cambiano.
+
+### Misure (al computer, non sull'iPhone)
+| Prova | Prima | Adesso |
+| --- | --- | --- |
+| Fuoco, 6 scatti da 12 MP simulati a mano libera: somiglianza con la foto giusta | 37,2 dB | 41,1 dB |
+| Scarto di allineamento mediano, HDR simulato a 12 MP | 0,37–0,39 px | 0,09–0,16 px |
+| HDR a 12 MP: dettaglio fedele all'originale | 0,949 | 0,964 |
+| Fuoco, 3 sequenze vere: nitidezza media | 29,3 / 17,7 / 14,5 | 30,8 / 19,2 / 14,8 |
+
+### Verifiche
+- **Test Core:** 356 superati su 356 con Swift 6.2.1 e 6.4.3 (Linux), 4 nuovi.
+- **Codice C:** nessun errore con AddressSanitizer e UBSan sulle sequenze di prova.
+- **Compilazione iOS e iPhone:** da fare. Tempi, memoria e calore non sono misurati: i conti sono di più.
+
+### Limiti
+- Le sequenze vere usate qui sono pubbliche e fino a 3 MP; quelle da 12 MP sono simulate da una foto sola. Nessuna viene da LUMIO.
+- Attorno a un oggetto molto vicino davanti a uno sfondo lontano può restare un alone leggero.
+- Se il soggetto si muove dove il riferimento è bruciato, non c'è niente da cui copiarlo: serve il pennello.
