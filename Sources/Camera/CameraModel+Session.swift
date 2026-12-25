@@ -138,20 +138,21 @@ extension CameraModel {
                 let reason = code.flatMap { AVCaptureSession.InterruptionReason(rawValue: $0) }
                 switch reason {
                 case .videoDeviceInUseByAnotherClient?:
-                    self?.warning = "Fotocamera usata da un'altra app"
+                    self?.alerts.set(.pause, "Fotocamera usata da un'altra app")
                 case .audioDeviceInUseByAnotherClient?:
-                    self?.warning = "Microfono occupato (chiamata?)"
+                    self?.alerts.set(.pause, "Microfono occupato (chiamata?)")
                 case .videoDeviceNotAvailableDueToSystemPressure?:
-                    self?.warning = "Telefono troppo caldo: fotocamera in pausa"
+                    self?.alerts.set(.pause, "Telefono troppo caldo: fotocamera in pausa")
                 case .videoDeviceNotAvailableInBackground?:
                     break
                 default:
-                    self?.warning = "Fotocamera in pausa"
+                    self?.alerts.set(.pause, "Fotocamera in pausa")
                 }
             },
             center.addObserver(forName: AVCaptureSession.interruptionEndedNotification,
                                object: session, queue: .main) { [weak self] _ in
-                self?.warning = ""
+                self?.alerts.set(.pause, nil)
+                self?.alerts.set(.failure, nil)
                 self?.queue.async {
                     self?.retriedAfterError = false
                     // dopo una chiamata il microfono va riattivato
@@ -168,10 +169,9 @@ extension CameraModel {
                         self.retriedAfterError = true
                         self.session.startRunning()
                     }
-                    if !self.session.isRunning {
-                        DispatchQueue.main.async {
-                            self.warning = "Errore della fotocamera: torna alla home e riapri"
-                        }
+                    let failed = !self.session.isRunning
+                    DispatchQueue.main.async {
+                        self.alerts.set(.failure, failed ? "Errore della fotocamera: torna alla home e riapri" : nil)
                     }
                 }
             },
@@ -180,7 +180,7 @@ extension CameraModel {
                 if ProcessInfo.processInfo.thermalState == .critical, self?.directActive == true { self?.cancelDirect() }
                 let hot = ProcessInfo.processInfo.thermalState.rawValue
                     >= ProcessInfo.ThermalState.serious.rawValue
-                self?.warning = hot ? "Il telefono è caldo: meglio fare una pausa" : ""
+                self?.alerts.set(.heat, hot ? "Il telefono è caldo: meglio fare una pausa" : nil)
             },
             center.addObserver(forName: Notification.Name("AVCaptureDeviceSubjectAreaDidChangeNotification"),
                                object: nil, queue: .main) { [weak self] _ in self?.subjectAreaChanged() }
@@ -253,11 +253,7 @@ extension CameraModel {
             let heavy = level == .serious || level == .critical || level == .shutdown
             self?.coach.setReduced(heavy)
             DispatchQueue.main.async {
-                if heavy {
-                    self?.warning = "Il telefono è sotto sforzo: meglio fare una pausa"
-                } else if self?.warning.hasPrefix("Il telefono è sotto sforzo") == true {
-                    self?.warning = ""
-                }
+                self?.alerts.set(.strain, heavy ? "Il telefono è sotto sforzo: meglio fare una pausa" : nil)
             }
         }
     }

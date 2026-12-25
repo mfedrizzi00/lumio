@@ -95,7 +95,7 @@ struct AssistCameraScreen: View {
                 IconButton(symbol: "chevron.left", label: "Torna a LUMIO Assist") { go(.assist) }
                 Spacer()
                 // il formato si sceglie in Camera Pro: qui si vede quale vale
-                Text(camera.shotFormat.rawValue).font(.system(size: 12, weight: .semibold)).tracking(1)
+                Text(camera.shotFormat.rawValue).font(.lumio(12, weight: .semibold)).tracking(1)
                     .foregroundStyle(Color.muted).padding(.trailing, 10)
                     .accessibilityLabel("Formato \(camera.shotFormat.rawValue)")
             }

@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 // LUMIO Focus Fusion: due strumenti, Focus Stacking e HDR
 struct FusionView: View {
     let onClose: () -> Void
-    let onEdit: (Data) -> Void
     @StateObject private var model = FusionModel()
     @StateObject private var capture = AutoCaptureModel()
     @Environment(\.scenePhase) private var phase
@@ -13,6 +12,8 @@ struct FusionView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var askDiscard = false
+    @State private var developing: Data?       // il risultato aperto nello Studio: qui sotto resta ritoccabile
+    @State private var showStudio = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -26,7 +27,10 @@ struct FusionView: View {
                 }
             case .sequence: SequenceView(model: model) { sources }
             case .working: working
-            case .result: ResultView(model: model, askDiscard: $askDiscard, onEdit: onEdit)
+            case .result: ResultView(model: model, askDiscard: $askDiscard) { data in
+                developing = data
+                showStudio = true
+            }
             }
         }
         .foregroundStyle(.white)
@@ -66,9 +70,13 @@ struct FusionView: View {
         .onChange(of: framing) { _, on in
             if on { Task { await capture.open() } } else { capture.close() }
         }
+        .fullScreenCover(isPresented: $showStudio, onDismiss: { developing = nil }) {
+            EditorView(entry: developing.map { StudioEntry(data: $0, onlyCopy: true) }) { showStudio = false }
+        }
         .onDisappear {
             capture.close()
-            model.discard()
+            // coperta dallo Studio non è chiusa: il risultato serve ancora
+            if !showStudio { model.discard() }
         }
     }
 
@@ -130,7 +138,7 @@ struct FusionView: View {
             HStack(alignment: .top, spacing: 16) {
                 Image(systemName: symbol).font(.system(size: 28, weight: .light)).foregroundStyle(Color.gold).frame(width: 40)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(kind.rawValue).font(.system(size: 18, weight: .light))
+                    Text(kind.rawValue).font(.lumio(18, weight: .light))
                     Text(text).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -155,7 +163,7 @@ struct FusionView: View {
     private func source(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(Color.gold)
-            Text(title).font(.system(size: 14))
+            Text(title).font(.lumio(14))
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.small))
@@ -164,7 +172,7 @@ struct FusionView: View {
     private var working: some View {
         VStack(spacing: 20) {
             Spacer()
-            Text(model.step).font(.system(size: 18, weight: .light))
+            Text(model.step).font(.lumio(18, weight: .light))
             ProgressView(value: min(max(model.progress, 0), 1)).tint(Color.gold).frame(maxWidth: 260)
             Text("\(Int(min(max(model.progress, 0), 1) * 100))%").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
             Button("Annulla") { model.stop() }.foregroundStyle(Color.gold).padding(.top, 8)
@@ -269,6 +277,7 @@ private struct ResultView: View {
     @State private var showMap = false
     @State private var comparing = false
     @State private var showSave = false
+    @State private var toStudio: Data?
 
     enum Tab { case adjust, correct }
     enum Tool: String { case smooth = "Transizione", shadows = "Ombre", highlights = "Alte luci", motion = "Soggetti mossi" }
@@ -301,7 +310,12 @@ private struct ResultView: View {
             .padding(.bottom, 8)
         }
         .onAppear { tool = model.kind == .hdr ? .shadows : .smooth }
-        .sheet(isPresented: $showSave) { FusionSaveSheet(model: model, onEdit: onEdit) }
+        // lo Studio si apre quando questa scheda si è chiusa
+        .sheet(isPresented: $showSave, onDismiss: {
+            guard let data = toStudio else { return }
+            toStudio = nil
+            onEdit(data)
+        }) { FusionSaveSheet(model: model) { toStudio = $0 } }
     }
 
     @ViewBuilder private var adjust: some View {
@@ -340,7 +354,7 @@ private struct ResultView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: "eraser").font(.system(size: 18, weight: .light))
-                            Text("Automatico").font(.system(size: 10))
+                            Text("Automatico").font(.lumio(10))
                         }
                         .frame(width: 68, height: 68)
                         .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.small))
@@ -522,7 +536,7 @@ private struct FusionSaveSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Salva il risultato").font(.system(size: 20, weight: .light))
+                    Text("Salva il risultato").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted).disabled(model.busy)
                 }
@@ -593,8 +607,8 @@ private struct FusionSaveSheet: View {
         full.keepLocation = true
         Task {
             guard let url = await model.export(full), let data = try? Data(contentsOf: url) else { return }
-            dismiss()
             onEdit(data)
+            dismiss()
         }
     }
 }

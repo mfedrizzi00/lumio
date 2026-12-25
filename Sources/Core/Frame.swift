@@ -4,6 +4,15 @@ import Foundation
 
 enum FrameColor: String, CaseIterable, Codable {
     case white = "Bianco", black = "Nero", cream = "Crema"
+
+    // sRGB, 0...1
+    var rgb: (r: Double, g: Double, b: Double) {
+        switch self {
+        case .white: return (1, 1, 1)
+        case .black: return (0, 0, 0)
+        case .cream: return (0.96, 0.93, 0.86)
+        }
+    }
 }
 
 enum FrameFont: String, CaseIterable, Codable {

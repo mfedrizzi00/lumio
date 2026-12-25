@@ -7,13 +7,16 @@ enum Screen: Equatable {
 struct ContentView: View {
     @State private var screen = Screen.camera      // l'app si apre sulla fotocamera
     @State private var back = Screen.home           // dove si torna chiudendo la Libreria
-    @State private var editing: StudioEntry?      // foto da aprire nello Studio, dalla Galleria o da Focus Fusion
+    @State private var editing: StudioEntry?      // foto da aprire nello Studio, dalla Libreria
     @State private var origin = Screen.home // dove si torna chiudendo lo Studio
     @State private var lesson: Lesson?           // prova di una lezione da fare in «Impara e migliora»
     @State private var montage: String?          // video della Libreria da montare in Video Studio
+    @State private var place = LibraryPlace()    // dove si era nella Libreria
     @ObservedObject private var library = PresetLibrary.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let _ = typeSize        // cambiando la dimensione dei testi in iOS, le schermate si ridisegnano
         ZStack {
             Color.ink.ignoresSafeArea()
             Group {
@@ -49,7 +52,8 @@ struct ContentView: View {
                         origin = .home
                     }
                 case .gallery:
-                    LibraryView(onClose: {
+                    LibraryView(place: $place, onClose: {
+                        place = LibraryPlace()
                         go(back)
                         back = .home
                     }, onEdit: { entry in
@@ -68,10 +72,7 @@ struct ContentView: View {
                         go(from)
                     }
                 case .fusion:
-                    FusionView(onClose: { go(.home) }, onEdit: { data in
-                        editing = StudioEntry(data: data, onlyCopy: true)
-                        go(.editor)
-                    })
+                    FusionView { go(.home) }
                 }
             }
             .transition(.opacity.combined(with: .scale(scale: 0.985)))

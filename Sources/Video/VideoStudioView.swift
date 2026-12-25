@@ -125,7 +125,7 @@ private struct VideoCell: View {
                         .padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.6), in: Capsule()).padding(6)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-            Text(project.name).font(.system(size: 14)).lineLimit(1)
+            Text(project.name).font(.lumio(14)).lineLimit(1)
             Text(ExifDate.text(project.modified)).font(.caption2).foregroundStyle(Color.muted)
         }
         .task(id: project.modified) {
@@ -204,7 +204,7 @@ private struct VideoEditor: View {
                 Button { showHistory = true } label: { Label("Cronologia", systemImage: "clock.arrow.circlepath") }
             } label: {
                 HStack(spacing: 5) {
-                    Text(level.rawValue).font(.system(size: 13, weight: .medium))
+                    Text(level.rawValue).font(.lumio(13, weight: .medium))
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
                 .foregroundStyle(Color.gold).padding(.horizontal, 12).frame(height: 34).background(Color.raised, in: Capsule())
@@ -317,7 +317,7 @@ private struct VideoEditor: View {
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 18, weight: .light)).frame(height: 22).foregroundStyle(Color.gold)
-                Text(title).font(.system(size: 11)).lineLimit(1)
+                Text(title).font(.lumio(11)).lineLimit(1)
             }
             .frame(minWidth: 68, minHeight: 56).contentShape(Rectangle())
         }

@@ -36,6 +36,9 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: LUMIO
+        # Codemagic ci mette il numero della compilazione: in Impostazioni si vede quale versione è installata
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: it
         CFBundleLocalizations: [it]
         NSCameraUsageDescription: LUMIO usa la fotocamera per scattare le foto.
@@ -71,6 +74,8 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Sources/App/Lumio-Bridging-Header.h
         GCC_OPTIMIZATION_LEVEL: "3"
         TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

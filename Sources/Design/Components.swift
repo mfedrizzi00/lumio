@@ -46,7 +46,7 @@ struct Chip: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: on ? .semibold : .regular))
+                .font(.lumio(13, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Color.ink : Color.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -70,7 +70,7 @@ struct GoldButton: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.lumio(13, weight: .semibold))
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 16)
                 .frame(height: 34)

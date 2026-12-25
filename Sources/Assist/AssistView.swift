@@ -19,7 +19,7 @@ struct AssistView: View {
                 } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "book").font(.system(size: 18, weight: .light)).foregroundStyle(Color.gold).frame(width: 28)
-                        Text("Lezioni").font(.system(size: 15))
+                        Text("Lezioni").font(.lumio(15))
                         Spacer()
                         Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Color.muted)
                     }
@@ -33,7 +33,7 @@ struct AssistView: View {
                     Haptics.tap()
                     onLab()
                 } label: {
-                    Text("Misure").font(.system(size: 13)).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
+                    Text("Misure").font(.lumio(13)).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
             }
@@ -64,8 +64,8 @@ struct AssistView: View {
                     .background(Color.gold.opacity(0.10), in: Circle())
                     .overlay(Circle().strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
                 Spacer(minLength: 12)
-                Text(mode.rawValue).font(.system(size: 27, weight: .light))
-                Text(mode.subtitle).font(.system(size: 13)).foregroundStyle(Color.muted)
+                Text(mode.rawValue).font(.lumio(27, weight: .light))
+                Text(mode.subtitle).font(.lumio(13)).foregroundStyle(Color.muted)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .padding(22)

@@ -20,7 +20,8 @@ final class CameraModel: NSObject, ObservableObject {
     let vault = PhotoVault.shared
 
     @Published var message = ""
-    @Published var warning = ""   // resta visibile finché il problema dura
+    @Published private(set) var warning = ""   // resta visibile finché il problema dura
+    var alerts = CameraAlerts() { didSet { if warning != alerts.text { warning = alerts.text } } }
     @Published var advice: Advice?
     @Published var scene = ""
     @Published var subject: CGPoint?

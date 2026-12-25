@@ -32,10 +32,18 @@ enum Haptics {
 
 // MARK: testi
 
+extension Font {
+    // Per i testi da leggere. Le icone, gli indicatori nel mirino e le etichette sulle miniature restano fissi
+    static func lumio(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let factor = Double(UIFontMetrics.default.scaledValue(for: 100)) / 100
+        return .system(size: CGFloat(TextScale.size(Double(size), factor: factor)), weight: weight)
+    }
+}
+
 extension View {
     // etichette piccole, maiuscole e spaziate
     func eyebrow(_ color: Color = .muted) -> some View {
-        font(.system(size: 10, weight: .medium)).tracking(1.6).textCase(.uppercase)
+        font(.lumio(10, weight: .medium)).tracking(1.6).textCase(.uppercase)
             .foregroundStyle(color)
     }
 }

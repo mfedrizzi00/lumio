@@ -119,7 +119,7 @@ struct VideoToolPanel: View {
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(Color.gold).frame(height: 22)
-                Text(title).font(.system(size: 11)).lineLimit(1)
+                Text(title).font(.lumio(11)).lineLimit(1)
             }
             .frame(minWidth: 72, minHeight: 58).padding(.horizontal, 4).background(Color.raised, in: RoundedRectangle(cornerRadius: Radius.small))
         }
@@ -540,7 +540,7 @@ struct TitlePanel: View {
     private func text(_ t: TitleItem) -> some View {
         VStack(spacing: 10) {
             TextField("Scrivi il titolo", text: Binding(get: { model.title?.text ?? "" }, set: { new in model.changeTitle { $0.text = new } }), axis: .vertical)
-                .lineLimit(1...4).font(.system(size: 16)).padding(12).background(Color.raised, in: RoundedRectangle(cornerRadius: Radius.small)).padding(.horizontal, 16)
+                .lineLimit(1...4).font(.lumio(16)).padding(12).background(Color.raised, in: RoundedRectangle(cornerRadius: Radius.small)).padding(.horizontal, 16)
             HStack(spacing: 8) {
                 Chip(title: "Duplica") { model.duplicate() }
                 Chip(title: "Elimina") { model.remove() }

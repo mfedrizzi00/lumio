@@ -496,9 +496,9 @@ final class StudioModel: ObservableObject {
         let first = neutral, needsBefore = beforeShape != shape && (fine || before == nil)
         let out = await Task.detached { () -> (base: CIImage, shown: CGImage?, neutral: CIImage?, before: CGImage?)? in
             guard let start = kept ?? source.base(recipe, longSide: Self.previewSide).flatMap(DevelopEngine.frozen) else { return nil }
-            let image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: fine, cropped: !cropping, masks: masks, reveal: reveal)
-            guard var drawn = DevelopEngine.image(image) else { return (start, nil, nil, nil) }
-            if frame.enabled && !bare { drawn = FrameRenderer.render(drawn, style: frame, metadata: info) ?? drawn }
+            var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: fine, cropped: !cropping, masks: masks, reveal: reveal)
+            if frame.enabled && !bare { image = FrameRenderer.framed(image, style: frame, metadata: info) }
+            guard let drawn = DevelopEngine.image(image) else { return (start, nil, nil, nil) }
             guard needsBefore else { return (start, drawn, nil, nil) }
             let plain = first ?? source.base(Recipe(), longSide: Self.previewSide).flatMap(DevelopEngine.frozen)
             let old = plain.flatMap { DevelopEngine.image(DevelopEngine.geometry($0, shape, cropped: true)) }
@@ -578,11 +578,7 @@ final class StudioModel: ObservableObject {
             let url = folder.appendingPathComponent("LUMIO-\(project.id.prefix(8)).\(settings.format.fileExtension)")
             guard let start = source.base(recipe, longSide: nil) else { return nil }
             var image = DevelopEngine.develop(start, recipe, raw: source.isRaw, fine: true, masks: masks)
-            if frame.enabled {
-                guard let photo = DevelopEngine.image(image, context: DevelopEngine.export),
-                      let framed = FrameRenderer.render(photo, style: frame, metadata: info) else { return nil }
-                image = CIImage(cgImage: framed)
-            }
+            if frame.enabled { image = FrameRenderer.framed(image, style: frame, metadata: info) }
             guard let missing = try? DevelopEngine.write(image, properties: source.properties, settings: settings, to: url) else { return nil }
             return (url, missing)
         }.value
@@ -641,11 +637,10 @@ enum StudioRender {
         await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = try? StudioSource(data: StudioModel.store.original(p)), let base = source.base(p.recipe, longSide: side) else { return nil }
             let masks = MaskMaker.images(for: p.recipe, project: p, store: StudioModel.store, source: source)
-            let developed = DevelopEngine.develop(base, p.recipe, raw: source.isRaw, fine: true, masks: masks)
-            guard let image = DevelopEngine.image(developed, context: DevelopEngine.export) else { return nil }
-            let framed = p.frame.enabled ? FrameRenderer.render(image, style: p.frame, metadata: PhotoMetadata(properties: source.properties)) : nil
-            DevelopEngine.export.clearCaches()
-            return framed ?? image
+            var developed = DevelopEngine.develop(base, p.recipe, raw: source.isRaw, fine: true, masks: masks)
+            if p.frame.enabled { developed = FrameRenderer.framed(developed, style: p.frame, metadata: PhotoMetadata(properties: source.properties)) }
+            defer { DevelopEngine.export.clearCaches() }
+            return DevelopEngine.image(developed, context: DevelopEngine.export)
         }.value
     }
 

@@ -56,7 +56,7 @@ struct HomeView: View {
                     HStack(alignment: .lastTextBaseline) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Scatta").eyebrow(.gold)
-                            Text("Fotocamera").font(.system(size: 30, weight: .light))
+                            Text("Fotocamera").font(.lumio(30, weight: .light))
                         }
                         Spacer()
                         Image(systemName: "arrow.right").font(.system(size: 20, weight: .light))
@@ -81,8 +81,8 @@ struct HomeView: View {
                     .background(Color.gold.opacity(0.10), in: Circle())
                     .overlay(Circle().strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("LUMIO Assist").font(.system(size: 18, weight: .light))
-                    Text("Il tuo assistente fotografico").font(.system(size: 12)).foregroundStyle(Color.muted)
+                    Text("LUMIO Assist").font(.lumio(18, weight: .light))
+                    Text("Il tuo assistente fotografico").font(.lumio(12)).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 Image(systemName: "arrow.right").font(.system(size: 17, weight: .light)).foregroundStyle(Color.gold)
@@ -110,7 +110,7 @@ struct HomeView: View {
                 Image(systemName: symbol).font(.system(size: 22, weight: .light))
                     .foregroundStyle(Color.gold)
                     .frame(height: 26)
-                Text(title).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
+                Text(title).font(.lumio(13)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)

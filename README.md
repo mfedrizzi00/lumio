@@ -1005,3 +1005,23 @@ Ramo `fase-5-riconoscimento`. Il vincitore della gara entra nell'app per essere 
 - **Controllo dei tipi:** riuscito per il modello. `Coach.swift` e la fotocamera non sono coperti: li verifica solo la compilazione.
 - **Compilazione iOS:** riuscita su Codemagic il 25 dicembre 2026, con il modello dentro l'app.
 - **iPhone 18 Pro:** da fare. Tempi, calore e qualità delle scelte dentro la fotocamera non sono ancora misurati.
+
+## Fase 15 – rifiniture (ramo `fase-15-rifiniture`, da `fase-5-riconoscimento`)
+Cinque difetti rimasti aperti dall'audit. Nessuna funzione nuova.
+
+| Difetto | Ora |
+| --- | --- |
+| Con la cornice la foto usciva a 8 bit e sRGB (I6) | Foto, carta e scritte si uniscono con Core Image: la foto tiene Display P3 e le sfumature a 16 bit |
+| Da Focus Fusion allo Studio si perdeva il risultato (M3) | Lo Studio si apre sopra Focus Fusion: chiudendolo il risultato è ancora lì e si può ritoccare |
+| La Libreria ripartiva dall'alto (M3) | Tornando dallo Studio o da Video Studio si ritrovano scheda, album, filtri, ordine e foto. Entrando dalla Home si parte da capo, come prima |
+| Un cambio di temperatura cancellava altri avvisi (M9) | Ogni avviso ha la sua causa e finisce solo con quella. Se ne mostra uno, il più importante |
+| I testi piccoli erano fissi (M1) | Seguono la dimensione scelta in iOS, fino al 30% in più. Restano fissi mirino, ghiere, linea del tempo ed etichette sulle miniature |
+
+**Numero di versione:** Codemagic scrive il numero della compilazione nell'app e nel nome del file (`Lumio-1.0.44.ipa`). In Impostazioni si vede quale versione è installata.
+
+### Verifiche
+- **Test Core:** 352 superati su 352 con Swift 6.2.1 e 6.4.3 (Linux), 3 nuovi.
+- **Controllo dei tipi:** superato per Studio, Home, Video Studio e parti comuni. Focus Fusion e Libreria non sono coperti: li verifica la compilazione.
+- **Motori Apple su Mac:** prova nuova sui colori della cornice, da eseguire su Codemagic.
+- **Compilazione iOS e iPhone:** da fare.
+- **Non provati:** testi più grandi nelle schermate vere; memoria con Focus Fusion e Studio aperti insieme.

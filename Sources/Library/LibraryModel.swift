@@ -42,7 +42,9 @@ final class LibraryModel: ObservableObject {
     private var again = false                   // sono arrivate altre foto mentre si leggeva
     private var job: Task<Void, Never>?
 
-    init() {
+    init(_ place: LibraryPlace = LibraryPlace()) {
+        query = place.query
+        sort = place.sort
         listener = NotificationCenter.default.publisher(for: LibraryStore.changed)
             .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }

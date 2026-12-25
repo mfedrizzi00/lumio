@@ -298,7 +298,7 @@ struct PresetEditor<Host: RecipeHost>: View {
             Text(title).eyebrow()
             TextField(title, text: text, axis: lines > 1 ? .vertical : .horizontal)
                 .lineLimit(lines, reservesSpace: lines > 1)
-                .font(.system(size: 15)).padding(12)
+                .font(.lumio(15)).padding(12)
                 .background(Color.raised, in: RoundedRectangle(cornerRadius: Radius.small))
         }
     }

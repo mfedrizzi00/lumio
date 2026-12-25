@@ -129,8 +129,8 @@ struct PhotoViewer: View {
             IconButton(symbol: "chevron.left", label: "Indietro") { dismiss() }
             Spacer()
             VStack(spacing: 2) {
-                Text(ExifDate.text(r.date)).font(.system(size: 13))
-                Text(kind(r)).font(.system(size: 10)).foregroundStyle(Color.gold)
+                Text(ExifDate.text(r.date)).font(.lumio(13))
+                Text(kind(r)).font(.lumio(10)).foregroundStyle(Color.gold)
             }
             Spacer()
             menu(r)
@@ -470,7 +470,7 @@ private struct HistorySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Cronologia").font(.system(size: 20, weight: .light))
+                    Text("Cronologia").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted)
                 }

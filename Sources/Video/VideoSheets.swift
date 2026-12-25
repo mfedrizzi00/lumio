@@ -11,7 +11,7 @@ struct VideoSetupSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Formato del montaggio").font(.system(size: 20, weight: .light))
+                    Text("Formato del montaggio").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted)
                 }
@@ -70,7 +70,7 @@ struct VideoHistorySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Cronologia").font(.system(size: 20, weight: .light))
+                    Text("Cronologia").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted)
                 }
@@ -120,7 +120,7 @@ struct VideoExportSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Esporta il video").font(.system(size: 20, weight: .light))
+                    Text("Esporta il video").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted).disabled(model.busy)
                 }

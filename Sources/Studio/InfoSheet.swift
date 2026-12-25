@@ -10,7 +10,7 @@ struct InfoSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
-                    Text("Informazioni").font(.system(size: 20, weight: .light))
+                    Text("Informazioni").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted)
                 }

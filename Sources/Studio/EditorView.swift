@@ -117,7 +117,7 @@ private struct StudioHome: View {
     private func source(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(Color.gold)
-            Text(title).font(.system(size: 14))
+            Text(title).font(.lumio(14))
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.small))
@@ -387,7 +387,7 @@ private struct DevelopView: View {
                     groups[section] = g
                 } label: {
                     HStack(spacing: 5) {
-                        Text(g.rawValue).font(.system(size: 13, weight: group == g ? .semibold : .regular))
+                        Text(g.rawValue).font(.lumio(13, weight: group == g ? .semibold : .regular))
                             .foregroundStyle(group == g ? Color.gold : Color.muted)
                         if used(g) { Circle().fill(Color.amber).frame(width: 5, height: 5) }
                     }
@@ -461,7 +461,7 @@ struct ValueDial: View {
                 Text(title).eyebrow(value == neutral ? .muted : .gold)
                 Spacer()
                 nudge("minus", -step)
-                Text(text).font(.system(size: 20, weight: .light).monospacedDigit())
+                Text(text).font(.lumio(20, weight: .light).monospacedDigit())
                     .foregroundStyle(value == neutral ? Color.white : Color.gold)
                     .frame(minWidth: 92)
                 nudge("plus", step)
@@ -470,7 +470,7 @@ struct ValueDial: View {
                     Haptics.tick()
                     onChange(neutral)
                 } label: {
-                    Text("Azzera").font(.system(size: 12)).foregroundStyle(value == neutral ? Color.muted : Color.gold)
+                    Text("Azzera").font(.lumio(12)).foregroundStyle(value == neutral ? Color.muted : Color.gold)
                         .frame(minWidth: 52, minHeight: 32, alignment: .trailing)
                 }
                 .disabled(value == neutral)

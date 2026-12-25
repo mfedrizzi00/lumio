@@ -2,13 +2,22 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Dove si era: serve a chi torna dallo Studio o da Video Studio
+struct LibraryPlace {
+    var tab = LibraryView.Tab.photos
+    var query = LibraryQuery()
+    var sort = LibrarySort.newest
+    var seen: String?           // la foto aperta per ultima
+}
+
 // La Libreria: Foto, Album e Mappa. Il resto compare solo quando serve
 struct LibraryView: View {
+    @Binding var place: LibraryPlace
     let onClose: () -> Void
     let onEdit: (StudioEntry) -> Void
     let onVideo: (String) -> Void
-    @StateObject private var model = LibraryModel()
-    @State private var tab = Tab.photos
+    @StateObject private var model: LibraryModel
+    @State private var tab: Tab
     @State private var opened: Opened?
     @State private var showSearch = false
     @State private var showSettings = false
@@ -33,6 +42,18 @@ struct LibraryView: View {
         let items: [PhotoRecord]
     }
 
+    init(place: Binding<LibraryPlace>, onClose: @escaping () -> Void, onEdit: @escaping (StudioEntry) -> Void, onVideo: @escaping (String) -> Void) {
+        _place = place
+        self.onClose = onClose
+        self.onEdit = onEdit
+        self.onVideo = onVideo
+        let start = place.wrappedValue
+        _model = StateObject(wrappedValue: LibraryModel(start))
+        _tab = State(initialValue: start.tab)
+    }
+
+    private func remember(_ id: String?) { place = LibraryPlace(tab: tab, query: model.query, sort: model.sort, seen: id) }
+
     // lo Studio e Video Studio si aprono dopo la chiusura della foto
     private func leave(_ then: @escaping @MainActor () -> Void) {
         opened = nil
@@ -54,8 +75,17 @@ struct LibraryView: View {
         }
         .onDisappear { model.disappear() }
         .fullScreenCover(item: $opened) { o in
-            PhotoViewer(model: model, ids: o.ids, start: o.id, onEdit: { entry in leave { onEdit(entry) } },
-                        onVideo: { asset in leave { onVideo(asset) } })
+            PhotoViewer(model: model, ids: o.ids, start: o.id, onEdit: { entry in
+                            leave {
+                                remember(entry.record)
+                                onEdit(entry)
+                            }
+                        }, onVideo: { asset in
+                            leave {
+                                remember(model.items.first { $0.asset == asset }?.id)
+                                onVideo(asset)
+                            }
+                        })
         }
         .sheet(isPresented: $showSearch) { LibrarySearchSheet(model: model) }
         .sheet(isPresented: $showSettings) { LibrarySettingsSheet(model: model) }
@@ -162,7 +192,7 @@ struct LibraryView: View {
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: t.symbol).font(.system(size: 18, weight: .light)).frame(height: 22)
-                        Text(t.rawValue).font(.system(size: 11))
+                        Text(t.rawValue).font(.lumio(11))
                     }
                     .foregroundStyle(tab == t ? Color.gold : Color.muted)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -193,7 +223,7 @@ struct LibraryView: View {
                 if !model.query.isEmpty { Chip(title: "Mostra tutte") { model.query = LibraryQuery() }.padding(.bottom, 40) }
             }
         } else {
-            LibraryGrid(model: model, footer: "\(model.items.count) elementi" + unknownText + (model.reading.isEmpty ? "" : "\n" + model.reading)) { r in
+            LibraryGrid(model: model, seen: $place.seen, footer: "\(model.items.count) elementi" + unknownText + (model.reading.isEmpty ? "" : "\n" + model.reading)) { r in
                 if model.selecting { model.toggle(r) } else { opened = Opened(id: r.id, ids: model.items.map(\.id)) }
             }
         }
@@ -278,6 +308,7 @@ struct LibraryView: View {
 
 struct LibraryGrid: View {
     @ObservedObject var model: LibraryModel
+    @Binding var seen: String?          // appena aperta si va lì, una volta sola
     let footer: String
     let onTap: (PhotoRecord) -> Void
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
@@ -304,6 +335,12 @@ struct LibraryGrid: View {
                     }
                 }
                 Text(footer).font(.caption2).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.vertical, 18)
+            }
+            .onAppear {
+                guard let id = seen else { return }
+                seen = nil
+                // la griglia deve prima conoscere le sue misure
+                DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
             }
         }
     }

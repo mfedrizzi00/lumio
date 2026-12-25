@@ -65,7 +65,7 @@ struct AlbumsView: View {
                     .overlay(alignment: .topTrailing) {
                         if a.favorite { Image(systemName: "heart.fill").font(.system(size: 13)).foregroundStyle(Color.gold).padding(8).shadow(radius: 2) }
                     }
-                Text(a.name).font(.system(size: 14)).lineLimit(1)
+                Text(a.name).font(.lumio(14)).lineLimit(1)
                 Text("\(model.counts[a.id] ?? 0)").font(.caption2.monospacedDigit()).foregroundStyle(Color.muted)
             }
         }
@@ -111,7 +111,7 @@ struct AlbumPicker: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Aggiungi a un album").font(.system(size: 20, weight: .light))
+                    Text("Aggiungi a un album").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi", action: done).foregroundStyle(Color.muted)
                 }

@@ -22,7 +22,7 @@ struct FramePanel: View {
                 slider("Bordo inferiore", $style.bottom, 0...0.30)
 
                 TextField("Didascalia", text: $style.caption)
-                    .font(.system(size: 14))
+                    .font(.lumio(14))
                     .padding(.horizontal, 12)
                     .frame(height: 38)
                     .background(Color.graphite, in: RoundedRectangle(cornerRadius: Radius.small))

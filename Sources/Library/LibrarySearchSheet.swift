@@ -15,7 +15,7 @@ struct LibrarySearchSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Cerca").font(.system(size: 20, weight: .light))
+                    Text("Cerca").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Azzera") { model.query = LibraryQuery() }.foregroundStyle(Color.muted).disabled(model.query.isEmpty)
                     GoldButton(title: "Mostra \(model.items.count)") { dismiss() }
@@ -162,7 +162,7 @@ struct LibrarySettingsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Importa e archivio").font(.system(size: 20, weight: .light))
+                    Text("Importa e archivio").font(.lumio(20, weight: .light))
                     Spacer()
                     Button("Chiudi") { dismiss() }.foregroundStyle(Color.muted)
                 }
@@ -212,7 +212,7 @@ struct LibrarySettingsSheet: View {
     private func line(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(Color.gold).frame(width: 28)
-            Text(title).font(.system(size: 14))
+            Text(title).font(.lumio(14))
             Spacer()
         }
         .padding(.horizontal, 14).frame(minHeight: 50)

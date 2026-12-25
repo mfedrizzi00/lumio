@@ -38,7 +38,7 @@ struct LibraryMapView: View {
         VStack(spacing: 18) {
             Spacer()
             Image(systemName: "map").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Color.gold)
-            Text("Mappa delle foto").font(.system(size: 22, weight: .light))
+            Text("Mappa delle foto").font(.lumio(22, weight: .light))
             Text("Le coordinate delle tue foto restano sul telefono.\n\nIl disegno della mappa arriva dai server di Apple, che ricevono la zona che stai guardando. Se cerchi una località, ricevono il testo che scrivi.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 32)
             GoldButton(title: "Apri la mappa") { accepted = true }
@@ -187,8 +187,8 @@ private struct PlaceChip: View {
         // il nome c'è solo se l'ha dato l'utente o se è scritto nella foto
         let name = cluster.items.lazy.compactMap { Library.store.record($0)?.place }.first
         HStack(spacing: 8) {
-            Text(name ?? String(format: "%.3f, %.3f", cluster.latitude, cluster.longitude)).font(.system(size: 12))
-            Text("\(cluster.items.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Color.gold)
+            Text(name ?? String(format: "%.3f, %.3f", cluster.latitude, cluster.longitude)).font(.lumio(12))
+            Text("\(cluster.items.count)").font(.lumio(12).monospacedDigit()).foregroundStyle(Color.gold)
         }
         .padding(.horizontal, 12).frame(height: 34)
         .background(.black.opacity(0.7), in: Capsule())
@@ -233,7 +233,7 @@ private struct GroupSheet: View {
         ScrollView {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(records.lazy.compactMap(\.place).first ?? "\(records.count) foto").font(.system(size: 18, weight: .light))
+                    Text(records.lazy.compactMap(\.place).first ?? "\(records.count) foto").font(.lumio(18, weight: .light))
                     Text(ExifDate.day(cluster.oldest) + " – " + ExifDate.day(cluster.newest)).font(.caption2).foregroundStyle(Color.muted)
                 }
                 Spacer()

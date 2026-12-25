@@ -195,7 +195,7 @@ struct GPSRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Salva posizione GPS nelle foto", isOn: Binding(get: { locator.enabled }, set: { locator.set($0) }))
-                .font(.system(size: 14))
+                .font(.lumio(14))
             Text(locator.status.text).font(.caption2)
                 .foregroundStyle(locator.status.needsSettings ? Color.amber : locator.status.writes ? Color.gold : Color.muted)
                 .fixedSize(horizontal: false, vertical: true)

@@ -285,6 +285,21 @@ enum DevelopEngine {
         context.createCGImage(i, from: i.extent, format: .RGBA8, colorSpace: p3)
     }
 
+    // Foto, carta e scritte uniti senza passare da un'immagine a 8 bit: la foto tiene colori e sfumature
+    static func framed(_ photo: CIImage, layout: FrameLayout, paper: FrameColor, text: CGImage?) -> CIImage {
+        let area = photo.extent.integral, c = paper.rgb
+        let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+        let sheet = CIImage(color: CIColor(red: c.r, green: c.g, blue: c.b, colorSpace: srgb) ?? .white).cropped(to: canvas)
+        // qui l'origine è in basso a sinistra
+        let move = CGAffineTransform(translationX: layout.photoX - area.minX, y: layout.height - layout.photoY - area.height - area.minY)
+        var out = photo.clampedToExtent().cropped(to: area).transformed(by: move).composited(over: sheet)
+        if let text {
+            let place = CGAffineTransform(translationX: 0, y: layout.height - layout.textY - Double(text.height))
+            out = CIImage(cgImage: text).transformed(by: place).composited(over: out)
+        }
+        return out.cropped(to: canvas)
+    }
+
     // La base RAW calcolata una volta e tenuta a 16 bit: muovere gli altri cursori non risviluppa il sensore
     static func frozen(_ i: CIImage) -> CIImage? {
         guard let space = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3),

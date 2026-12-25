@@ -1,23 +1,24 @@
-import UIKit
+import CoreImage
 import ImageIO
+import UIKit
 
-// Disegna foto, bordi e scritte; la stessa funzione serve anteprima ed esportazione
+// Bordi e scritte attorno alla foto; la stessa funzione serve anteprima ed esportazione
 enum FrameRenderer {
-    static func render(_ photo: CGImage, style: FrameStyle, metadata: PhotoMetadata) -> CGImage? {
-        let lines = metadata.lines(for: style)
-        let layout = FrameLayout(photoWidth: Double(photo.width), photoHeight: Double(photo.height),
-                                 style: style, lines: lines.count)
+    // La foto resta com'è, con tutti i suoi colori: attorno si aggiungono la carta e, come immagine a parte, le scritte
+    static func framed(_ photo: CIImage, style: FrameStyle, metadata: PhotoMetadata) -> CIImage {
+        let lines = metadata.lines(for: style), size = photo.extent.integral.size
+        let layout = FrameLayout(photoWidth: Double(size.width), photoHeight: Double(size.height), style: style, lines: lines.count)
+        return DevelopEngine.framed(photo, layout: layout, paper: style.color, text: writing(lines, style, layout))
+    }
+
+    // Solo la striscia delle scritte, trasparente
+    private static func writing(_ lines: [String], _ style: FrameStyle, _ layout: FrameLayout) -> CGImage? {
+        guard !lines.isEmpty, layout.textHeight >= 1 else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        format.opaque = true
-        // 8 bit: a piena risoluzione l'intervallo esteso raddoppierebbe la memoria
+        format.opaque = false
         format.preferredRange = .standard
-        let size = CGSize(width: layout.width, height: layout.height)
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            paper(style.color).setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-            UIImage(cgImage: photo).draw(in: CGRect(x: layout.photoX, y: layout.photoY,
-                                                    width: Double(photo.width), height: Double(photo.height)))
+        return UIGraphicsImageRenderer(size: CGSize(width: layout.width, height: layout.textHeight), format: format).image { _ in
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = alignment(style.align)
             paragraph.lineBreakMode = .byTruncatingTail
@@ -29,12 +30,11 @@ enum FrameRenderer {
                     .foregroundColor: ink(style).withAlphaComponent(first ? 1 : 0.7),
                     .paragraphStyle: paragraph
                 ]
-                let rect = CGRect(x: inset, y: layout.textY + layout.lineHeight * Double(index),
+                let rect = CGRect(x: inset, y: layout.lineHeight * Double(index),
                                   width: layout.width - inset * 2, height: layout.lineHeight)
                 (line as NSString).draw(in: rect, withAttributes: attributes)
             }
-        }
-        return image.cgImage
+        }.cgImage
     }
 
     // JPEG al 95% con i dati di scatto originali, senza la posizione GPS
@@ -62,14 +62,6 @@ enum FrameRenderer {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return [:] }
         return all
-    }
-
-    private static func paper(_ color: FrameColor) -> UIColor {
-        switch color {
-        case .white: return .white
-        case .black: return .black
-        case .cream: return UIColor(red: 0.96, green: 0.93, blue: 0.86, alpha: 1)
-        }
     }
 
     private static func ink(_ style: FrameStyle) -> UIColor {

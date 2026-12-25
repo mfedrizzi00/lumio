@@ -140,6 +140,36 @@ final class StudioMacImageTests: XCTestCase {
         XCTAssertEqual(try store.original(project), data)
     }
 
+    // Con la cornice la foto tiene i colori fuori da sRGB e le sfumature a 16 bit
+    func testFrameKeepsColoursAndDepth() throws {
+        let red = try XCTUnwrap(CIColor(red: 1, green: 0, blue: 0, colorSpace: DevelopEngine.p3))
+        let dark = try XCTUnwrap(CIColor(red: 0.40, green: 0.40, blue: 0.40, colorSpace: DevelopEngine.p3))
+        let light = try XCTUnwrap(CIColor(red: 0.42, green: 0.42, blue: 0.42, colorSpace: DevelopEngine.p3))
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let ramp = try XCTUnwrap(CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: 0, y: 0), "inputPoint1": CIVector(x: 1000, y: 0),
+                                                                                "inputColor0": dark, "inputColor1": light])?.outputImage).cropped(to: area)
+        // in alto il rosso pieno di Display P3, sotto una sfumatura lentissima
+        let photo = CIImage(color: red).cropped(to: CGRect(x: 0, y: 400, width: 1000, height: 400)).composited(over: ramp)
+        var style = FrameStyle()
+        style.enabled = true
+        style.color = .white
+        let layout = FrameLayout(photoWidth: 1000, photoHeight: 800, style: style, lines: 0)
+        let out = DevelopEngine.framed(photo, layout: layout, paper: .white, text: nil)
+        XCTAssertEqual(out.extent, CGRect(x: 0, y: 0, width: layout.width, height: layout.height))
+        let w = Int(layout.width), h = Int(layout.height)
+        var b = [UInt16](repeating: 0, count: w * h * 4)
+        b.withUnsafeMutableBytes { DevelopEngine.export.render(out, toBitmap: $0.baseAddress!, rowBytes: w * 8, bounds: out.extent, format: .RGBA16, colorSpace: DevelopEngine.p3) }
+        func at(_ x: Double, _ y: Double) -> Int { (Int(y) * w + Int(x)) * 4 }
+        let paper = at(5, 5), top = at(layout.photoX + 500, layout.photoY + 100)
+        XCTAssertGreaterThan(b[paper + 1], 65000)
+        XCTAssertGreaterThan(b[top], 64800)
+        XCTAssertLessThan(b[top + 1], 1300, "in sRGB il verde salirebbe: il rosso P3 non ci sta")
+        let row = Int(layout.photoY) + 600
+        let levels = Set((0..<1000).map { b[(row * w + Int(layout.photoX) + $0) * 4 + 1] }).count
+        print("MOTORE cornice: \(levels) livelli in una sfumatura che a 8 bit ne ha 6")
+        XCTAssertGreaterThan(levels, 60)
+    }
+
     func testDevelopsARealRawFile() throws {
         let data = try Data(contentsOf: Self.folder.appendingPathComponent("prova.dng"))
         let source = try StudioSource(data: data)

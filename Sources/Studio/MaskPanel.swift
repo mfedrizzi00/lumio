@@ -88,7 +88,7 @@ struct MaskPanel<Host: MaskHost>: View {
     private func label(_ k: MaskKind, _ n: Int?, on: Bool, dim: Bool) -> some View {
         HStack(spacing: 7) {
             Image(systemName: Self.icon(k)).font(.system(size: 14, weight: .light))
-            Text(n.map { "\(model.maskTitle(k)) \($0)" } ?? model.maskTitle(k)).font(.system(size: 13, weight: on ? .semibold : .regular))
+            Text(n.map { "\(model.maskTitle(k)) \($0)" } ?? model.maskTitle(k)).font(.lumio(13, weight: on ? .semibold : .regular))
         }
         .foregroundStyle(on ? Color.ink : Color.white)
         .padding(.horizontal, 14).frame(height: 38)

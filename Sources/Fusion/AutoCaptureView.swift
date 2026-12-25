@@ -73,7 +73,7 @@ struct AutoCaptureView: View {
     private var steady: some View {
         HStack(spacing: 6) {
             Circle().fill(model.steadiness == .moving ? Color.amber : Color.gold).frame(width: 7, height: 7)
-            Text(model.steadiness.rawValue).font(.system(size: 12))
+            Text(model.steadiness.rawValue).font(.lumio(12))
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(.black.opacity(0.55), in: Capsule())
@@ -85,10 +85,10 @@ struct AutoCaptureView: View {
     private var progress: some View {
         let s = model.status
         return VStack(spacing: 14) {
-            Text(s.step.isEmpty ? "Preparo la fotocamera…" : s.step).font(.system(size: 18, weight: .light))
+            Text(s.step.isEmpty ? "Preparo la fotocamera…" : s.step).font(.lumio(18, weight: .light))
             if s.total > 0 {
                 ProgressView(value: Double(min(s.done, s.total)), total: Double(s.total)).tint(Color.gold).frame(maxWidth: 280)
-                Text("\(s.done) di \(s.total)").font(.system(size: 15).monospacedDigit()).foregroundStyle(Color.gold)
+                Text("\(s.done) di \(s.total)").font(.lumio(15).monospacedDigit()).foregroundStyle(Color.gold)
             } else {
                 ProgressView().tint(Color.gold)
             }

@@ -21,6 +21,7 @@ workflows:
         script: |
           if xcodebuild -project Lumio.xcodeproj -scheme Lumio -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
+            MARKETING_VERSION="1.0.${PROJECT_BUILD_NUMBER:-0}" CURRENT_PROJECT_VERSION="${PROJECT_BUILD_NUMBER:-1}" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > compilazione.txt 2>&1; then
             echo "COMPILATA"
           else
@@ -36,7 +37,10 @@ workflows:
           echo "MODELLO DENTRO L'APP"
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Lumio.app Payload/
-          zip -r Lumio.ipa Payload
+          # ogni file ha il suo numero: non si confondono più
+          zip -qr "Lumio-1.0.${PROJECT_BUILD_NUMBER:-0}.ipa" Payload
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/Lumio.app/Info.plist
+          ls -lh Lumio-*.ipa
       # dopo l'IPA e senza bloccare nulla: Vision e Core Image sulle foto di esempio
       - name: Prove con i motori Apple (solo informativo)
         ignore_failure: true
@@ -50,7 +54,7 @@ workflows:
           echo "===== fino a qui ====="
           exit $esito
     artifacts:
-      - Lumio.ipa
+      - Lumio-*.ipa
       - compilazione.txt
       - prove-apple.txt
 
