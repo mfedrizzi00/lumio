@@ -1003,5 +1003,5 @@ Ramo `fase-5-riconoscimento`. Il vincitore della gara entra nell'app per essere 
 ### Verifiche
 - **Test Core:** 349 superati su 349 con Swift 6.2.1 e 6.4.3 (Linux), 9 nuovi.
 - **Controllo dei tipi:** riuscito per il modello. `Coach.swift` e la fotocamera non sono coperti: li verifica solo la compilazione.
-- **Compilazione iOS:** da fare.
+- **Compilazione iOS:** riuscita su Codemagic il 25 dicembre 2026, con il modello dentro l'app.
 - **iPhone 18 Pro:** da fare. Tempi, calore e qualità delle scelte dentro la fotocamera non sono ancora misurati.
