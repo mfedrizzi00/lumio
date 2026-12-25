@@ -202,9 +202,9 @@ final class GaraRunner: ObservableObject {
         task = Task {
             let found = await Task.detached(priority: .userInitiated) { () -> (notes: GaraNotes?, name: String, files: [String: String], models: [Contender]) in
                 let list = GaraFolder.list(url), models = GaraList.models(list).map { Contender(name: $0.name, path: $0.path) }
-                // se ci sono più annotazioni vale quella più completa
+                // se ci sono più annotazioni vale quella con i gruppi già chiusi: una vecchia farebbe guardare anche le foto sigillate
                 let notes = list.filter { $0.lowercased().hasSuffix(".json") && !$0.lowercased().contains(".mlpackage/") }.compactMap { p in GaraFolder.read(url, p).flatMap { GaraNotes($0) }.map { ($0, p) } }
-                guard let best = notes.max(by: { $0.0.photos.count < $1.0.photos.count }) else { return (nil, "", [:], models) }
+                guard let best = notes.max(by: { ($0.0.sealed > 0 ? 1 : 0, $0.0.photos.count) < ($1.0.sealed > 0 ? 1 : 0, $1.0.photos.count) }) else { return (nil, "", [:], models) }
                 return (best.0, best.1, GaraFiles.match(best.0.photos, list), models)
             }.value
             guard !Task.isCancelled else { return }
