@@ -61,3 +61,35 @@ Scritte il 25 dicembre 2026, prima di guardare le 46 foto sigillate.
 4. **Vince** chi trova più soggetti, se la differenza non può essere un caso (prova di McNemar, 0,05). Se non si può dire, vince **RF-DETR Medium**: è più veloce, usa meno memoria e funziona su tutti i processori.
 5. **Requisito per entrare nell'app:** almeno il 70% dei soggetti da 40 pixel in su, con almeno 8 indicazioni giuste su 10, e almeno 10 punti sopra Apple Vision.
 6. **Il risultato si dà due volte:** su tutte le 46 foto e sulle 40 originali. Le 6 aggiunte la sera stessa hanno riquadri disegnati con l'aiuto di D-FINE Large e YOLO26 X, che quindi le avevano già viste.
+
+## La finale: risultato
+
+Fatta il 25 dicembre 2026 alle 22:04 sull'iPhone 18 Pro (iOS 27.2.1). 46 foto su 46, sigillo intatto, nessuna chiusura improvvisa, soglie mai toccate. Conti: `Strumenti/fase-4/finale.py`.
+
+Prova che decide: scena e 6 riquadri. Tutti i soggetti sono sopra i 40 pixel.
+
+| | RF-DETR Medium | D-FINE Large | Apple Vision | Apple Vision con nomi |
+| --- | --- | --- | --- | --- |
+| Trovati, 46 foto | 56 su 69 (81%) | 58 su 69 (84%) | 1 su 69 | 31 su 69 (45%) |
+| Indicazioni giuste, 46 foto | 83% | 90% | 7 su 8 | 16% |
+| Trovati, 40 originali | 23 su 34 (68%) | 25 su 34 (74%) | 1 su 34 | 28 su 34 (82%) |
+| Indicazioni giuste, 40 originali | 77% | 88% | 7 su 8 | 17% |
+| Tempo mediano, 6 riquadri | 110 ms | 195 ms | 41 ms | 497 ms |
+| Memoria massima | 274 MB | 592 MB | 333 MB | – |
+
+A parte, foto intera sulle 46: RF-DETR Medium 56 su 69 in 16 ms, D-FINE Large 53 su 69 in 28 ms.
+
+- **Vince RF-DETR Medium, per la regola 4.** I due modelli si distinguono su 2 soggetti soli, entrambi a favore di D-FINE Large (p = 0,5): può essere un caso.
+- **Il requisito della regola 5 è superato sulle 46 foto, non sulle 40 originali.** Lì mancano 1 soggetto (68% invece di 70%) e 3 punti sulle indicazioni giuste (77% invece di 80%). D-FINE Large lo supera in tutti e due i casi.
+- **Sulle 40 originali Apple Vision con nomi trova più soggetti di RF-DETR Medium**, ma sbaglia più di 8 indicazioni su 10: così non è utilizzabile.
+
+Osservazioni fatte dopo, guardando le foto. Non cambiano i numeri qui sopra:
+
+- I 2 soggetti di differenza sono una monoposto da corsa, che RF-DETR Medium vede con sicurezza troppo bassa (0,24 contro la soglia di 0,35), e un pinguino che ha visto bene (0,90) ma con un riquadro poco sotto la sovrapposizione richiesta (0,48 contro 0,50): il riquadro annotato è largo.
+- Almeno 6 dei 19 errori di RF-DETR Medium sono persone vere sullo sfondo, non annotate.
+- Le regole non dicevano come contare le indicazioni su cose non annotate. Con il metodo di `classifica.py` le indicazioni giuste sulle 40 originali diventano 85% per RF-DETR Medium e 77% per D-FINE Large: su questo punto l'ordine dipende dal metodo.
+- D-FINE Large sul Neural Engine sbaglia tutto anche qui.
+
+**Punti deboli di tutti e due:** su 9 trattori ne trovano 5 e li chiamano tutti «camion»; delle 4 macchine agricole ne trovano 2; non vedono lo squalo e i pesci.
+
+Limiti: 69 soggetti, solo 3 persone; tutti e 35 i soggetti delle foto aggiunte vengono da 6 foto. Il gruppo sigillato ora è aperto: per un'altra decisione ne serve uno nuovo.
