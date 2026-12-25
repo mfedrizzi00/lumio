@@ -33,18 +33,28 @@
 
   // MARK: scene e gruppi
   const pulito = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
-  const scena = f => pulito(f.luogo) + ' | ' + (f.giorno || '');
+  // Lo stesso giorno sta sempre nello stesso gruppo, qualunque sia il luogo: è più severo e non chiede niente a chi annota.
+  // Le foto senza data non si possono confrontare con le altre: vanno tutte nello sviluppo.
+  const SENZA = 'senza data', scena = f => f.giorno || SENZA;
+  // Mette da parte, senza cancellare niente, ciò che la gara non usa. Restituisce quante cose ha sistemato
+  function sistema(D) {
+    const base = n => n.replace(/\.[^.\/]+$/, ''), foto = new Set(Object.values(D.foto).filter(f => f.genere === 'foto').map(f => base(f.nome)));
+    const n = { vive: 0, video: 0, segni: 0 };
+    for (const f of Object.values(D.foto)) {
+      if (D.gruppi && D.gruppi.foto[f.nome]) continue;
+      if (f.genere === 'video') { const v = foto.has(base(f.nome)); f.daparte = v ? 'filmato di una Live Photo' : 'video'; n[v ? 'vive' : 'video']++; }
+      const prima = f.soggetti.length; f.soggetti = f.soggetti.filter(s => s.tipo || s.riquadro[2] > 0.02 || s.riquadro[3] > 0.02); n.segni += prima - f.soggetti.length;   // tocchi per sbaglio
+    }
+    return n;
+  }
   const GRUPPI = ['sviluppo', 'verifica', 'sigillato'], QUOTE = [0.5, 0.25, 0.25];
   function mancanze(foto) {
     const m = [];
     for (const f of foto) {
       const e = [];
-      if (!pulito(f.luogo)) e.push('manca il luogo');
-      if (!/^\d{4}-\d\d-\d\d$/.test(f.giorno || '')) e.push('manca il giorno');
-      if (!f.luce) e.push('manca la luce');
-      if (!f.soggetti.length && !f.vuota) e.push('nessun soggetto segnato, e non è indicata come scena vuota');
+      if (!f.soggetti.length && !f.vuota) e.push('disegna un riquadro, oppure premi «Nessun soggetto qui»');
       if (f.soggetti.length && f.vuota) e.push('è indicata come vuota ma ha dei soggetti');
-      f.soggetti.forEach((s, i) => { for (const [k, n] of [['tipo', 'il tipo'], ['distanza', 'la distanza'], ['visibilita', 'la visibilità'], ['difficolta', 'la difficoltà']]) if (!s[k]) e.push(`soggetto ${i + 1}: manca ${n}`); });
+      f.soggetti.forEach((s, i) => { if (!s.tipo) e.push(`soggetto ${i + 1}: manca che cos’è`); });
       if (e.length) m.push([f.nome, e]);
     }
     return m;
@@ -67,22 +77,23 @@
     for (const f of foto) { const k = scena(f); if (!scene.has(k)) scene.set(k, { k, n: 0, v: {} }); const s = scene.get(k); s.n++; const v = voci(f); for (const x in v) s.v[x] = (s.v[x] || 0) + v[x]; }
     const S = [...scene.values()], tot = {}; S.forEach(s => { for (const x in s.v) tot[x] = (tot[x] || 0) + s.v[x]; });
     const errori = [], avvisi = [];
-    if (S.length < 6) errori.push(`Ci sono solo ${S.length} scene diverse (luogo e giorno). Ne servono almeno 6, meglio 20 o più.`);
+    if (S.length < 6) errori.push(`Ci sono solo ${S.length} giorni diversi. Ne servono almeno 6, meglio 20 o più.`);
     const nomi = Object.keys(tot), meta = nomi.map(x => QUOTE.map(q => tot[x] * q)), peso = nomi.map(x => x === 'foto' || x === 'video' ? 4 : 1);
     const V = S.map(s => nomi.map(x => s.v[x] || 0));
     const costo = C => { let c = 0; for (let i = 0; i < nomi.length; i++) for (let j = 0; j < 3; j++) { const d = C[j][i] - meta[i][j]; c += peso[i] * d * d / (meta[i][j] + 0.5); } return c; };
     let meglio = null;
-    const r = caso(seme);
+    const r = caso(seme), fermo = S.map(s => s.k === SENZA);
     for (let t = 0; t < tentativi && S.length; t++) {
       const ord = S.map((s, i) => [s.n + r() * 3, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), C = [0, 1, 2].map(() => nomi.map(() => 0)), dove = Array(S.length).fill(0);
       const metti = (i, j, k) => { for (let q = 0; q < nomi.length; q++) C[j][q] += k * V[i][q]; };
-      for (const i of ord) { let b = 0, bc = Infinity; for (let j = 0; j < 3; j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
+      for (const i of ord) { let b = 0, bc = Infinity; for (let j = 0; j < (fermo[i] ? 1 : 3); j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
       let c = costo(C);
       for (let giro = 0, mosso = true; mosso && giro < 20; giro++) {
         mosso = false;
         for (let i = 0; i < S.length; i++) {
+          if (fermo[i]) continue;
           for (let j = 0; j < 3; j++) if (j !== dove[i]) { const da = dove[i]; metti(i, da, -1); metti(i, j, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = j; mosso = true; } else { metti(i, j, -1); metti(i, da, 1); } }
-          for (let k = i + 1; k < S.length; k++) if (dove[k] !== dove[i]) { const a = dove[i], b = dove[k]; metti(i, a, -1); metti(k, b, -1); metti(i, b, 1); metti(k, a, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = b; dove[k] = a; mosso = true; } else { metti(i, b, -1); metti(k, a, -1); metti(i, a, 1); metti(k, b, 1); } }
+          for (let k = i + 1; k < S.length; k++) if (!fermo[k] && dove[k] !== dove[i]) { const a = dove[i], b = dove[k]; metti(i, a, -1); metti(k, b, -1); metti(i, b, 1); metti(k, a, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = b; dove[k] = a; mosso = true; } else { metti(i, b, -1); metti(k, a, -1); metti(i, a, 1); metti(k, b, 1); } }
         }
       }
       if (!meglio || c < meglio.c - 1e-9) meglio = { c, dove: dove.slice(), C: C.map(x => x.slice()) };
@@ -91,7 +102,7 @@
     if (meglio) {
       S.forEach((s, i) => gruppi[s.k] = GRUPPI[meglio.dove[i]]);
       GRUPPI.forEach((n, j) => conti[n] = Object.fromEntries(nomi.map((x, i) => [x, meglio.C[j][i]])));
-      GRUPPI.forEach((n, j) => { for (const x of ['foto', 'video']) if (tot[x]) { const a = tot[x] * QUOTE[j], b = conti[n][x] || 0; if (Math.abs(a - b) > Math.max(2, a * 0.2)) errori.push(`${n}: ${b} ${x} invece di circa ${Math.round(a)}. Una scena è troppo grande, oppure le scene sono poche: servono luoghi o giorni in più.`); } });
+      GRUPPI.forEach((n, j) => { for (const x of ['foto', 'video']) if (tot[x]) { const a = tot[x] * QUOTE[j], b = conti[n][x] || 0; if (Math.abs(a - b) > Math.max(2, a * 0.2)) errori.push(`${n}: ${b} ${x} invece di circa ${Math.round(a)}. Una scena è troppo grande, oppure le scene sono poche: servono foto di altri giorni.`); } });
       nomi.forEach((x, i) => { if (x !== 'foto' && x !== 'video') GRUPPI.forEach((n, j) => { if (!meglio.C[j][i]) avvisi.push(`Nel gruppo ${n} non c'è nessuna foto con «${x}».`); }); });
     }
     return { gruppi, conti, errori, avvisi, scene: S.length };
@@ -128,16 +139,17 @@
     const segna = (k, preso, nome) => { const r = righe[k] = righe[k] || { trovati: 0, totale: 0, nomi: 0 }; r.totale++; if (preso) r.trovati++; if (nome) r.nomi++; };
     const giuste = {}, false_ = {}; let falseVuote = 0, vuote = 0;
     for (const f of foto) {
-      if (f.vuota) vuote++;
+      const libera = !f.soggetti.some(s => famiglia(s.tipo) !== 'altro');   // niente da riconoscere: ogni indicazione è falsa
+      if (libera) vuote++;
       const ind = (ris.foto[f.nome] || { indicazioni: [] }).indicazioni;
       for (const fam of FAMIGLIE) {
         const t = soglie[fam], a = abbina(f, t == null ? [] : ind.filter(d => d[1] >= t), fam);
-        a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && f.vuota) falseVuote++; });
+        a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && libera) falseVuote++; });
         for (const v of a.veri) {
           const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], L = lato(v.s.riquadro, f);
           chi[f.nome + '#' + v.i] = ok;
-          segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
-          segna('distanza: ' + v.s.distanza, ok, n); segna('visibilità: ' + v.s.visibilita, ok, n); segna('difficoltà: ' + v.s.difficolta, ok, n);
+          if (fam !== 'altro') segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
+          for (const [k, x] of [['distanza', v.s.distanza], ['visibilità', v.s.visibilita], ['difficoltà', v.s.difficolta]]) if (x) segna(k + ': ' + x, ok, n);
         }
       }
     }
@@ -170,6 +182,6 @@
     } catch (_) {}
     return null;
   }
-  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, mancanze, voci, dividi, abbina, tara, punteggio, intervallo, confronto, giornoExif };
+  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, tara, punteggio, intervallo, confronto, giornoExif };
   if (typeof module !== 'undefined') module.exports = g.Logica;
 })(typeof window === 'undefined' ? globalThis : window);

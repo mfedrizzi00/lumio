@@ -20,7 +20,7 @@ aside{overflow:auto;border-left:1px solid var(--b);padding:12px 14px}h2{font-siz
 select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);background:var(--p);border:1px solid var(--b);border-radius:7px;padding:7px 9px}label.k{display:flex;gap:9px;align-items:flex-start;margin:10px 0}label.k input{accent-color:var(--a);width:18px;height:18px;flex:none}
 .nota{color:var(--q);font-size:13px}.guai{color:var(--a);font-size:13px;margin:6px 0;padding-left:18px}.riga{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .pag{overflow:auto;padding:24px;display:none}.pag.on{display:block}.pag>div{max-width:980px;margin:0 auto}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--b);font-variant-numeric:tabular-nums;vertical-align:top}th{color:var(--q);font-weight:500;font-size:13px}.tab{overflow-x:auto}
-#vuoto{max-width:560px;text-align:left}#vuoto h1{font-size:24px;color:var(--c);margin:0 0 10px}
+summary{cursor:pointer;margin:10px 0}#vuoto{max-width:560px;text-align:left}#vuoto h1{font-size:24px;color:var(--c);margin:0 0 10px}
 @media(max-width:900px){body{height:auto}#annota.on{display:flex;flex-direction:column}#lista{max-height:150px;border:0;border-bottom:1px solid var(--b)}#tela{min-height:55vh}aside{border:0;border-top:1px solid var(--b)}}
 </style></head><body>
 <header><b>LUMIO · Materiale di prova</b>
@@ -69,18 +69,28 @@ select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);
 
   // MARK: scene e gruppi
   const pulito = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
-  const scena = f => pulito(f.luogo) + ' | ' + (f.giorno || '');
+  // Lo stesso giorno sta sempre nello stesso gruppo, qualunque sia il luogo: è più severo e non chiede niente a chi annota.
+  // Le foto senza data non si possono confrontare con le altre: vanno tutte nello sviluppo.
+  const SENZA = 'senza data', scena = f => f.giorno || SENZA;
+  // Mette da parte, senza cancellare niente, ciò che la gara non usa. Restituisce quante cose ha sistemato
+  function sistema(D) {
+    const base = n => n.replace(/\.[^.\/]+$/, ''), foto = new Set(Object.values(D.foto).filter(f => f.genere === 'foto').map(f => base(f.nome)));
+    const n = { vive: 0, video: 0, segni: 0 };
+    for (const f of Object.values(D.foto)) {
+      if (D.gruppi && D.gruppi.foto[f.nome]) continue;
+      if (f.genere === 'video') { const v = foto.has(base(f.nome)); f.daparte = v ? 'filmato di una Live Photo' : 'video'; n[v ? 'vive' : 'video']++; }
+      const prima = f.soggetti.length; f.soggetti = f.soggetti.filter(s => s.tipo || s.riquadro[2] > 0.02 || s.riquadro[3] > 0.02); n.segni += prima - f.soggetti.length;   // tocchi per sbaglio
+    }
+    return n;
+  }
   const GRUPPI = ['sviluppo', 'verifica', 'sigillato'], QUOTE = [0.5, 0.25, 0.25];
   function mancanze(foto) {
     const m = [];
     for (const f of foto) {
       const e = [];
-      if (!pulito(f.luogo)) e.push('manca il luogo');
-      if (!/^\d{4}-\d\d-\d\d$/.test(f.giorno || '')) e.push('manca il giorno');
-      if (!f.luce) e.push('manca la luce');
-      if (!f.soggetti.length && !f.vuota) e.push('nessun soggetto segnato, e non è indicata come scena vuota');
+      if (!f.soggetti.length && !f.vuota) e.push('disegna un riquadro, oppure premi «Nessun soggetto qui»');
       if (f.soggetti.length && f.vuota) e.push('è indicata come vuota ma ha dei soggetti');
-      f.soggetti.forEach((s, i) => { for (const [k, n] of [['tipo', 'il tipo'], ['distanza', 'la distanza'], ['visibilita', 'la visibilità'], ['difficolta', 'la difficoltà']]) if (!s[k]) e.push(`soggetto ${i + 1}: manca ${n}`); });
+      f.soggetti.forEach((s, i) => { if (!s.tipo) e.push(`soggetto ${i + 1}: manca che cos’è`); });
       if (e.length) m.push([f.nome, e]);
     }
     return m;
@@ -103,22 +113,23 @@ select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);
     for (const f of foto) { const k = scena(f); if (!scene.has(k)) scene.set(k, { k, n: 0, v: {} }); const s = scene.get(k); s.n++; const v = voci(f); for (const x in v) s.v[x] = (s.v[x] || 0) + v[x]; }
     const S = [...scene.values()], tot = {}; S.forEach(s => { for (const x in s.v) tot[x] = (tot[x] || 0) + s.v[x]; });
     const errori = [], avvisi = [];
-    if (S.length < 6) errori.push(`Ci sono solo ${S.length} scene diverse (luogo e giorno). Ne servono almeno 6, meglio 20 o più.`);
+    if (S.length < 6) errori.push(`Ci sono solo ${S.length} giorni diversi. Ne servono almeno 6, meglio 20 o più.`);
     const nomi = Object.keys(tot), meta = nomi.map(x => QUOTE.map(q => tot[x] * q)), peso = nomi.map(x => x === 'foto' || x === 'video' ? 4 : 1);
     const V = S.map(s => nomi.map(x => s.v[x] || 0));
     const costo = C => { let c = 0; for (let i = 0; i < nomi.length; i++) for (let j = 0; j < 3; j++) { const d = C[j][i] - meta[i][j]; c += peso[i] * d * d / (meta[i][j] + 0.5); } return c; };
     let meglio = null;
-    const r = caso(seme);
+    const r = caso(seme), fermo = S.map(s => s.k === SENZA);
     for (let t = 0; t < tentativi && S.length; t++) {
       const ord = S.map((s, i) => [s.n + r() * 3, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), C = [0, 1, 2].map(() => nomi.map(() => 0)), dove = Array(S.length).fill(0);
       const metti = (i, j, k) => { for (let q = 0; q < nomi.length; q++) C[j][q] += k * V[i][q]; };
-      for (const i of ord) { let b = 0, bc = Infinity; for (let j = 0; j < 3; j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
+      for (const i of ord) { let b = 0, bc = Infinity; for (let j = 0; j < (fermo[i] ? 1 : 3); j++) { metti(i, j, 1); const c = costo(C) + r() * 1e-6; metti(i, j, -1); if (c < bc) { bc = c; b = j; } } dove[i] = b; metti(i, b, 1); }
       let c = costo(C);
       for (let giro = 0, mosso = true; mosso && giro < 20; giro++) {
         mosso = false;
         for (let i = 0; i < S.length; i++) {
+          if (fermo[i]) continue;
           for (let j = 0; j < 3; j++) if (j !== dove[i]) { const da = dove[i]; metti(i, da, -1); metti(i, j, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = j; mosso = true; } else { metti(i, j, -1); metti(i, da, 1); } }
-          for (let k = i + 1; k < S.length; k++) if (dove[k] !== dove[i]) { const a = dove[i], b = dove[k]; metti(i, a, -1); metti(k, b, -1); metti(i, b, 1); metti(k, a, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = b; dove[k] = a; mosso = true; } else { metti(i, b, -1); metti(k, a, -1); metti(i, a, 1); metti(k, b, 1); } }
+          for (let k = i + 1; k < S.length; k++) if (!fermo[k] && dove[k] !== dove[i]) { const a = dove[i], b = dove[k]; metti(i, a, -1); metti(k, b, -1); metti(i, b, 1); metti(k, a, 1); const n = costo(C); if (n < c - 1e-9) { c = n; dove[i] = b; dove[k] = a; mosso = true; } else { metti(i, b, -1); metti(k, a, -1); metti(i, a, 1); metti(k, b, 1); } }
         }
       }
       if (!meglio || c < meglio.c - 1e-9) meglio = { c, dove: dove.slice(), C: C.map(x => x.slice()) };
@@ -127,7 +138,7 @@ select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);
     if (meglio) {
       S.forEach((s, i) => gruppi[s.k] = GRUPPI[meglio.dove[i]]);
       GRUPPI.forEach((n, j) => conti[n] = Object.fromEntries(nomi.map((x, i) => [x, meglio.C[j][i]])));
-      GRUPPI.forEach((n, j) => { for (const x of ['foto', 'video']) if (tot[x]) { const a = tot[x] * QUOTE[j], b = conti[n][x] || 0; if (Math.abs(a - b) > Math.max(2, a * 0.2)) errori.push(`${n}: ${b} ${x} invece di circa ${Math.round(a)}. Una scena è troppo grande, oppure le scene sono poche: servono luoghi o giorni in più.`); } });
+      GRUPPI.forEach((n, j) => { for (const x of ['foto', 'video']) if (tot[x]) { const a = tot[x] * QUOTE[j], b = conti[n][x] || 0; if (Math.abs(a - b) > Math.max(2, a * 0.2)) errori.push(`${n}: ${b} ${x} invece di circa ${Math.round(a)}. Una scena è troppo grande, oppure le scene sono poche: servono foto di altri giorni.`); } });
       nomi.forEach((x, i) => { if (x !== 'foto' && x !== 'video') GRUPPI.forEach((n, j) => { if (!meglio.C[j][i]) avvisi.push(`Nel gruppo ${n} non c'è nessuna foto con «${x}».`); }); });
     }
     return { gruppi, conti, errori, avvisi, scene: S.length };
@@ -164,16 +175,17 @@ select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);
     const segna = (k, preso, nome) => { const r = righe[k] = righe[k] || { trovati: 0, totale: 0, nomi: 0 }; r.totale++; if (preso) r.trovati++; if (nome) r.nomi++; };
     const giuste = {}, false_ = {}; let falseVuote = 0, vuote = 0;
     for (const f of foto) {
-      if (f.vuota) vuote++;
+      const libera = !f.soggetti.some(s => famiglia(s.tipo) !== 'altro');   // niente da riconoscere: ogni indicazione è falsa
+      if (libera) vuote++;
       const ind = (ris.foto[f.nome] || { indicazioni: [] }).indicazioni;
       for (const fam of FAMIGLIE) {
         const t = soglie[fam], a = abbina(f, t == null ? [] : ind.filter(d => d[1] >= t), fam);
-        a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && f.vuota) falseVuote++; });
+        a.esiti.forEach(e => { const m = e[1] ? giuste : false_; m[fam] = (m[fam] || 0) + 1; if (!e[1] && libera) falseVuote++; });
         for (const v of a.veri) {
           const h = a.trovati.get(v.i), ok = !!h, n = ok && h[1], L = lato(v.s.riquadro, f);
           chi[f.nome + '#' + v.i] = ok;
-          segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
-          segna('distanza: ' + v.s.distanza, ok, n); segna('visibilità: ' + v.s.visibilita, ok, n); segna('difficoltà: ' + v.s.difficolta, ok, n);
+          if (fam !== 'altro') segna('tutti', ok, n); segna('famiglia: ' + fam, ok, n); segna('tipo: ' + v.s.tipo, ok, n); segna('misura: ' + MISURE.find(m => L >= m[1] && L < m[2])[0], ok, n);
+          for (const [k, x] of [['distanza', v.s.distanza], ['visibilità', v.s.visibilita], ['difficoltà', v.s.difficolta]]) if (x) segna(k + ': ' + x, ok, n);
         }
       }
     }
@@ -206,7 +218,7 @@ select,input[type=text],input[type=date]{width:100%;font:inherit;color:var(--t);
     } catch (_) {}
     return null;
   }
-  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, mancanze, voci, dividi, abbina, tara, punteggio, intervallo, confronto, giornoExif };
+  g.Logica = { LATO, TIPI, FAMIGLIE, DISTANZE, VISIBILITA, DIFFICOLTA, LUCI, COCO, GRUPPI, QUOTE, MISURE, famiglia, tipo, somiglianza, lato, scena, pulito, sistema, mancanze, voci, dividi, abbina, tara, punteggio, intervallo, confronto, giornoExif };
   if (typeof module !== 'undefined') module.exports = g.Logica;
 })(typeof window === 'undefined' ? globalThis : window);
 </script>
@@ -218,9 +230,9 @@ let D = { lumioMateriale: 1, foto: {}, gruppi: null, risultati: {}, aperture: []
 try { const s = localStorage.getItem(CHIAVE); if (s) D = JSON.parse(s); } catch (_) {}
 const di = (t, ms = 4000) => { $('#stato').textContent = t; clearTimeout(di.t); if (ms) di.t = setTimeout(() => $('#stato').textContent = '', ms); };
 let att; const tieni = () => { clearTimeout(att); att = setTimeout(() => { try { localStorage.setItem(CHIAVE, JSON.stringify(D)); } catch (_) { di('Il browser non riesce a conservare il lavoro: salvalo con il pulsante', 0); } }, 300); };
-const tutte = () => Object.values(D.foto).sort((a, b) => a.nome.localeCompare(b.nome, 'it', { numeric: true }));
+const tutte = () => Object.values(D.foto).filter(f => !f.daparte).sort((a, b) => a.nome.localeCompare(b.nome, 'it', { numeric: true }));
 const gruppo = f => D.gruppi && D.gruppi.foto[f.nome], chiusa = f => gruppo(f) === 'sigillato';
-const finita = f => L.mancanze([f]).length === 0;
+const finita = f => L.mancanze([f]).length === 0, daFinire = () => tutte().filter(f => !finita(f));
 
 // MARK: file
 const VIDEO = /\.(mp4|mov|m4v)$/i, IMMAGINE = /\.(jpe?g|png|webp)$/i;
@@ -233,24 +245,24 @@ async function carica(lista) {
     file[n] = f;
     if (!D.foto[n]) { const v = VIDEO.test(n), g = v ? null : L.giornoExif(await f.slice(0, 262144).arrayBuffer()); D.foto[n] = { nome: n, genere: v ? 'video' : 'foto', larghezza: 0, altezza: 0, luogo: '', giorno: g || '', luce: '', vale: false, vuota: false, soggetti: [], zone: [] }; nuove++; }
   }
-  tieni(); elenco(); di(`${Object.keys(file).length} file aperti, ${nuove} nuovi` + (saltate ? `. ${saltate} HEIC o RAW saltati: servono JPEG` : ''), saltate ? 0 : 5000);
+  L.sistema(D); tieni(); elenco(); di(`${Object.keys(file).length} file aperti, ${nuove} nuovi` + (saltate ? `. ${saltate} HEIC o RAW saltati: servono JPEG` : ''), saltate ? 0 : 5000);
   if (!qui) { const p = tutte().find(f => file[f.nome] && !finita(f)) || tutte().find(f => file[f.nome]); if (p) apri(p.nome); }
 }
 for (const i of ['#cartella', '#file']) $(i).onchange = e => { carica([...e.target.files]); e.target.value = ''; };
-$('#riprendi').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (j.lumioMateriale !== 1 || !j.foto) throw 0; if (Object.keys(D.foto).length && !confirm('Sostituisco il lavoro aperto con quello del file?')) return; D = { gruppi: null, risultati: {}, aperture: [], ...j }; qui = null; tieni(); elenco(); scheda(); mostraPagina(); di('Lavoro ripreso. Ora riapri la cartella delle foto', 0); } catch (_) { di('Questo file non è un lavoro di LUMIO', 0); } e.target.value = ''; };
+$('#riprendi').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (j.lumioMateriale !== 1 || !j.foto) throw 0; if (Object.keys(D.foto).length && !confirm('Sostituisco il lavoro aperto con quello del file?')) return; D = { gruppi: null, risultati: {}, aperture: [], ...j }; qui = null; L.sistema(D); tieni(); elenco(); scheda(); mostraPagina(); di(`Lavoro ripreso: ${daFinire().length} foto da finire. Ora riapri la cartella delle foto`, 0); } catch (_) { di('Questo file non è un lavoro di LUMIO', 0); } e.target.value = ''; };
 $('#salva').onclick = () => { const u = URL.createObjectURL(new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' })); el('a', { href: u, download: 'lumio-annotazioni.json' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); di('Lavoro salvato: contiene riquadri e parole, nessuna immagine'); };
 
 // MARK: elenco
-function elenco() { const l = tutte(); $('#lista').replaceChildren(...l.map(f => el('button', { cls: qui === f.nome ? 'on' : '', title: f.nome, onclick: () => apri(f.nome) }, el('i', { cls: finita(f) ? 'f' : f.soggetti.length || f.luogo ? 'm' : '' }), el('span', {}, (chiusa(f) ? 'Sigillata · ' : '') + f.nome)))); if (l.length) $('#lista').prepend(el('p', { cls: 'nota' }, `${l.filter(finita).length} complete su ${l.length}`)); }
+function elenco() { const l = tutte(); $('#lista').replaceChildren(...l.map(f => el('button', { cls: qui === f.nome ? 'on' : '', title: f.nome, onclick: () => apri(f.nome) }, el('i', { cls: finita(f) ? 'f' : f.soggetti.length || f.luogo ? 'm' : '' }), el('span', {}, (chiusa(f) ? 'Sigillata · ' : '') + f.nome)))); if (l.length) $('#lista').prepend(el('p', { cls: 'nota' }, l.every(finita) ? `Tutte complete: ${l.length}` : `Da finire: ${daFinire().length} su ${l.length}`)); }
 
 // MARK: foto e riquadri
 function apri(n) {
-  const f = D.foto[n]; qui = n; sel = -1; modo = 'soggetto'; if (url) URL.revokeObjectURL(url); url = null; media = null; $('#vuoto').hidden = true; const g = $('#foglio'); g.hidden = false; $('#film').className = '';
+  const f = D.foto[n]; qui = n; sel = chiusa(f) ? -1 : f.soggetti.findIndex(s => !s.tipo); modo = 'soggetto'; if (url) URL.revokeObjectURL(url); url = null; media = null; $('#vuoto').hidden = true; const g = $('#foglio'); g.hidden = false; $('#film').className = '';
   if (!file[n]) { g.replaceChildren(el('p', {}, 'Riapri la cartella che contiene questo file.')); g.style.cssText = ''; }
   else {
     url = URL.createObjectURL(file[n]); const v = f.genere === 'video'; media = v ? el('video', { src: url, muted: true, playsinline: true, preload: 'auto' }) : el('img', { src: url, alt: '' });
     const mis = () => { const w = media.naturalWidth || media.videoWidth, h = media.naturalHeight || media.videoHeight; if (!w) return; if (!chiusa(f)) { f.larghezza = w; f.altezza = h; } adatta(); disegna(); scheda(); };
-    media.onload = media.onloadedmetadata = mis; media.onerror = () => { g.style.cssText = 'cursor:default'; g.replaceChildren(el('p', {}, v ? 'Questo browser non apre il video. Prova con Edge o Chrome aggiornati, oppure con Safari su Mac.' : 'Questo browser non apre la foto. Serve un JPEG.')); media = null; };
+    media.onload = media.onloadedmetadata = mis; media.onerror = () => { if (!v && !chiusa(f)) { f.daparte = 'non si apre'; tieni(); elenco(); } g.style.cssText = 'cursor:default'; g.replaceChildren(el('p', {}, v ? 'Questo browser non apre il video. Prova con Edge o Chrome aggiornati, oppure con Safari su Mac.' : 'Questo browser non apre la foto. Serve un JPEG.')); media = null; };
     g.replaceChildren(media, document.createElementNS('http://www.w3.org/2000/svg', 'svg')); if (v) { $('#film').className = 'on'; media.ontimeupdate = media.onseeked = () => { $('#tempo').value = 1000 * media.currentTime / (media.duration || 1); $('#ora').textContent = media.currentTime.toFixed(1) + ' s'; disegna(); }; }
   }
   elenco(); scheda();
@@ -274,7 +286,7 @@ $('#foglio').onpointerup = e => {
   tieni(); disegna(); scheda(); elenco();
 };
 addEventListener('keydown', e => { if (/INPUT|SELECT/.test(e.target.tagName) || !qui || !$('#annota').classList.contains('on')) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { vai(e.key === 'ArrowRight' ? 1 : -1); e.preventDefault(); } if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) togli(); });
-const vai = d => { const l = tutte(), i = l.findIndex(f => f.nome === qui) + d; if (l[i]) apri(l[i].nome); }, togli = () => { const f = D.foto[qui]; if (chiusa(f)) return; f.soggetti.splice(sel, 1); sel = -1; tieni(); disegna(); scheda(); elenco(); };
+const vai = d => { const l = tutte(), i = l.findIndex(f => f.nome === qui) + d; if (l[i]) apri(l[i].nome); }, prossima = () => { const l = tutte(), i = l.findIndex(f => f.nome === qui), p = [...l.slice(i + 1), ...l.slice(0, i + 1)].find(f => !finita(f)); p ? apri(p.nome) : di('Hai finito: tutte le foto sono complete. Premi «Salva il lavoro»', 0); }, togli = () => { const f = D.foto[qui]; if (chiusa(f)) return; f.soggetti.splice(sel, 1); sel = -1; tieni(); disegna(); scheda(); elenco(); };
 
 // MARK: scheda
 const scelta = (o, k, voci, testo, off, poi) => { const id = 'c-' + k, s = el('select', { id, disabled: off, onchange: e => { o[k] = e.target.value; tieni(); (poi || (() => {}))(); } }, el('option', { value: '' }, 'Scegli…'), ...voci.map(v => el('option', { value: v[0], selected: o[k] === v[0] }, v[1]))); return [el('label', { cls: 'v', for: id }, testo), s]; };
@@ -283,15 +295,17 @@ function scheda() {
   const f = D.foto[qui], a = $('#scheda'); if (!f) { a.replaceChildren(el('p', { cls: 'nota' }, 'Qui compaiono le domande su ogni foto.')); return; }
   const off = chiusa(f), poi = () => { elenco(); guai(); }, m = el('div', { id: 'guai' }), out = [];
   if (off) out.push(el('p', { cls: 'guai', style: 'padding:0' }, 'Foto del gruppo sigillato: non si può più cambiare.'));
-  out.push(el('h2', {}, 'Tutta la foto'), el('label', { cls: 'v', for: 'luogo' }, 'Luogo, un nome tuo (per esempio «cascina»)'), el('input', { type: 'text', id: 'luogo', list: 'luoghi', value: f.luogo, disabled: off, oninput: e => { f.luogo = e.target.value; tieni(); poi(); } }), el('datalist', { id: 'luoghi' }, ...[...new Set(tutte().map(x => x.luogo).filter(Boolean))].map(x => el('option', { value: x }))),
-    el('label', { cls: 'v', for: 'giorno' }, 'Giorno'), el('input', { type: 'date', id: 'giorno', value: f.giorno, disabled: off, oninput: e => { f.giorno = e.target.value; tieni(); poi(); } }), ...scelta(f, 'luce', L.LUCI, 'Luce', off, poi),
-    spunta(f, 'vale', 'Qui c’è una foto che vale la pena fare', off), spunta(f, 'vuota', 'Scena vuota: nessun soggetto dell’elenco', off, poi));
-  if (!off) out.push(el('div', { cls: 'riga' }, el('button', { onclick: () => { const p = tutte(), i = p.findIndex(x => x.nome === qui); if (i > 0) { f.luogo = p[i - 1].luogo; f.giorno = f.giorno || p[i - 1].giorno; f.luce = p[i - 1].luce; tieni(); scheda(); elenco(); } } }, 'Come la precedente'), el('button', { cls: modo === 'zona' ? 'on' : '', onclick: () => { modo = modo === 'zona' ? 'soggetto' : 'zona'; scheda(); } }, 'Zona da ignorare'), f.zone.length ? el('button', { onclick: () => { f.zone.pop(); tieni(); disegna(); scheda(); } }, 'Togli l’ultima zona') : null));
+  const extra = [];
   out.push(el('h2', {}, `Soggetti: ${f.soggetti.length}`)); if (!f.soggetti.length && !off) out.push(el('p', { cls: 'nota' }, 'Trascina sulla foto per disegnare un riquadro stretto attorno a ogni soggetto.'));
   out.push(el('div', { cls: 'riga' }, ...f.soggetti.map((s, i) => el('button', { cls: i === sel ? 'on' : '', onclick: () => { sel = i; if (s.momento != null && media) media.currentTime = s.momento; disegna(); scheda(); } }, `${i + 1}. ${(L.TIPI.find(t => t[0] === s.tipo) || [, 'da dire'])[1]}`))));
+  if (!off && !f.soggetti.length) out.push(f.vuota ? el('p', {}, 'Segnata come foto senza soggetti.') : null, el('button', { style: 'width:100%;margin-top:10px', onclick: () => { f.vuota = !f.vuota; tieni(); elenco(); f.vuota ? prossima() : scheda(); } }, f.vuota ? 'Annulla' : 'Nessun soggetto qui'));
   const s = f.soggetti[sel];
-  if (s) { out.push(...scelta(s, 'tipo', L.TIPI, 'Che cos’è', off, () => { poi(); scheda(); }), ...scelta(s, 'distanza', L.DISTANZE, 'Distanza indicativa', off, poi), ...scelta(s, 'visibilita', L.VISIBILITA, 'Quanto si vede', off, poi), ...scelta(s, 'difficolta', L.DIFFICOLTA, 'Difficoltà', off, poi), spunta(s, 'migliore', 'È il soggetto che fotograferei', off, () => { if (s.migliore) f.soggetti.forEach(x => { if (x !== s) x.migliore = false; }); }), el('p', { cls: 'nota' }, `Dimensione: ${Math.round(L.lato(s.riquadro, f))} pixel, riportata a una foto da 12 MP` + (s.momento != null ? `. Momento: ${s.momento} s` : ''))); if (!off) out.push(el('button', { onclick: togli }, 'Togli questo soggetto')); }
-  out.push(m, el('div', { cls: 'riga' }, el('button', { onclick: () => vai(-1) }, 'Precedente'), el('button', { cls: 'si', onclick: () => vai(1) }, 'Prossima'))); const pos = a.scrollTop; a.replaceChildren(...out); a.scrollTop = pos; guai();
+  if (s) { out.push(...scelta(s, 'tipo', L.TIPI, 'Che cos’è', off, () => { const i = f.soggetti.findIndex(x => !x.tipo); if (i >= 0) sel = i; poi(); disegna(); scheda(); }), el('details', { open: !!(s.distanza || s.visibilita || s.difficolta) }, el('summary', { cls: 'nota' }, 'Facoltativo: distanza, quanto si vede, difficoltà'), ...scelta(s, 'distanza', L.DISTANZE, 'Distanza indicativa', off, poi), ...scelta(s, 'visibilita', L.VISIBILITA, 'Quanto si vede', off, poi), ...scelta(s, 'difficolta', L.DIFFICOLTA, 'Difficoltà', off, poi)), spunta(s, 'migliore', 'È il soggetto che fotograferei', off, () => { if (s.migliore) f.soggetti.forEach(x => { if (x !== s) x.migliore = false; }); }), el('p', { cls: 'nota' }, `Dimensione: ${Math.round(L.lato(s.riquadro, f))} pixel, riportata a una foto da 12 MP` + (s.momento != null ? `. Momento: ${s.momento} s` : ''))); if (!off) out.push(el('button', { onclick: togli }, 'Togli questo soggetto')); }
+  extra.push(el('label', { cls: 'v', for: 'luogo' }, 'Luogo, un nome tuo (per esempio «cascina»)'), el('input', { type: 'text', id: 'luogo', list: 'luoghi', value: f.luogo, disabled: off, oninput: e => { f.luogo = e.target.value; tieni(); poi(); } }), el('datalist', { id: 'luoghi' }, ...[...new Set(tutte().map(x => x.luogo).filter(Boolean))].map(x => el('option', { value: x }))),
+    el('label', { cls: 'v', for: 'giorno' }, 'Giorno'), el('input', { type: 'date', id: 'giorno', value: f.giorno, disabled: off, oninput: e => { f.giorno = e.target.value; tieni(); poi(); } }), ...scelta(f, 'luce', L.LUCI, 'Luce', off, poi),
+    spunta(f, 'vale', 'Qui c’è una foto che vale la pena fare', off));
+  if (!off) extra.push(el('div', { cls: 'riga' }, el('button', { onclick: () => { const p = tutte(), i = p.findIndex(x => x.nome === qui); if (i > 0) { f.luogo = p[i - 1].luogo; f.giorno = f.giorno || p[i - 1].giorno; f.luce = p[i - 1].luce; tieni(); scheda(); elenco(); } } }, 'Come la precedente'), el('button', { cls: modo === 'zona' ? 'on' : '', onclick: () => { modo = modo === 'zona' ? 'soggetto' : 'zona'; scheda(); } }, 'Zona da ignorare'), f.zone.length ? el('button', { onclick: () => { f.zone.pop(); tieni(); disegna(); scheda(); } }, 'Togli l’ultima zona') : null));
+  out.push(m, el('div', { cls: 'riga' }, el('button', { onclick: () => vai(-1) }, 'Precedente'), el('button', { cls: 'si', onclick: prossima }, 'Prossima da finire')), el('details', { style: 'margin-top:18px' }, el('summary', { cls: 'nota' }, 'Facoltativo: luogo, giorno, luce'), ...extra.filter(Boolean))); const pos = a.scrollTop; a.replaceChildren(...out.filter(Boolean)); a.scrollTop = pos; guai();
 }
 function guai() { const f = D.foto[qui], g = $('#guai'); if (!f || !g) return; const m = L.mancanze([f]); g.replaceChildren(m.length ? el('ul', { cls: 'guai' }, ...m[0][1].map(x => el('li', {}, x))) : el('p', { cls: 'nota' }, 'Completa.')); }
 
@@ -310,7 +324,7 @@ function pagGruppi() {
   else if (m.length) o.push(el('p', {}, `Mancano dati in ${m.length} file su ${l.length}. I gruppi si creano quando sono tutti completi.`), el('div', { cls: 'riga' }, ...m.slice(0, 40).map(x => el('button', { onclick: () => { mostraPagina('annota'); apri(x[0]); } }, x[0]))));
   else {
     const d = L.dividi(l), nomi = [...new Set(L.GRUPPI.flatMap(q => Object.keys(d.conti[q] || {})))];
-    o.push(el('p', {}, `${l.length} file, ${d.scene} scene. Le foto dello stesso luogo e dello stesso giorno restano insieme.`), tabella(['Che cosa contiene', ...L.GRUPPI], nomi.map(x => [x, ...L.GRUPPI.map(q => d.conti[q][x] || 0)])));
+    o.push(el('p', {}, `${l.length} file, ${d.scene} giorni diversi. Le foto dello stesso giorno restano insieme.`), tabella(['Che cosa contiene', ...L.GRUPPI], nomi.map(x => [x, ...L.GRUPPI.map(q => d.conti[q][x] || 0)])));
     for (const x of d.errori) o.push(el('p', { cls: 'guai', style: 'padding:0' }, x)); for (const x of d.avvisi) o.push(el('p', { cls: 'nota' }, x));
     const senza = l.filter(f => !file[f.nome]).length; if (senza) o.push(el('p', { cls: 'guai', style: 'padding:0' }, `Per sigillare servono i file: riapri la cartella (${senza} mancanti).`));
     o.push(el('button', { cls: 'si', disabled: d.errori.length > 0 || senza > 0, onclick: async e => { if (!confirm('Chiudo i gruppi? Le foto sigillate non si potranno più cambiare.')) return; e.target.disabled = true; di('Calcolo le impronte dei file sigillati…', 0); const g = { quando: new Date().toISOString(), foto: {}, impronte: {} }; for (const f of l) { g.foto[f.nome] = d.gruppi[L.scena(f)]; if (g.foto[f.nome] === 'sigillato') g.impronte[f.nome] = { note: await impronta(new TextEncoder().encode(testoVero(f))), file: await impronta(await file[f.nome].arrayBuffer()) }; } D.gruppi = g; tieni(); pagGruppi(); elenco(); di('Gruppi chiusi. Ora salva il lavoro', 0); } }, 'Chiudi i gruppi'));

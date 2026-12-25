@@ -844,8 +844,8 @@ Solo progetto e strumenti: **il codice dell'app non cambia e nessun modello AI �
 - **Foto personali:** mai in questo repository, che è pubblico.
 
 ### Verifiche
-- **Logica della pagina:** 19 prove superate su 19 (`node Strumenti/fase-3/prova.js`).
-- **Pagina in Chrome:** 21 controlli superati su 21 con file inventati: annotazione, video, ripresa del lavoro, gruppi, sigillo, risultati, nessuna richiesta di rete. Non provata su Windows né su Safari.
+- **Logica della pagina:** 22 prove superate su 22 (`node Strumenti/fase-3/prova.js`).
+- **Pagina in Chrome:** 14 controlli superati su 14 sulla versione veloce, con un file di annotazioni reale e immagini finte: ripresa del lavoro, foto da finire, gruppi, sigillo, nessuna richiesta di rete. Usata dall'autore sul suo computer nella versione precedente.
 - **Test Core:** non rieseguiti, perché `Sources` e `Tests` sono identici alla Fase 2 (321 su 321).
 - **Compilazione iOS e iPhone:** nessuna prova nuova in questa fase.
 

@@ -7,15 +7,18 @@ const vic = (a, b, e = 1e-9) => assert(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 
 prova('somiglianza tra riquadri', () => { vic(L.somiglianza([0, 0, 1, 1], [0, 0, 1, 1]), 1); vic(L.somiglianza([0, 0, .5, 1], [.5, 0, .5, 1]), 0); vic(L.somiglianza([0, 0, .2, .2], [.1, 0, .2, .2]), 1 / 3); });
 prova('misura riportata a 12 MP', () => vic(L.lato([0, 0, .01, .02], F('a', 'x', '2026-12-24')), Math.max(80.64, 120.96) / 2));
-prova('stessa scena anche se il luogo è scritto diverso', () => assert.equal(L.scena(F('a', ' Cascina  Però ', '2026-12-24')), L.scena(F('b', 'cascina pero', '2026-12-24'))));
-prova('una foto incompleta viene segnalata', () => { const f = F('a', '', '', [{ tipo: 'auto', riquadro: [0, 0, 1, 1] }], { vuota: false }); assert.equal(L.mancanze([f])[0][1].length, 5); assert.equal(L.mancanze([F('b', 'x', '2026-12-24')]).length, 0); });
-
+prova('stesso giorno, stessa scena, anche con luoghi diversi', () => { assert.equal(L.scena(F('a', 'x', '2026-12-24')), L.scena(F('b', 'y', '2026-12-24'))); assert.notEqual(L.scena(F('a', 'x', '2026-12-24')), L.scena(F('a', 'x', '2026-12-25'))); });
 function raccolta(scene, r) {           // 200 foto e 20 video sparsi in N scene
   const f = [], t = L.TIPI.map(x => x[0]);
   for (let i = 0; i < 220; i++) { const s = Math.floor(r() * scene), k = 1 + Math.floor(r() * 3); f.push(F('f' + i, 'luogo ' + s, '2026-12-' + String(1 + s % 28).padStart(2, '0'), i % 10 === 3 ? [] : Array.from({ length: k }, () => S(t[Math.floor(r() * t.length)], [r() * .5, r() * .5, .1, .1], { distanza: r() < .3 ? 'lontano' : 'medio', visibilita: r() < .2 ? 'parte' : 'intero' })), i >= 200 ? { genere: 'video' } : {})); }
   return f;
 }
 let seme = 7; const caso = () => (seme = (seme * 16807) % 2147483647) / 2147483647;
+prova('incompleta: solo senza tipo o senza risposta', () => { const f = F('a', '', '', [{ tipo: '', riquadro: [0, 0, 1, 1] }, { tipo: 'auto', riquadro: [0, 0, 1, 1] }]); assert.equal(L.mancanze([f])[0][1].length, 1); assert.equal(L.mancanze([F('b', '', '')]).length, 0); assert.equal(L.mancanze([F('c', '', '', [], { vuota: false })]).length, 1); });
+prova('Live Photo, video e tocchi per sbaglio messi da parte', () => { const D = { foto: { 'a/1.JPEG': F('a/1.JPEG', '', '', [S('auto', [0, 0, 1, 1]), S('', [.05, .7, .016, .015])]), 'a/1.MOV': F('a/1.MOV', '', '', [], { genere: 'video' }), 'b/1.MOV': F('b/1.MOV', '', '', [], { genere: 'video' }) } }; assert.deepEqual(L.sistema(D), { vive: 1, video: 1, segni: 1 }); assert.equal(D.foto['a/1.JPEG'].daparte, undefined); assert.equal(D.foto['a/1.MOV'].daparte, 'filmato di una Live Photo'); });
+prova('gruppi: le foto senza data vanno tutte nello sviluppo', () => { const f = raccolta(40, caso).map((x, i) => i % 20 ? x : { ...x, giorno: '' }), d = L.dividi(f, 2, 20); assert.equal(d.gruppi['senza data'], 'sviluppo'); assert.deepEqual(d.errori, []); });
+prova('punteggio: il paesaggio non entra nel totale', () => { const p = L.punteggio([F('a', 'x', '2026-12-24', [S('auto', [.1, .1, .2, .2]), S('paesaggio', [0, 0, 1, .5])])], { foto: { a: { indicazioni: [['car', .9, .1, .1, .2, .2]] } } }, { veicolo: .5 }); assert.deepEqual(p.righe.tutti, { trovati: 1, totale: 1, nomi: 0 + 1 }); assert.equal(p.vuote, 0); });
+
 prova('gruppi: 40 raccolte diverse, nessuna scena divisa, quote rispettate', () => {
   for (let i = 0; i < 40; i++) {
     const f = raccolta(25 + i, caso), d = L.dividi(f, i, 20), g = x => d.gruppi[L.scena(x)];
