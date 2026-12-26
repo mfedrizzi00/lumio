@@ -256,10 +256,11 @@ final class DirectSessionTests: XCTestCase {
     func testDirections() {
         let (base, t) = planned(face)
         let goal = base.view.target!
+        // con i comandi manuali la grandezza la cambi tu; altrimenti ci pensa lo zoom
         func move(_ dx: Double, _ dy: Double, _ k: Double = 1, tilt: Double = 0) -> FrameMove? {
             var s = base
             let w = goal.width * k, h = goal.height * k
-            follow(&s, Box(x: goal.midX - w / 2 + dx, y: goal.midY - h / 2 + dy, width: w, height: h), env(),
+            follow(&s, Box(x: goal.midX - w / 2 + dx, y: goal.midY - h / 2 + dy, width: w, height: h), env(hold: k != 1),
                    from: t, steps: 14, tilt: tilt)
             return s.view.move
         }

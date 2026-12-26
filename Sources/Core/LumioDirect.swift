@@ -17,6 +17,8 @@ struct DirectorSample: Equatable {
     // solo durante l'analisi: tutto quello che questa rilevazione ha trovato (una voce = un voto vero)
     var elements: [SceneElement] = []
     var reading: SceneReading?
+    // mentre l'IA pensa: quanto si è spostata l'inquadratura da quando le si è mostrata la scena
+    var moved: DirectPoint?
 }
 
 enum SceneKind: String, Equatable {

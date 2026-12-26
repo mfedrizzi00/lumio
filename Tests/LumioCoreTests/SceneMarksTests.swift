@@ -113,7 +113,7 @@ final class SceneMarksTests: XCTestCase {
         XCTAssertEqual(refused.plan, usual.plan)
         // muta: si aspetta poco e poi si va avanti
         let (silent, late) = run { $0.ask(SceneMarks.make(self.street, extras: [])) }
-        XCTAssertLessThan(late, DirectSession.analyzeLimit + 0.5)
+        XCTAssertLessThan(late, DirectSession.mindLimit + 0.5)
         XCTAssertEqual(silent.plan?.subject, usual.plan?.subject)
         // nessuna preferenza: decide LUMIO
         let (none, _) = run { s in
@@ -193,5 +193,145 @@ final class SceneMarksTests: XCTestCase {
         XCTAssertLessThan(LensPlanner.zoom(lens: .wide, current: 1, scale: 0.1, options: options, hold: false), 4)
         let none = LensOptions(hasUltra: true, hasTele: false, teleRatio: 4)
         XCTAssertEqual(LensPlanner.zoom(lens: .wide, current: 1, scale: 0.1, options: none, hold: false), 3)
+    }
+
+    // MARK: dal video del 26 dicembre
+
+    // Lo scaffale con i modellini: riquadri di forme diverse visti a turno. L'arrivo deve avere la forma del soggetto seguito
+    func testTargetHasTheShapeOfTheSubject() throws {
+        var s = DirectSession()
+        s.begin(now: 0)
+        let tall = el(0.36, 0.2, 0.3, 0.6), wide = el(0.32, 0.34, 0.39, 0.4)
+        for k in 0..<9 { step(&s, [k % 2 == 0 ? tall : wide], Double(k) * 0.35) }
+        let plan = try XCTUnwrap(s.plan)
+        XCTAssertEqual(plan.target.width / plan.target.height, plan.subject.width / plan.subject.height, accuracy: 0.01)
+    }
+
+    // Come nel video: il riquadro seguito cambia un po' forma e la mano trema. Deve arrivare allo scatto da solo
+    func testReachesTheShotWithARealHand() throws {
+        for (lens, zoom) in [(Lens.ultra, 0.5), (.wide, 1.0)] {
+            for shape in [0.8, 1.0, 1.25] {
+                var s = DirectSession(), e = env(lens, zoom: zoom)
+                s.begin(now: 0)
+                for k in 0..<9 { _ = s.update(DirectorInput(sample: DirectorSample(elements: [k % 2 == 0 ? el(0.36, 0.2, 0.3, 0.6) : el(0.32, 0.34, 0.39, 0.4)]), tilt: 0, now: Double(k) * 0.35), env: e) }
+                var gate = CaptureGate(), now = 4.0, fired = false
+                // il soggetto si porta piano verso l'arrivo
+                var x = 0.62, y = 0.35
+                for k in 0..<160 where !fired {
+                    let plan = try XCTUnwrap(s.plan, s.view.message)
+                    let goal = try XCTUnwrap(s.view.target)
+                    x += (goal.midX - x) * 0.15
+                    y += (goal.midY - y) * 0.15
+                    let r = plan.zoom / e.zoom, w = plan.subject.width * e.zoom / zoom * shape, h = plan.subject.height * e.zoom / zoom / shape
+                    let shake = 0.012 * sin(Double(k) * 1.7)
+                    let view = s.update(DirectorInput(sample: DirectorSample(subject: Box(x: x + shake - w / 2, y: y - shake - h / 2, width: w, height: h)), tilt: 0.6, now: now), env: e)
+                    XCTAssertTrue([.guiding, .ready].contains(view.stage))
+                    if view.stage == .ready && !s.lensApplied {
+                        s.lensSwitched()
+                        x = 0.5 + (x - 0.5) * r
+                        y = 0.5 + (y - 0.5) * r
+                        e = env(plan.lens, zoom: plan.zoom)
+                    }
+                    if case .fire = gate.update(ok: s.allSet, now: now) { fired = true }
+                    now += 0.125
+                }
+                XCTAssertTrue(fired, "\(lens) \(shape): \(s.view.stage) \(String(describing: s.view.move))")
+            }
+        }
+    }
+
+    // Fuori posizione c'è sempre un'indicazione: mai «ci sono, ma non fa niente»
+    func testNeverSilentWhenNotReady() throws {
+        for shift in stride(from: -0.3, through: 0.3, by: 0.01) {
+            for grow in [0.7, 0.8, 1.0, 1.2, 1.4] {
+                for zoom in [1.0, 2.0] {
+                    var s = DirectSession()
+                    s.begin(now: 0)
+                    let e = env(zoom: zoom)
+                    for k in 0..<9 { _ = s.update(DirectorInput(sample: DirectorSample(elements: [el(0.35, 0.35, 0.3, 0.3)]), tilt: 0, now: Double(k) * 0.35), env: e) }
+                    let t = try XCTUnwrap(s.view.target), w = t.width * grow, h = t.height * grow
+                    _ = follow(&s, Box(x: t.midX + shift - w / 2, y: t.midY - h / 2, width: w, height: h), e, from: 4, steps: 24)
+                    XCTAssertTrue(s.view.stage == .ready || s.view.move != nil, "\(shift) \(grow) \(zoom)")
+                }
+            }
+        }
+    }
+
+    // Se la grandezza cambia ci pensa lo zoom: «Avvicinati» solo quando lo zoom è finito
+    func testSizeIsFixedByTheZoomNotByWalking() throws {
+        var s = DirectSession()
+        s.begin(now: 0)
+        for k in 0..<9 { step(&s, [el(0.35, 0.35, 0.3, 0.3)], Double(k) * 0.35) }
+        let before = try XCTUnwrap(s.plan)
+        let half = Box(x: 0.425, y: 0.425, width: 0.15, height: 0.15)
+        var t = 4.0
+        for _ in 0..<40 {
+            t = follow(&s, half, env(), from: t, steps: 1)
+            XCTAssertNotEqual(s.view.move, .closer)
+        }
+        let after = try XCTUnwrap(s.plan)
+        XCTAssertEqual(after.zoom / before.zoom, 2, accuracy: 0.25)
+        XCTAssertEqual(after.target, before.target)
+        XCTAssertFalse(s.lensApplied)
+        // con i comandi manuali lo zoom non si tocca
+        var m = DirectSession()
+        m.begin(now: 0)
+        for k in 0..<9 { _ = m.update(DirectorInput(sample: DirectorSample(elements: [el(0.35, 0.35, 0.3, 0.3)]), tilt: 0, now: Double(k) * 0.35), env: DirectEnv(lens: .wide, zoom: 1, options: options, userHold: true)) }
+        let mine = m.plan
+        _ = follow(&m, half, DirectEnv(lens: .wide, zoom: 1, options: options, userHold: true), from: 4, steps: 20)
+        XCTAssertEqual(m.plan, mine)
+    }
+
+    // Mentre l'IA pensa si vedono i candidati, e un tocco vale subito
+    func testWaitingShowsCandidatesAndAcceptsATouch() throws {
+        var s = DirectSession()
+        s.begin(now: 0)
+        step(&s, street, 0)
+        s.ask(SceneMarks.make(street, extras: [tower]))
+        let d = DirectPoint(x: 0.05, y: -0.02)
+        func wait(_ now: Double) {
+            _ = s.update(DirectorInput(sample: DirectorSample(elements: SceneMarks.moved(street, by: d), moved: d), tilt: 0, now: now), env: env())
+        }
+        var now = 0.4
+        while now < 8 {
+            wait(now)
+            now += 0.4
+        }
+        XCTAssertEqual(s.view.stage, .analyzing)
+        XCTAssertEqual(s.view.others.count, 3)
+        let box = try XCTUnwrap(s.choose(at: DirectPoint(x: tower.box.midX + d.x, y: tower.box.midY + d.y), DirectorInput(sample: DirectorSample(), tilt: 0, now: now), env()))
+        XCTAssertEqual(box.midX, tower.box.midX + d.x, accuracy: 0.001)
+        XCTAssertEqual(s.view.stage, .guiding)
+    }
+
+    // La scelta arriva prima del nome
+    func testTheNameCanArriveLater() throws {
+        var s = DirectSession()
+        s.begin(now: 0)
+        step(&s, street, 0)
+        let marks = SceneMarks.make(street, extras: [tower])
+        s.ask(marks)
+        let n = try XCTUnwrap(marks.first { $0.element.box == tower.box }?.number)
+        s.hear(SceneOpinion(best: n))
+        step(&s, street, 0.4)
+        XCTAssertEqual(s.plan?.title, "Soggetto")
+        s.hear(SceneOpinion(best: n, names: [n: "Ponte"]))
+        XCTAssertEqual(s.plan?.title, "Ponte")
+    }
+
+    // Quanto si è spostata la mano, misurato su una foto vera
+    func testDriftIsMeasuredOnTheWholePicture() throws {
+        let (w, h) = (240, 180), full = FusionTests.truth.gray        // 600 × 400
+        func grid(_ dx: Int, _ dy: Int) -> FrameGrid {
+            var y = [UInt8](repeating: 0, count: w * h)
+            for r in 0..<h { for c in 0..<w { y[r * w + c] = UInt8(min(max(full[(r * 2 + 20 + dy) * 600 + c * 2 + 60 + dx] * 255, 0), 255)) } }
+            return FrameGrid(width: w, height: h, y: y, cb: y, cr: y, edge: y)
+        }
+        let d = try XCTUnwrap(SceneMarks.drift(from: grid(0, 0), to: grid(24, -12)))
+        // l'inquadratura va a destra di 12 punti: le cose si spostano a sinistra
+        XCTAssertEqual(d.x, -12.0 / 240, accuracy: 0.005)
+        XCTAssertEqual(d.y, 6.0 / 180, accuracy: 0.005)
+        let flat = FrameGrid(width: w, height: h, y: [UInt8](repeating: 90, count: w * h), cb: [], cr: [], edge: [])
+        XCTAssertNil(SceneMarks.drift(from: grid(0, 0), to: flat))
     }
 }

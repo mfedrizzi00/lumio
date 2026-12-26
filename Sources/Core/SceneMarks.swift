@@ -39,7 +39,26 @@ enum SceneMarks {
         return human.contains(a.kind) && human.contains(b.kind) && max(a.box.share(in: b.box), b.box.share(in: a.box)) > 0.8
     }
 
-    // Quanto si è spostata l'inquadratura da quando si è fatta la domanda: la mediana degli elementi ritrovati
+    // Lo spostamento misurato sulle due immagini intere. nil se non si riconosce più la stessa scena
+    static func drift(from a: FrameGrid, to b: FrameGrid) -> DirectPoint? {
+        guard a.width == b.width, a.height == b.height, a.width > 40, a.height > 40 else { return nil }
+        let w = a.width, h = a.height
+        let found = FusionSession.align(a.y.map { Float($0) / 255 }, b.y.map { Float($0) / 255 }, w, h)
+        guard found.quality > FusionSession.goodMatch else { return nil }
+        let cx = Double(w) / 2, cy = Double(h) / 2, p = FusionSession.apply(found.matrix, cx, cy)
+        return DirectPoint(x: (p.0 - cx) / Double(w), y: (p.1 - cy) / Double(h))
+    }
+
+    static func moved(_ list: [SceneElement], by d: DirectPoint) -> [SceneElement] {
+        list.map {
+            var e = $0
+            e.box.x += d.x
+            e.box.y += d.y
+            return e
+        }
+    }
+
+    // Lo stesso, dagli elementi ritrovati: la mediana degli elementi ritrovati
     static func shift(_ marks: [SceneMark], now: [SceneElement]) -> DirectPoint {
         var dx: [Double] = [], dy: [Double] = []
         for m in marks {

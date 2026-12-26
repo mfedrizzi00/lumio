@@ -19,6 +19,9 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     // la scena con i riquadri da far giudicare all'IA del telefono: una volta per ogni Avvia
     var onScene: ((CGImage, [SceneMark]) -> Void)?
     private var shown = false
+    // mentre l'IA pensa non si cerca altro: le si lascia tutto il telefono e si misura solo quanto si sposta l'inquadratura
+    private var thinking = false
+    private var pose: (grid: FrameGrid, sample: DirectorSample)?
     private var directorOn = false
     private var command = LockCommand.none
     private var turn = Turn.none
@@ -61,6 +64,7 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         directorOn = on
         shown = false
+        thinking = false
         command = .unlock
         firstScan = Date()
         lock.unlock()
@@ -71,6 +75,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func lockTracking(_ box: Box, refine: Bool = false, fresh: Bool = false) {
         lock.lock()
         command = .lock(box, refine: refine, fresh: fresh)
+        lock.unlock()
+    }
+
+    // L'IA ha risposto, o non risponderà: si torna a guardare
+    func endThinking() {
+        lock.lock()
+        thinking = false
         lock.unlock()
     }
 
@@ -210,27 +221,39 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard Date().timeIntervalSince(lastScan) > (slow ? 0.7 : 0.3) else { return }
         // appena entrati il modello si sta aprendo: si aspetta un momento, poi si va avanti con Vision
         lock.lock()
-        let since = firstScan, asking = !shown
+        let since = firstScan, asking = !shown, waiting = thinking
         lock.unlock()
+        if waiting, let pose {
+            lastScan = Date()
+            guard let grid = FrameSampler.grid(pixels)?.turned(turned) else { return }
+            var sample = pose.sample
+            sample.moved = SceneMarks.drift(from: pose.grid, to: grid)
+            if let d = sample.moved { sample.elements = SceneMarks.moved(sample.elements, by: d) }
+            onDirector?(sample)
+            return
+        }
         if finder.state == .loading, Date().timeIntervalSince(since) < 4 { return }
         lastScan = Date()
         guard let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) else { return }
         let reader = SceneReader(grid.turned(turned))
-        // a telefono caldo, o mentre l'IA del telefono sta già pensando, il modello guarda solo la scena intera
-        let known = finder.look(image, full: slow || !asking || finder.state != .ready ? nil : upright(pixels, turned, side: 4032))
+        // a telefono caldo il modello guarda solo la scena intera
+        let known = finder.look(image, full: slow || finder.state != .ready ? nil : upright(pixels, turned, side: 4032))
         let found = SceneVision.elements(in: image, reader: reader, light: slow, known: known)
         // il nome della scena serve solo a scegliere lo stile della composizione
         if Date().timeIntervalSince(lastScene) > 1 {
             lastScene = Date()
             scene = classify(image)
         }
-        onDirector?(DirectorSample(scene: scene, sceneConfidence: sceneConfidence, brightness: reader.reading.mean,
-                                   elements: found, reading: reader.reading))
+        let sample = DirectorSample(scene: scene, sceneConfidence: sceneConfidence, brightness: reader.reading.mean,
+                                    elements: found, reading: reader.reading)
+        onDirector?(sample)
         guard asking, !slow, let onScene else { return }
         let marks = SceneMarks.make(found, extras: SceneVision.closer(in: image, reader: reader))
         guard !marks.isEmpty else { return }
+        pose = (grid.turned(turned), sample)
         lock.lock()
         shown = true
+        thinking = true
         lock.unlock()
         onScene(image, marks)
     }

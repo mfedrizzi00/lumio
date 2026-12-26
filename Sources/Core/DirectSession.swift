@@ -181,6 +181,7 @@ struct BoxFilter {
 struct DirectSession {
     static let analyzeSeconds = 2.5
     static let analyzeLimit = 6.0       // telefono lento o caldo: non si aspetta oltre
+    static let mindLimit = 10.0         // con l'IA che sta pensando: meglio il soggetto giusto che la fretta
     static let minReadings = 4
     static let searchSeconds = 0.5
     static let lostSeconds = 3.0
@@ -199,11 +200,14 @@ struct DirectSession {
     private var instruction = Hold<FrameMove?>(nil)
     private var filter = BoxFilter()
     private var lastZoom = 0.0
+    private var wrongSince: Double?
+    private var zoomSpent = false
     private var pausedUntil = 0.0
     // la domanda all'IA del telefono
     private var marks: [SceneMark] = []
     private var opinion: SceneOpinion?
     private(set) var asked = false
+    private var picked: Int?            // il riquadro scelto dall'IA
     // gli altri soggetti, com'erano quando si è deciso: seguono il movimento di quello scelto
     private var choices: [SubjectCandidate] = []
     private var onlyNamed = false       // dai riquadri dell'IA si mostrano solo quelli a cui ha saputo dare un nome
@@ -269,6 +273,7 @@ struct DirectSession {
         guard !marks.isEmpty else { return }
         opinion = answer
         guard isActive else { return }
+        if plan?.name == nil, let best = answer.best, best == picked { plan?.name = answer.names[best] }
         for k in choices.indices where choices[k].element.name == nil { choices[k].element.name = named(choices[k].element) }
     }
 
@@ -298,10 +303,15 @@ struct DirectSession {
         }
         var found: [SubjectCandidate] = []
         if view.stage == .analyzing {
-            found = SubjectRanker.rank(samples).filter { $0.kind != .region && $0.box.area < 0.6 }.map {
-                var c = $0
-                c.box = c.last
-                return c
+            if asked {
+                let now = samples.last?.moved ?? DirectPoint(x: 0, y: 0)
+                found = marks.filter { $0.element.box.area < 0.6 }.map { candidate($0, moved: now, []) }
+            } else {
+                found = SubjectRanker.rank(samples).filter { $0.kind != .region && $0.box.area < 0.6 }.map {
+                    var c = $0
+                    c.box = c.last
+                    return c
+                }
             }
             light = samples.isEmpty ? light : samples.map { $0.brightness }.reduce(0, +) / Double(samples.count)
         } else {
@@ -317,6 +327,7 @@ struct DirectSession {
                                     element: SceneElement(box: box, kind: .object, confidence: 1), interest: 1)
         }
         guard var pick else { return nil }
+        picked = nil
         // quello lasciato resta tra le scelte
         var rest = found.filter { $0 != pick }
         if let old, let plan {
@@ -385,13 +396,18 @@ struct DirectSession {
         view.turn = input.turn
         view.progress = min(1, elapsed / Self.analyzeSeconds)
         if asked && opinion == nil {
-            if elapsed >= Self.analyzeSeconds { view.message = "Scelgo il soggetto…" }
-            view.progress = min(0.95, elapsed / Self.analyzeLimit)
+            // intanto si vedono i candidati: chi ha fretta tocca il suo
+            view.message = "Scelgo il soggetto… o tocca tu"
+            view.progress = min(0.95, elapsed / 6)
+            if let moved = input.sample.moved {
+                view.others = marks.filter { $0.element.box.area < 0.4 }.map { DirectOther(box: input.turn.screen(Self.move($0.element.box, moved)), name: nil) }
+            }
         }
         // con la risposta dell'IA bastano due letture; senza, si aspetta il tempo di sempre
         let answered = opinion?.best != nil && samples.count >= 2
         let usual = elapsed >= Self.analyzeSeconds && samples.count >= Self.minReadings && (!asked || opinion != nil)
-        if answered || usual || elapsed >= Self.analyzeLimit { decide(input, env) }
+        let limit = asked && opinion == nil ? Self.mindLimit : Self.analyzeLimit
+        if answered || usual || elapsed >= limit { decide(input, env) }
     }
 
     private mutating func fail(_ text: String, _ tip: String) {
@@ -446,27 +462,31 @@ struct DirectSession {
         lock(basis, best.pick, best.kind, window, best.shot, pool.count, input, env, light)
     }
 
+    // Un riquadro della domanda, dove si trova adesso: lo stesso elemento, se si vede ancora;
+    // altrimenti la sua zona, spostata quanto l'inquadratura
+    private func candidate(_ m: SceneMark, moved: DirectPoint, _ ranked: [SubjectCandidate]) -> SubjectCandidate {
+        let box = Self.move(m.element.box, moved)
+        var c = ranked.filter { Elements.iou($0.last, box) > 0.4 }.max { Elements.iou($0.last, box) < Elements.iou($1.last, box) }
+            ?? SubjectCandidate(box: box, last: box, kind: m.element.kind, presence: 1, samples: Array(samples.indices), element: m.element, interest: 1)
+        c.box = c.last
+        c.element.box = c.last
+        if c.kind == .region {
+            c.kind = .object        // scelto apposta: non è più solo una zona
+            c.element.kind = .object
+        }
+        c.element.name = opinion?.names[m.number] ?? c.element.name
+        return c
+    }
+
     // Il soggetto l'ha scelto l'IA del telefono: la posizione è quella vista dai rilevatori adesso
     private mutating func follow(_ mark: SceneMark, _ ranked: [SubjectCandidate], _ precise: [SubjectCandidate], _ input: DirectorInput, _ env: DirectEnv) {
-        let moved = SceneMarks.shift(marks, now: samples[samples.count - 1].elements)
+        let last = samples[samples.count - 1]
+        let moved = last.moved ?? SceneMarks.shift(marks, now: last.elements)
         drift = moved
-        func candidate(_ m: SceneMark) -> SubjectCandidate {
-            let box = Self.move(m.element.box, moved)
-            // lo stesso elemento, se si vede ancora; altrimenti la zona della domanda, spostata quanto l'inquadratura
-            var c = ranked.filter { Elements.iou($0.last, box) > 0.4 }.max { Elements.iou($0.last, box) < Elements.iou($1.last, box) }
-                ?? SubjectCandidate(box: box, last: box, kind: m.element.kind, presence: 1, samples: Array(samples.indices), element: m.element, interest: 1)
-            c.box = c.last
-            c.element.box = c.last
-            if c.kind == .region {
-                c.kind = .object        // ha un nome: non è più solo una zona
-                c.element.kind = .object
-            }
-            c.element.name = opinion?.names[m.number] ?? c.element.name
-            return c
-        }
-        let pick = candidate(mark)
+        picked = mark.number
+        let pick = candidate(mark, moved: moved, ranked)
         // gli altri nomi possono arrivare un attimo dopo la scelta: i riquadri si tengono tutti, si vedranno quelli con un nome
-        let rest = marks.filter { $0.number != mark.number }.map(candidate).filter { Elements.iou($0.box, pick.box) < 0.5 }
+        let rest = marks.filter { $0.number != mark.number }.map { candidate($0, moved: moved, ranked) }.filter { Elements.iou($0.box, pick.box) < 0.5 }
         onlyNamed = true
         let kind = Self.precise(Self.sceneKind(for: pick, in: samples), pick)
         // la composizione tiene conto solo di ciò che i rilevatori vedono con certezza
@@ -492,8 +512,9 @@ struct DirectSession {
             let wide = width0 / max(reach, 0.5), ax = (box.midX - window.x) / window.width, ay = (box.midY - window.y) / window.height
             window = Self.contain(Box(x: box.midX - ax * wide, y: box.midY - ay * wide, width: wide, height: wide), box)
         }
-        let target = Box(x: (box.x - window.x) / window.width, y: (box.y - window.y) / window.height,
-                         width: box.width / window.width, height: box.height / window.height)
+        // al posto deciso, ma con la forma che il soggetto ha adesso: è quella che si seguirà
+        let tw = pick.last.width / window.width, th = pick.last.height / window.height
+        let target = Box(x: (box.midX - window.x) / window.width - tw / 2, y: (box.midY - window.y) / window.height - th / 2, width: tw, height: th)
         plan = DirectPlan(basis: basis, kind: kind, source: Elements.source(pick.kind), target: target,
                           lens: chosen.lens, zoom: zoom, lensReason: chosen.reason, included: shot.included,
                           heading: input.heading, turn: input.turn, score: shot.score, subject: pick.last,
@@ -505,6 +526,8 @@ struct DirectSession {
         instruction = Hold<FrameMove?>(nil)
         filter.reset()
         lastZoom = env.zoom
+        wrongSince = nil
+        zoomSpent = false
         origin = pick.last
         originZoom = env.zoom
         samples = []
@@ -622,6 +645,36 @@ struct DirectSession {
         return fits && abs(new.y - w.y) < 0.35 ? new : w
     }
 
+    // Ti sei mosso, o il riquadro è cambiato: la grandezza la sistema lo zoom, non le tue gambe.
+    // Solo se resta sbagliata per un po', così un salto del tracciamento non fa niente
+    private mutating func refit(_ seen: Box, _ env: DirectEnv, _ now: Double) {
+        guard let plan, plan.basis != .horizon, !env.userHold else { return }
+        let r = plan.zoom / max(env.zoom, 0.01)
+        let ratio = r * (seen.area / max(plan.target.area, 1e-9)).squareRoot()
+        guard ratio < 0.8 || ratio > 1.25 else {
+            wrongSince = nil
+            return
+        }
+        let since = wrongSince ?? now
+        wrongSince = since
+        guard now - since > 0.6 else { return }
+        let scale = (seen.area / max(plan.target.area, 1e-9)).squareRoot()
+        let lens = LensPlanner.choose(current: env.lens, zoom: env.zoom, scale: scale, kind: plan.kind, brightness: light,
+                                      near: env.near, options: env.options, hold: false)
+        let zoom = LensPlanner.zoom(lens: lens.lens, current: env.zoom, scale: scale, options: env.options, hold: false)
+        let new = zoom / max(env.zoom, 0.01) * scale
+        // più vicino di così non si arriva
+        zoomSpent = new < 0.82
+        guard abs(log(new)) < abs(log(ratio)) - 0.05 else { return }
+        self.plan?.lens = lens.lens
+        self.plan?.zoom = zoom
+        self.plan?.lensReason = lens.reason
+        lensApplied = lens.lens == env.lens && abs(zoom / max(env.zoom, 0.01) - 1) < 0.02
+        wrongSince = nil
+        inPosition = false
+        okCount = 0
+    }
+
     // MARK: GUIDE e READY
 
     // ingrandimento attorno al centro
@@ -675,20 +728,27 @@ struct DirectSession {
         }
         view.searching = false
         let seen = filter.add(raw)
+        refit(seen, env, now)
+        guard let plan = self.plan else { return }
         let s = Self.scaled(seen, plan.zoom / max(env.zoom, 0.01))
         let t = plan.target
         let free = plan.basis == .horizon       // con l'orizzonte contano solo altezza e inclinazione
         let cx = free ? 0 : s.midX - t.midX, cy = s.midY - t.midY
-        let ratio = free ? 1 : max(s.width, s.height) / max(t.width, t.height)
-        let inView = free || (seen.x >= -0.01 && seen.y >= -0.01 && seen.x + seen.width <= 1.01
-                              && seen.y + seen.height <= 1.01)
+        // la grandezza, non la forma: il riquadro seguito cambia un po' proporzioni
+        let ratio = free ? 1 : (s.area / max(t.area, 1e-9)).squareRoot()
+        // il riquadro seguito può sbordare di poco senza che il soggetto sia tagliato
+        let inView = free || seen.share(in: Box(x: 0, y: 0, width: 1, height: 1)) > 0.92
         // Prima dello zoom ogni tremolio è ingrandito: a 4× si chiederebbe l'1% del mirino. Basta mirare bene,
         // purché il soggetto resti intero; la precisione si chiede dopo, quando si vede la foto vera
         let slack = lensApplied ? 1 : max(1, 0.7 * plan.zoom / max(env.zoom, 0.01))
         let whole = s.x >= 0 && s.y >= 0 && s.x + s.width <= 1 && s.y + s.height <= 1
         // entrare in "pronto" è più difficile che restarci
-        let tight = (inPosition ? 0.09 : 0.05) * (whole ? slack : 1)
-        let sized = (inPosition ? 0.72...1.35 : 0.82...1.22).contains(ratio)
+        // e a mano libera, con il tele, tutto trema di più
+        let enter = min(0.08, 0.05 + 0.005 * plan.zoom) * (whole ? slack : 1)
+        let tight = inPosition ? enter + 0.04 : enter
+        // lo zoom ha già dato tutto: un soggetto più piccolo va bene lo stesso, purché non sia la metà
+        let smallest = zoomSpent && !env.userHold ? 0.5 : inPosition ? 0.72 : 0.82
+        let sized = ratio >= smallest && ratio <= (inPosition ? 1.35 : 1.22)
         let fits = abs(cx) <= tight && abs(cy) <= tight && sized && (inView || inPosition)
         let straight = abs(input.tilt ?? 0) <= (inPosition ? 5 : 3)
         okCount = fits && straight ? okCount + 1 : 0
@@ -704,7 +764,7 @@ struct DirectSession {
                 : !lensApplied ? "Bloccato…"
                 : !env.focusSettled ? "Metto a fuoco…" : "Pronto a scattare"
         } else {
-            let wanted = Self.choose(cx: cx, cy: cy, scale: ratio, tilt: input.tilt, step: 0.06 * (whole ? slack : 1),
+            let wanted = Self.choose(cx: cx, cy: cy, scale: !inView ? 1.5 : sized ? 1 : ratio, tilt: input.tilt, step: enter,
                                      person: plan.source == .face || plan.source == .body)
             view.stage = .guiding
             view.move = instruction.offer(wanted, now: now, hold: Self.holdSeconds)
@@ -724,6 +784,7 @@ struct DirectSession {
     // Un solo movimento alla volta: il più urgente.
     // cx, cy: quanto il soggetto sta a destra / in basso rispetto a dove deve stare.
     // scale: grandezza attuale / grandezza voluta
+    // step: lo stesso limite di «pronto». Se non sei in posizione c'è sempre un'indicazione, mai silenzio
     static func choose(cx: Double, cy: Double, scale: Double, tilt: Double?, step: Double = 0.06, person: Bool) -> FrameMove? {
         if let roll = rollMove(tilt, limit: 6) { return roll }
         let horizontal = abs(cx) / step

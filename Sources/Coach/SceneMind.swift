@@ -30,6 +30,24 @@ struct MindName {
 
 final class SceneMind {
     private var task: Task<Void, Never>?
+    private var ready: Any?         // una sessione già caricata: la prima risposta altrimenti aspetta il modello
+
+    // Entrando nella schermata, e dopo ogni risposta: così al prossimo Avvia il modello è già in memoria
+    @MainActor func warm() {
+        #if canImport(FoundationModels) && compiler(>=6.4)
+        guard ready == nil, #available(iOS 27.0, *), AppleAI.problem == nil else { return }
+        let session = Self.session()
+        session.prewarm()
+        ready = session
+        #endif
+    }
+
+    #if canImport(FoundationModels) && compiler(>=6.4)
+    @available(iOS 27.0, *)
+    private static func session() -> LanguageModelSession {
+        LanguageModelSession(instructions: "Sei un fotografo. Scegli il soggetto migliore tra i riquadri numerati. Nomi in italiano, solo ciò che si vede. Le persone sono sempre Persona.")
+    }
+    #endif
 
     func cancel() {
         task?.cancel()
@@ -42,40 +60,41 @@ final class SceneMind {
         #if canImport(FoundationModels) && compiler(>=6.4)
         guard #available(iOS 27.0, *), AppleAI.problem == nil else { return heard(nil, 0) }
         let start = Date()
-        task = Task { @MainActor in
+        task = Task { @MainActor [weak self] in
+            guard let self else { return }
             let picture = await Task.detached(priority: .userInitiated) { Self.numbered(image, marks) }.value
             var last: SceneOpinion?
             do {
                 guard let picture else { return heard(nil, 0) }
-                let session = LanguageModelSession(instructions: """
-                    Sei un fotografo esperto. Guardi il mirino di una fotocamera e scegli che cosa vale la pena fotografare. \
-                    Rispondi in italiano e nomina solo ciò che si vede davvero. Per le persone scrivi solo Persona, mai un nome proprio.
-                    """)
+                let session = (self.ready as? LanguageModelSession) ?? Self.session()
+                self.ready = nil
                 let stream = session.streamResponse(generating: MindAnswer.self, options: GenerationOptions(samplingMode: .greedy)) {
-                    """
-                    Sull'immagine ho disegnato \(marks.count) riquadri numerati da 1 a \(marks.count). I riquadri e i numeri non fanno parte della scena. \
-                    Scegli il riquadro con il soggetto che darebbe la foto più bella: qualcosa di preciso, riconoscibile e particolare, \
-                    come un monumento, una persona, un animale, un mezzo, un albero isolato o un bel dettaglio. \
-                    Non scegliere pezzi di muro, strada, cielo o pavimento, né cose tagliate dal bordo.
-                    """
+                    "Quale riquadro darebbe la foto più bella? Serve un soggetto preciso e particolare: un monumento, una persona, un animale, un mezzo, un bel dettaglio. Mai muro, strada, cielo, pavimento, un mobile intero o cose tagliate dal bordo."
                     Attachment(picture)
                 }
                 for try await part in stream {
                     let answer = part.content
-                    // il nome è completo solo quando comincia la parte dopo
-                    guard let best = answer.best, let others = answer.others else { continue }
+                    // il numero è completo quando comincia il nome, e il nome quando comincia il resto
+                    guard let best = answer.best, answer.bestName != nil else { continue }
                     var now = SceneOpinion(best: marks.contains { $0.number == best } ? best : nil)
+                    if Task.isCancelled { return }
+                    guard let others = answer.others else {
+                        // la scelta subito: i nomi arrivano mentre si comincia già a guidare
+                        if last == nil { heard(now, Date().timeIntervalSince(start)) }
+                        last = now
+                        continue
+                    }
+                    let first = last?.names.isEmpty ?? true
                     if let name = answer.bestName.flatMap(SceneMarks.name), now.best != nil { now.names[best] = name }
                     for o in others { if let n = o.number, n != best, let name = o.name.flatMap(SceneMarks.name) { now.names[n] = name } }
-                    if Task.isCancelled { return }
-                    // la scelta subito; gli altri nomi alla fine, quando sono interi
-                    if last == nil { heard(SceneOpinion(best: now.best, names: now.names.filter { $0.key == best }), Date().timeIntervalSince(start)) }
+                    // il nome del soggetto; quelli degli altri alla fine, quando sono interi
+                    if first { heard(SceneOpinion(best: now.best, names: now.names.filter { $0.key == best }), Date().timeIntervalSince(start)) }
                     last = now
                 }
-            } catch {
-                if last == nil, !Task.isCancelled { heard(nil, Date().timeIntervalSince(start)) }
-            }
-            if let last, !Task.isCancelled { heard(last, Date().timeIntervalSince(start)) }
+            } catch { }
+            // tutti i nomi; oppure niente, se si è interrotta prima di scegliere
+            if !Task.isCancelled { heard(last, Date().timeIntervalSince(start)) }
+            self.warm()
         }
         #else
         heard(nil, 0)
@@ -84,11 +103,13 @@ final class SceneMind {
 
     // L'immagine che vede l'IA: riquadri sottili e un numero ben leggibile nell'angolo
     private static func numbered(_ image: CGImage, _ marks: [SceneMark]) -> CGImage? {
-        let size = CGSize(width: image.width, height: image.height)
+        // meno pixel, risposta più veloce: per riconoscere un soggetto bastano
+        let k = min(1, 640 / CGFloat(max(image.width, image.height)))
+        let size = CGSize(width: (CGFloat(image.width) * k).rounded(), height: (CGFloat(image.height) * k).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let side = max(size.width, size.height) / 34
+        let side = max(size.width, size.height) / 26
         let text: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: side * 0.8, weight: .bold), .foregroundColor: UIColor.black]
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))

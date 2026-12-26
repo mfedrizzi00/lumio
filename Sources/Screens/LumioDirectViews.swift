@@ -20,6 +20,8 @@ struct LumioDirectOverlay: View {
             ZStack {
                 Group {
                     switch view.stage {
+                    case .analyzing:
+                        ForEach(Array(view.others.enumerated()), id: \.offset) { other($0.element, view.turn, size) }
                     case .guiding, .ready:
                         if let subject = view.subject, view.stage == .guiding, !view.searching {
                             shade(around: Self.rect(subject, size), size)

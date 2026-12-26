@@ -12,6 +12,7 @@ extension CameraModel {
             // pronto, ma fermo: l'analisi parte solo quando l'utente preme Avvia
             directActive = true
             director.reset()
+            Task { @MainActor in self.director.mind.warm() }
             coach.finder.open { [weak self] ready in
                 if !ready { self?.show("Riconoscimento di base: il modello non si è aperto") }
             }
@@ -51,15 +52,17 @@ extension CameraModel {
 
     // La scena con i riquadri numerati è pronta: si chiede all'IA del telefono
     @MainActor func askMind(_ image: CGImage, _ marks: [SceneMark]) {
-        guard directActive, director.session.view.stage == .analyzing else { return }
+        guard directActive, director.session.view.stage == .analyzing else { return coach.endThinking() }
         if let problem = AppleAI.problem {
             director.brain = "Senza IA di Apple: " + problem
+            coach.endThinking()
             return
         }
         director.session.ask(marks)
         let run = director.run
         director.mind.ask(image, marks) { [weak self] opinion, seconds in
             guard let self, self.director.run == run else { return }
+            self.coach.endThinking()
             guard let opinion else {
                 self.director.session.giveUp()
                 self.director.brain = "L'IA di Apple non ha risposto"
@@ -68,6 +71,7 @@ extension CameraModel {
             // arrivata dopo la decisione: serve solo per i nomi
             let late = self.director.session.isActive && self.director.brain.isEmpty
             self.director.session.hear(opinion)
+            if self.director.session.isActive, let title = self.director.session.plan?.title { self.director.title = title }
             if self.director.brain.isEmpty {
                 self.director.brain = late ? String(format: "IA di Apple in ritardo: %.1f s", seconds)
                     : opinion.best == nil ? "L'IA di Apple non ha una preferenza" : String(format: "Scelto dall'IA di Apple in %.1f s", seconds)
@@ -87,6 +91,7 @@ extension CameraModel {
         director.brain = "Scelto da te"
         director.view = director.session.view
         director.aim.forget()
+        coach.endThinking()
         coach.lockTracking(box, fresh: true)
         focusOnSubject(box, turn: plan.turn)
         director.title = plan.title
@@ -160,6 +165,8 @@ extension CameraModel {
         let before = director.session.view.stage
         let view = director.session.update(input, env: env)
         if view != director.view { director.view = view }
+        // lo zoom deciso può cambiare mentre ti muovi
+        if director.session.isActive, let lens = director.session.plan?.lens.title(tele: Double(teleZoom)), before != .analyzing, director.lensLabel != lens { director.lensLabel = lens }
         switch (before, view.stage) {
         case (.analyzing, .guiding):
             // decisione presa: da qui si segue solo questo soggetto

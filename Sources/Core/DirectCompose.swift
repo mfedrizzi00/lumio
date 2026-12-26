@@ -253,6 +253,9 @@ enum SubjectRanker {
         if Elements.iou(a.box, b.box) > 0.4 { return true }
         let ratio = (a.box.area / max(b.box.area, 1e-9)).squareRoot()
         let reach = 0.02 + 0.35 * min(max(a.box.width, a.box.height), max(b.box.width, b.box.height))
+        // un riquadro alto e uno largo non sono la stessa cosa, anche se hanno la stessa area
+        let shape = (a.box.width / max(a.box.height, 1e-9)) / max(b.box.width / max(b.box.height, 1e-9), 1e-9)
+        guard shape > 0.55, shape < 1.8 else { return false }
         return ratio > 0.65 && ratio < 1.55 && a.box.distance(to: b.box) < reach
     }
 
@@ -290,8 +293,9 @@ enum SubjectRanker {
             let boxes = g.items.map { $0.box }
             let n = Double(g.items.count)
             var e = g.items[g.items.count - 1]
-            e.box = Box(x: median(boxes.map { $0.x }), y: median(boxes.map { $0.y }),
-                        width: median(boxes.map { $0.width }), height: median(boxes.map { $0.height }))
+            // il centro di mezzo e la grandezza di mezzo: mediare i bordi uno per uno inventa forme mai viste
+            let w = median(boxes.map { $0.width }), h = median(boxes.map { $0.height })
+            e.box = Box(x: median(boxes.map { $0.midX }) - w / 2, y: median(boxes.map { $0.midY }) - h / 2, width: w, height: h)
             e.confidence = g.items.map { $0.confidence }.reduce(0, +) / n
             e.contrast = g.items.map { $0.contrast }.reduce(0, +) / n
             e.light = g.items.map { $0.light }.reduce(0, +) / n
@@ -302,7 +306,7 @@ enum SubjectRanker {
                                     samples: g.samples, element: e, interest: interest(e, presence: presence))
         }
         // un riquadro grande che contiene più oggetti è un insieme: meglio un soggetto preciso
-        for k in all.indices where all[k].kind == .object && all[k].box.area > 0.3 {
+        for k in all.indices where all[k].kind == .object && all[k].box.area > 0.1 {
             let inside = all.filter { $0.kind != .region && $0.presence >= 0.5 && $0.box != all[k].box
                 && $0.box.area < all[k].box.area * 0.6 && $0.box.share(in: all[k].box) > 0.85 }
             if inside.count >= 2 { all[k].interest -= 0.12 }
