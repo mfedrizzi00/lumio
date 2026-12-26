@@ -136,6 +136,16 @@ final class StudioMacImageTests: XCTestCase {
             let gps = DevelopEngine.metadata(of: url)["{GPS}"] as? [String: Any]
             print("MOTORE posizione in \(format.rawValue): \(gps ?? [:]), mancano \(missing)")
             XCTAssertEqual(missing, [], format.rawValue)
+            guard format.rawValue != "TIFF" else { continue }
+            // gli scatti condivisi: stessi pixel e stessi dati, senza la posizione
+            let clean = folder.appendingPathComponent("pulita.\(format.fileExtension)")
+            XCTAssertTrue(DevelopEngine.copyWithoutLocation(url, to: clean), format.rawValue)
+            let left = DevelopEngine.metadata(of: clean)
+            XCTAssertFalse(MetadataCheck.hasLocation(left), format.rawValue)
+            let exif = left["{Exif}"] as? [String: Any]
+            print("MOTORE scatto senza posizione \(format.rawValue): ISO \(exif?["ISOSpeedRatings"] ?? "-"), tempo \(exif?["ExposureTime"] ?? "-")")
+            XCTAssertNotNil(exif?["ExposureTime"], format.rawValue)
+            XCTAssertEqual(try FusionFiles.read(Data(contentsOf: url), longSide: 300).image, try FusionFiles.read(Data(contentsOf: clean), longSide: 300).image)
         }
         XCTAssertEqual(try store.original(project), data)
     }

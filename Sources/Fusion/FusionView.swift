@@ -529,6 +529,7 @@ private struct FusionSaveSheet: View {
     @AppStorage("fusionExport") private var stored = Data()
     @State private var settings = ExportSettings()
     @State private var shared: SharedFile?
+    @State private var shots: SharedFiles?
     @State private var located = false
     @State private var best = 0
 
@@ -575,6 +576,15 @@ private struct FusionSaveSheet: View {
                         Chip(title: "Condividi o salva in File") { run { url in shared = SharedFile(url: url) } }
                         Chip(title: "Sviluppa in Studio") { studio() }
                     }
+                    if model.automatic {
+                        Chip(title: "Condividi gli scatti") {
+                            Task {
+                                let files = await model.shots()
+                                if !files.isEmpty { shots = SharedFiles(urls: files) }
+                            }
+                        }
+                        Text("Le singole foto della sequenza, senza la posizione. Poi vengono cancellate").font(.caption2).foregroundStyle(Color.muted)
+                    }
                 }
                 .disabled(model.busy).opacity(model.busy ? 0.4 : 1)
             }
@@ -594,6 +604,7 @@ private struct FusionSaveSheet: View {
         }
         .onChange(of: settings) { _, new in stored = (try? JSONEncoder().encode(new)) ?? Data() }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
+        .sheet(item: $shots) { ShareFiles(urls: $0.urls) }
     }
 
     private func run(_ after: @escaping (URL) async -> Void) {

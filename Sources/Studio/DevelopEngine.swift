@@ -373,6 +373,19 @@ enum DevelopEngine {
         return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
     }
 
+    // Una copia identica ma senza la posizione: la foto non si ricomprime. Falso, e nessun file, se il formato non lo permette
+    static func copyWithoutLocation(_ url: URL, to new: URL) -> Bool {
+        try? FileManager.default.removeItem(at: new)
+        if !MetadataCheck.hasLocation(metadata(of: url)) { return (try? FileManager.default.copyItem(at: url, to: new)) != nil }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source),
+              let out = CGImageDestinationCreateWithURL(new as CFURL, type, 1, nil) else { return false }
+        let options: [CFString: Any] = [kCGImageDestinationMetadata: CGImageMetadataCreateMutable(), kCGImageDestinationMergeMetadata: true,
+                                        kCGImageMetadataShouldExcludeGPS: true]
+        if CGImageDestinationCopyImageSource(out, source, options as CFDictionary, nil), !MetadataCheck.hasLocation(metadata(of: new)) { return true }
+        try? FileManager.default.removeItem(at: new)
+        return false
+    }
+
     // Aggiunge i dati mancanti senza ricomprimere la foto. Se il formato non lo permette resta il file di prima
     private static func repair(_ url: URL, _ wanted: [String: Any], removeLocation: Bool) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source) else { return }

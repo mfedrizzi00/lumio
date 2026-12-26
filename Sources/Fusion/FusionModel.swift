@@ -389,6 +389,27 @@ final class FusionModel: ObservableObject {
         }
     }
 
+    // Gli scatti fatti da LUMIO, uno per uno e com'erano, ma senza la posizione. Vuoto se non si riesce
+    func shots() async -> [URL] {
+        guard automatic, !busy, let folder = try? TempFiles.shared.folder(.share) else { return [] }
+        busy = true
+        message = "Preparo gli scatti…"
+        let urls = used.map(\.url)
+        let ready = await Task.detached(priority: .userInitiated) { () -> [URL] in
+            var out: [URL] = []
+            for url in urls {
+                let copy = folder.appendingPathComponent("LUMIO-scatto-" + url.lastPathComponent)
+                guard DevelopEngine.copyWithoutLocation(url, to: copy) else { return [] }
+                out.append(copy)
+            }
+            return out
+        }.value
+        busy = false
+        message = ready.isEmpty ? "Non riesco a togliere la posizione da questi scatti, quindi non li condivido. Rifalli in HEIF" : ""
+        if ready.isEmpty { TempFiles.shared.discard(folder.appendingPathComponent("vuota")) }
+        return ready
+    }
+
     func saveToPhotos(_ url: URL) async -> Bool { await BackgroundTime.during("Salvataggio in Foto") { await self.hand(url) } }
 
     private func hand(_ url: URL) async -> Bool {

@@ -1051,7 +1051,8 @@ Vale per Focus Fusion e per HDR e Focus stacking della fotocamera: usano lo stes
 - **Test Core:** 356 superati su 356 con Swift 6.2.1 e 6.4.3 (Linux), 4 nuovi.
 - **Codice C:** nessun errore con AddressSanitizer e UBSan sulle sequenze di prova.
 - **Compilazione iOS:** riuscita su Codemagic, `Lumio-1.0.48.ipa` (57,79 MB); prove con i motori Apple senza test falliti.
-- **iPhone:** da provare. Tempi, memoria e calore non sono misurati: i conti sono di più.
+- **iPhone (26 dicembre, 1.0.48, scatto automatico HDR di uno schermo acceso in una stanza buia):** non va ancora bene. Lo schermo esce quasi bianco e la stanza resta scura. Riprodotto al computer dalle miniature della schermata: il motore comprime male la luce quando una zona è molto più chiara del resto. Da capire anche le esposizioni scelte: servono gli scatti veri. Tempi, memoria e calore non sono misurati.
+- **Per questo:** nella scheda «Salva il risultato», dopo uno scatto automatico, c'è «Condividi gli scatti»: le singole foto com'erano, senza la posizione. Se la posizione non si può togliere (RAW) non si condividono.
 
 ### Limiti
 - Le sequenze vere usate qui sono pubbliche e fino a 3 MP; quelle da 12 MP sono simulate da una foto sola. Nessuna viene da LUMIO.
