@@ -1,0 +1,7 @@
+on: push
+jobs:
+  tipi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift build --target Check 2>&1
