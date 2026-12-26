@@ -136,18 +136,44 @@ final class StudioMacImageTests: XCTestCase {
             let gps = DevelopEngine.metadata(of: url)["{GPS}"] as? [String: Any]
             print("MOTORE posizione in \(format.rawValue): \(gps ?? [:]), mancano \(missing)")
             XCTAssertEqual(missing, [], format.rawValue)
-            guard format.rawValue != "TIFF" else { continue }
-            // gli scatti condivisi: stessi pixel e stessi dati, senza la posizione
-            let clean = folder.appendingPathComponent("pulita.\(format.fileExtension)")
-            XCTAssertTrue(DevelopEngine.copyWithoutLocation(url, to: clean), format.rawValue)
-            let left = DevelopEngine.metadata(of: clean)
-            XCTAssertFalse(MetadataCheck.hasLocation(left), format.rawValue)
-            let exif = left["{Exif}"] as? [String: Any]
-            print("MOTORE scatto senza posizione \(format.rawValue): ISO \(exif?["ISOSpeedRatings"] ?? "-"), tempo \(exif?["ExposureTime"] ?? "-")")
-            XCTAssertNotNil(exif?["ExposureTime"], format.rawValue)
-            XCTAssertEqual(try FusionFiles.read(Data(contentsOf: url), longSide: 300).image, try FusionFiles.read(Data(contentsOf: clean), longSide: 300).image)
         }
         XCTAssertEqual(try store.original(project), data)
+    }
+
+    // Gli scatti condivisi: stessi pixel e stessi dati, senza la posizione
+    func testSharedShotsHaveNoLocation() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("scatti-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = try StudioSource(data: jpeg("rocket"))
+        let image = try XCTUnwrap(source.base(Recipe(), longSide: nil))
+        var plain = source.properties
+        plain["{IPTC}"] = nil           // come una foto dell'iPhone: il luogo sta solo nel GPS
+        for format in [ExportFormat.jpeg, .heif] {
+            var s = ExportSettings()
+            s.format = format
+            s.keepLocation = true
+            let url = folder.appendingPathComponent("luogo.\(format.fileExtension)"), clean = folder.appendingPathComponent("pulita.\(format.fileExtension)")
+            _ = try DevelopEngine.write(image, properties: plain, settings: s, to: url)
+            XCTAssertTrue(MetadataCheck.hasLocation(DevelopEngine.metadata(of: url)), format.rawValue)
+            let done = DevelopEngine.copyWithoutLocation(url, to: clean)
+            print("MOTORE scatto senza posizione \(format.rawValue): \(done)")
+            guard done else {
+                XCTFail(format.rawValue)
+                continue
+            }
+            let left = DevelopEngine.metadata(of: clean)
+            XCTAssertFalse(MetadataCheck.hasLocation(left), format.rawValue)
+            var wanted = plain
+            wanted["{GPS}"] = nil
+            XCTAssertEqual(MetadataCheck.missing(expected: wanted, found: left), [], format.rawValue)
+            XCTAssertEqual(try FusionFiles.read(Data(contentsOf: url), longSide: 300).image, try FusionFiles.read(Data(contentsOf: clean), longSide: 300).image)
+        }
+        // con la città scritta tra i dati la copia non si fa: meglio nessun file che uno con il luogo
+        let city = folder.appendingPathComponent("citta.jpg"), no = folder.appendingPathComponent("no.jpg")
+        try jpeg("rocket").write(to: city)
+        XCTAssertFalse(DevelopEngine.copyWithoutLocation(city, to: no))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: no.path))
     }
 
     // Con la cornice la foto tiene i colori fuori da sRGB e le sfumature a 16 bit
