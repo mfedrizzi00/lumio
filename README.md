@@ -1074,5 +1074,5 @@ Se l'IA di Apple è spenta, non risponde o non fa in tempo (6 secondi), LUMIO de
 
 ### Verifiche
 - **Test Core:** 365 superati su 365 con Swift 6.2.1 e 6.4.3 (Linux), 8 nuovi. L'IA nei test è finta: provano le regole, non la sua bravura.
-- **Compilazione iOS:** da fare.
+- **Compilazione iOS:** riuscita su Codemagic, `Lumio-1.0.51.ipa` (57,85 MB); prove con i motori Apple senza test falliti.
 - **iPhone:** da provare. Tempo di risposta, bontà delle scelte, calore e batteria non sono misurati.
