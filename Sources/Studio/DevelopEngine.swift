@@ -376,12 +376,9 @@ enum DevelopEngine {
     // Una copia identica ma senza la posizione: la foto non si ricomprime. Falso, e nessun file, se il formato non lo permette
     static func copyWithoutLocation(_ url: URL, to new: URL) -> Bool {
         try? FileManager.default.removeItem(at: new)
-        if !MetadataCheck.hasLocation(metadata(of: url)) { return (try? FileManager.default.copyItem(at: url, to: new)) != nil }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source),
-              let out = CGImageDestinationCreateWithURL(new as CFURL, type, 1, nil) else { return false }
-        let options: [CFString: Any] = [kCGImageDestinationMetadata: CGImageMetadataCreateMutable(), kCGImageDestinationMergeMetadata: true,
-                                        kCGImageMetadataShouldExcludeGPS: true]
-        if CGImageDestinationCopyImageSource(out, source, options as CFDictionary, nil), !MetadataCheck.hasLocation(metadata(of: new)) { return true }
+        guard let data = try? Data(contentsOf: url), (try? ExifLocation.removed(from: data).write(to: new)) != nil else { return false }
+        let left = metadata(of: new)
+        if !left.isEmpty, !MetadataCheck.hasLocation(left) { return true }
         try? FileManager.default.removeItem(at: new)
         return false
     }
