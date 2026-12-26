@@ -1074,7 +1074,7 @@ Se l'IA di Apple è spenta, non risponde o non fa in tempo (10 secondi), LUMIO d
 
 ### Verifiche
 - **Test Core:** 372 superati su 372 con Swift 6.2.1 e 6.4.3 (Linux), 15 nuovi. L'IA nei test è finta: provano le regole, non la sua bravura.
-- **Compilazione iOS:** `Lumio-1.0.51.ipa` riuscita; le correzioni qui sotto sono nella versione dopo.
+- **Compilazione iOS:** riuscita su Codemagic, `Lumio-1.0.52.ipa` (57,86 MB) con le correzioni qui sotto; prove con i motori Apple senza test falliti.
 - **iPhone, prima prova (26 dicembre, 1.0.51, uno scaffale con modellini):** l'IA ha risposto in **7,5 secondi**, oltre il limite di 6, quindi ha scelto LUMIO: tutto lo scaffale. La guida non arrivava mai a «pronto» e non scattava. Bontà delle scelte, calore e batteria non sono misurati.
 
 ### Corretto dopo la prima prova
