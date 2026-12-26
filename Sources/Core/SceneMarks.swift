@@ -9,6 +9,7 @@ struct SceneMark: Equatable {
 
 struct SceneOpinion: Equatable {
     var best: Int?                  // nil: per lei nessuno merita una foto
+    var wide: Bool?                 // il luogo intorno racconta qualcosa e va tenuto
     var names: [Int: String] = [:]
 }
 

@@ -1073,7 +1073,7 @@ Vale per Focus Fusion e per HDR e Focus stacking della fotocamera: usano lo stes
 Se l'IA di Apple è spenta, non risponde o non fa in tempo (10 secondi), LUMIO decide come prima. Sotto il nome del soggetto c'è scritto chi ha scelto e in quanto tempo.
 
 ### Verifiche
-- **Test Core:** 372 superati su 372 con Swift 6.2.1 e 6.4.3 (Linux), 15 nuovi. L'IA nei test è finta: provano le regole, non la sua bravura.
+- **Test Core:** 375 superati su 375 con Swift 6.2.1 e 6.4.3 (Linux), 18 nuovi. L'IA nei test è finta: provano le regole, non la sua bravura.
 - **Compilazione iOS:** riuscita su Codemagic, `Lumio-1.0.52.ipa` (57,86 MB) con le correzioni qui sotto; prove con i motori Apple senza test falliti.
 - **iPhone, prima prova (26 dicembre, 1.0.51, uno scaffale con modellini):** l'IA ha risposto in **7,5 secondi**, oltre il limite di 6, quindi ha scelto LUMIO: tutto lo scaffale. La guida non arrivava mai a «pronto» e non scattava. Bontà delle scelte, calore e batteria non sono misurati.
 
@@ -1085,3 +1085,6 @@ Se l'IA di Apple è spenta, non risponde o non fa in tempo (10 secondi), LUMIO d
 | «Avvicinati» senza fine | La grandezza la corregge lo zoom (`refit`); si chiede di camminare solo quando lo zoom è finito |
 | IA lenta | Modello caricato entrando nella schermata, immagine e domanda più piccole, scelta usata prima dei nomi, altri rilevatori fermi mentre pensa. Il guadagno si vede solo sull'iPhone |
 | Attesa al buio | Si vedono i candidati e se ne può toccare uno; con l'IA si aspetta fino a 10 secondi |
+
+### Inquadrare un luogo (dopo la 1.0.52, **non ancora compilato né provato sull'iPhone**)
+Quando il posto intorno conta (lo dice l'IA, oppure la scena è un paesaggio o un edificio) si cerca un'inquadratura, non solo un oggetto: `Composer.place` prova più finestre e tiene quella con il soggetto grande ma di lato, cielo sopra, terra o acqua sotto, e le persone piccole vicine tutte dentro. Un mezzo, un animale o una persona in un luogo restano più piccoli.

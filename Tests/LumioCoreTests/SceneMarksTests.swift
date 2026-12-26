@@ -334,4 +334,58 @@ final class SceneMarksTests: XCTestCase {
         let flat = FrameGrid(width: w, height: h, y: [UInt8](repeating: 90, count: w * h), cb: [], cr: [], edge: [])
         XCTAssertNil(SceneMarks.drift(from: grid(0, 0), to: flat))
     }
+
+    // MARK: i luoghi
+
+    // Una roccia sulla spiaggia vista a 0,5×, con persone piccole a riva: misure prese da una foto vera
+    private var rock: SceneElement { el(0.572, 0.583, 0.142, 0.087, .object) }
+    private var beach: [SceneElement] { [el(0.618, 0.672, 0.006, 0.01, .person), el(0.64, 0.691, 0.01, 0.013, .person), el(0.728, 0.682, 0.008, 0.012, .person)] }
+
+    private func share(_ b: Box, _ w: Box) -> Double { b.share(in: w) }
+
+    func testAPlaceKeepsWhatIsAroundIt() {
+        let shot = Composer.place(rock, others: beach, horizon: 0.655)
+        let w = shot.window
+        XCTAssertGreaterThan(rock.box.width / w.width, 0.5)                 // domina
+        XCTAssertLessThan(rock.box.width / w.width, 0.8)                    // ma con aria intorno
+        for b in beach { XCTAssertGreaterThan(share(b.box, w), 0.97) }      // nessuno tagliato, tutti dentro
+        XCTAssertGreaterThan(abs(shot.anchor.x - 0.5), 0.05)                // non al centro
+        let feet = (rock.box.y + rock.box.height - w.y) / w.height
+        XCTAssertGreaterThan(feet, 0.55)
+        XCTAssertLessThan(feet, 0.8)
+        XCTAssertGreaterThan((rock.box.y - w.y) / w.height, 0.06)           // cielo sopra
+    }
+
+    func testATallTowerAndATractorFit() {
+        for (e, most) in [(el(0.45, 0.3, 0.05, 0.25), 0.62), (el(0.3, 0.55, 0.12, 0.09, .vehicle), 0.37)] {
+            let w = Composer.place(e, others: [], horizon: nil).window
+            XCTAssertGreaterThan(share(e.box, w), 0.999)
+            XCTAssertLessThanOrEqual(max(e.box.width, e.box.height) / w.width, most + 0.01)
+            XCTAssertGreaterThan(share(w, Box(x: 0, y: 0, width: 1, height: 1)), 0.9)
+        }
+    }
+
+    // L'IA dice se il luogo conta; se non dice niente decide il tipo di scena
+    func testTheMindDecidesHowWide() throws {
+        func plan(_ wide: Bool?, scene: String = "") throws -> DirectPlan {
+            var s = DirectSession()
+            s.begin(now: 0)
+            let sample = DirectorSample(scene: scene, sceneConfidence: 0.9, elements: [rock] + beach)
+            let e = DirectEnv(lens: .ultra, zoom: 0.5, options: options)
+            _ = s.update(DirectorInput(sample: sample, tilt: 0, now: 0), env: e)
+            let marks = SceneMarks.make([rock] + beach, extras: [])
+            s.ask(marks)
+            s.hear(SceneOpinion(best: try XCTUnwrap(marks.first { $0.element.box == rock.box }?.number), wide: wide))
+            _ = s.update(DirectorInput(sample: sample, tilt: 0, now: 0.4), env: e)
+            return try XCTUnwrap(s.plan)
+        }
+        let wide = try plan(true), alone = try plan(false)
+        XCTAssertEqual(wide.kind, .landscape)
+        XCTAssertEqual(alone.kind, .detail)
+        XCTAssertEqual(try plan(nil, scene: "Paesaggio").target, wide.target)
+        XCTAssertEqual(try plan(nil).kind, .detail)
+        // da 0,5× si arriva vicino ai 74 mm della foto di esempio (circa 2,9×)
+        XCTAssertGreaterThan(wide.zoom, 1.8)
+        XCTAssertLessThan(wide.zoom, 3.4)
+    }
 }

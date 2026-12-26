@@ -147,6 +147,57 @@ enum Composer {
         return top
     }
 
+    // Un luogo: il soggetto domina, ma restano il cielo sopra, la terra o l'acqua sotto e chi ci passa vicino.
+    // Si provano più inquadrature e vince quella che non taglia niente e non mette tutto al centro
+    static func place(_ main: SceneElement, others: [SceneElement], horizon: Double?) -> Composition {
+        let b = main.box
+        // una persona, un animale o un mezzo in un luogo: è piccolo apposta
+        let small = [.face, .person, .animal, .vehicle].contains(main.kind)
+        let base = max(b.width / (small ? 0.36 : 0.75), b.height / (small ? 0.36 : 0.6))
+        var best: Composition?
+        for grow in [1.0, 1.12, 1.25, 1.4] {
+            let scale = min(max(base * grow, 0.12), 1)
+            let w = b.width / scale, h = b.height / scale
+            for x in stride(from: 0.32, through: 0.68, by: 0.04) {
+                for y in stride(from: 0.36, through: 0.64, by: 0.04) {
+                    guard x - w / 2 > 0.03, x + w / 2 < 0.97, y - h / 2 > 0.06, y + h / 2 < 0.94 else { continue }
+                    let window = Box(x: b.midX - x * scale, y: b.midY - y * scale, width: scale, height: scale)
+                    let shot = Composition(window: window, anchor: DirectPoint(x: x, y: y), included: 0,
+                                           score: placeScore(window, x, y, bottom: y + h / 2, grow: grow, main: b, others: others, horizon: horizon))
+                    if shot.score > (best?.score ?? -99) { best = shot }
+                }
+            }
+        }
+        return best ?? Composition(window: Box(x: b.midX - 0.5, y: b.midY - 0.5, width: 1, height: 1), anchor: DirectPoint(x: 0.5, y: 0.5), included: 0, score: 0.5)
+    }
+
+    private static func placeScore(_ w: Box, _ x: Double, _ y: Double, bottom: Double, grow: Double, main: Box, others: [SceneElement], horizon: Double?) -> Double {
+        var total = 1.5 - 0.5 * (grow - 1)          // più largo solo se serve a qualcosa
+        // un po' di lato, non un terzo esatto: il soggetto è grande
+        total -= min(abs(x - 0.4), abs(x - 0.6)) * 2.5
+        // i piedi del soggetto verso il terzo basso: cielo sopra, e sotto abbastanza terra
+        total -= max(0, abs(bottom - 0.68) - 0.04) * 2
+        var left = 0.0, right = 0.0
+        for e in others.prefix(8) {
+            let part = e.box.share(in: w)
+            if part > 0.97 {
+                // chi è piccolo dà la misura del luogo
+                total += e.box.area < main.area * 0.35 ? 0.10 : 0.05
+                if e.box.midX < main.midX { left += 1 } else { right += 1 }
+            } else if part > 0.05 {
+                total -= 0.15
+            }
+        }
+        // lo spazio libero va dalla parte dove succede qualcosa
+        if left != right { total += (left > right) == (x > 0.5) ? 0.08 : -0.08 }
+        if let horizon {
+            let at = (horizon - w.y) / w.height
+            if at > 0.05 && at < 0.95 { total -= abs(at - 0.5) < 0.08 ? 0.15 : 0 }
+        }
+        // fuori dalla scena vista non si sa cosa c'è
+        return total - 0.8 * (1 - w.share(in: Box(x: 0, y: 0, width: 1, height: 1)))
+    }
+
     static func ideal(kind: SceneKind, source: SubjectSource) -> Double {
         if source == .body { return 0.70 }
         switch kind {

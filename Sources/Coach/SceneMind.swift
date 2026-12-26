@@ -12,6 +12,8 @@ struct MindAnswer {
     // prima la scelta: si usa appena arriva, senza aspettare il resto
     @Guide(description: "Il numero del riquadro da fotografare. 0 se nessun riquadro contiene qualcosa di interessante")
     var best: Int
+    @Guide(description: "true se il luogo intorno va tenuto nella foto: mare, montagne, riflessi, una piazza, persone piccole. false se il soggetto basta da solo")
+    var wide: Bool
     @Guide(description: "Che cosa c'è in quel riquadro, in una o due parole italiane. Esempi: Ponte, Campanile, Trattore rosso, Gatto")
     var bestName: String
     @Guide(description: "Gli altri riquadri che contengono qualcosa di riconoscibile, al massimo quattro")
@@ -76,7 +78,7 @@ final class SceneMind {
                     let answer = part.content
                     // il numero è completo quando comincia il nome, e il nome quando comincia il resto
                     guard let best = answer.best, answer.bestName != nil else { continue }
-                    var now = SceneOpinion(best: marks.contains { $0.number == best } ? best : nil)
+                    var now = SceneOpinion(best: marks.contains { $0.number == best } ? best : nil, wide: answer.wide)
                     if Task.isCancelled { return }
                     guard let others = answer.others else {
                         // la scelta subito: i nomi arrivano mentre si comincia già a guidare
@@ -88,7 +90,7 @@ final class SceneMind {
                     if let name = answer.bestName.flatMap(SceneMarks.name), now.best != nil { now.names[best] = name }
                     for o in others { if let n = o.number, n != best, let name = o.name.flatMap(SceneMarks.name) { now.names[n] = name } }
                     // il nome del soggetto; quelli degli altri alla fine, quando sono interi
-                    if first { heard(SceneOpinion(best: now.best, names: now.names.filter { $0.key == best }), Date().timeIntervalSince(start)) }
+                    if first { heard(SceneOpinion(best: now.best, wide: now.wide, names: now.names.filter { $0.key == best }), Date().timeIntervalSince(start)) }
                     last = now
                 }
             } catch { }

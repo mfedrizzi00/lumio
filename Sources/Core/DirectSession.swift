@@ -336,7 +336,7 @@ struct DirectSession {
         }
         pick.element.box = pick.box
         pick.last = pick.box
-        let kind = samples.isEmpty || pick.samples.isEmpty ? Self.plainKind(pick.kind) : Self.precise(Self.sceneKind(for: pick, in: samples), pick)
+        let kind = samples.isEmpty || pick.samples.isEmpty ? Self.plainKind(pick.kind) : Self.sceneKind(for: pick, in: samples)
         settle(pick, kind, precise: rest, input, env)
         return pick.box
     }
@@ -356,7 +356,13 @@ struct DirectSession {
 
     // Soggetto deciso, da un tocco o dall'IA: si trova la composizione e si parte
     private mutating func settle(_ pick: SubjectCandidate, _ kind: SceneKind, precise: [SubjectCandidate], _ input: DirectorInput, _ env: DirectEnv) {
-        var shot = Composer.best(main: pick.element, others: Self.others(from: precise, excluding: pick), kind: kind, previous: nil)
+        let others = Self.others(from: precise, excluding: pick, most: 8)
+        // Un luogo si riconosce dalla scena, o lo dice l'IA. Un soggetto che riempie già il mirino basta da solo
+        let small = max(pick.box.width, pick.box.height) < 0.5
+        let place = small && (opinion?.wide ?? ((kind == .landscape || kind == .building) && (pick.kind == .object || pick.kind == .region)))
+        let kind = place ? .landscape : Self.precise(kind, pick)
+        var shot = place ? Composer.place(pick.element, others: others, horizon: Self.commonHorizon(samples))
+            : Composer.best(main: pick.element, others: Array(others.prefix(4)), kind: kind, previous: nil)
         if shot.score < 0.5 { shot = Self.gentle(pick.element, kind: kind) }
         choices = precise.filter { $0 != pick && $0.box.area < 0.6 }
         lock(.subject, pick, kind, Self.contain(shot.window, pick.box), shot, precise.count + 1, input, env, light)
@@ -488,7 +494,7 @@ struct DirectSession {
         // gli altri nomi possono arrivare un attimo dopo la scelta: i riquadri si tengono tutti, si vedranno quelli con un nome
         let rest = marks.filter { $0.number != mark.number }.map { candidate($0, moved: moved, ranked) }.filter { Elements.iou($0.box, pick.box) < 0.5 }
         onlyNamed = true
-        let kind = Self.precise(Self.sceneKind(for: pick, in: samples), pick)
+        let kind = Self.sceneKind(for: pick, in: samples)
         // la composizione tiene conto solo di ciò che i rilevatori vedono con certezza
         settle(pick, kind, precise: precise.filter { Elements.iou($0.box, pick.box) < 0.5 }, input, env)
         choices = rest
@@ -601,14 +607,14 @@ struct DirectSession {
         return kind
     }
 
-    // elementi secondari: stabili, diversi dal soggetto, al massimo 4
-    private static func others(from all: [SubjectCandidate], excluding pick: SubjectCandidate) -> [SceneElement] {
+    // elementi secondari: stabili e diversi dal soggetto
+    private static func others(from all: [SubjectCandidate], excluding pick: SubjectCandidate, most: Int = 4) -> [SceneElement] {
         var kept: [SceneElement] = []
         for c in all where c != pick {
             func covers(_ b: Box) -> Bool { c.box.overlap(b) / max(min(c.box.area, b.area), 1e-9) > 0.6 }
             if covers(pick.box) || kept.contains(where: { covers($0.box) }) { continue }
             kept.append(c.element)
-            if kept.count == 4 { break }
+            if kept.count == most { break }
         }
         return kept
     }
