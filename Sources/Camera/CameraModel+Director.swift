@@ -28,6 +28,9 @@ extension CameraModel {
     // Avvia: nuova scansione della scena
     func restartDirect() {
         guard directActive else { return }
+        director.mind.cancel()
+        director.run += 1
+        director.brain = ""
         coach.setDirector(true)
         director.warning = nil
         director.lensNote = ""
@@ -44,6 +47,52 @@ extension CameraModel {
         director.session.begin(now: Date().timeIntervalSinceReferenceDate)
         director.view = director.session.view
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    // La scena con i riquadri numerati è pronta: si chiede all'IA del telefono
+    @MainActor func askMind(_ image: CGImage, _ marks: [SceneMark]) {
+        guard directActive, director.session.view.stage == .analyzing else { return }
+        if let problem = AppleAI.problem {
+            director.brain = "Senza IA di Apple: " + problem
+            return
+        }
+        director.session.ask(marks)
+        let run = director.run
+        director.mind.ask(image, marks) { [weak self] opinion, seconds in
+            guard let self, self.director.run == run else { return }
+            guard let opinion else {
+                self.director.session.giveUp()
+                self.director.brain = "L'IA di Apple non ha risposto"
+                return
+            }
+            // arrivata dopo la decisione: serve solo per i nomi
+            let late = self.director.session.isActive && self.director.brain.isEmpty
+            self.director.session.hear(opinion)
+            if self.director.brain.isEmpty {
+                self.director.brain = late ? String(format: "IA di Apple in ritardo: %.1f s", seconds)
+                    : opinion.best == nil ? "L'IA di Apple non ha una preferenza" : String(format: "Scelto dall'IA di Apple in %.1f s", seconds)
+            }
+        }
+    }
+
+    // Un tocco sul mirino durante l'analisi o la guida: il soggetto lo decidi tu
+    @MainActor func pickSubject(at place: CGPoint) {
+        guard directActive, director.isRunning, let env = director.env else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        let input = DirectorInput(sample: DirectorSample(brightness: director.light), tilt: level.levelVisible ? Advice.tilt(level.roll) : nil,
+                                  heading: level.heading, now: now, turn: director.turn)
+        guard let box = director.session.choose(at: DirectPoint(x: place.x, y: place.y), input, env), let plan = director.session.plan else { return }
+        director.rearm()
+        director.warning = nil
+        director.brain = "Scelto da te"
+        director.view = director.session.view
+        director.aim.forget()
+        coach.lockTracking(box, fresh: true)
+        focusOnSubject(box, turn: plan.turn)
+        director.title = plan.title
+        director.lensLabel = plan.lens.title(tele: Double(teleZoom))
+        director.lensNote = plan.lensReason
+        Haptics.tap()
     }
 
     // STOP: si torna al mirino libero, senza scattare
@@ -107,6 +156,7 @@ extension CameraModel {
 
     @MainActor private func directorStep(_ input: DirectorInput, _ env: DirectEnv, exposed: Bool) {
         guard directActive, fusionStatus.isEmpty else { return }
+        director.env = env
         let before = director.session.view.stage
         let view = director.session.update(input, env: env)
         if view != director.view { director.view = view }

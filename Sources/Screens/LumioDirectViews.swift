@@ -21,6 +21,10 @@ struct LumioDirectOverlay: View {
                 Group {
                     switch view.stage {
                     case .guiding, .ready:
+                        if let subject = view.subject, view.stage == .guiding, !view.searching {
+                            shade(around: Self.rect(subject, size), size)
+                            ForEach(Array(view.others.enumerated()), id: \.offset) { other($0.element, view.turn, size) }
+                        }
                         if let frame = view.frame, !view.searching {
                             FrameCorners().stroke(Color.white.opacity(0.45), lineWidth: 1)
                                 .frame(width: frame.width * size.width, height: frame.height * size.height)
@@ -39,6 +43,9 @@ struct LumioDirectOverlay: View {
                         Text(caption).font(.caption2).foregroundStyle(.white.opacity(0.75))
                             .allowsHitTesting(false)
                     }
+                    if !director.brain.isEmpty && view.stage == .guiding {
+                        Text(director.brain).font(.caption2).foregroundStyle(.white.opacity(0.55)).allowsHitTesting(false)
+                    }
                     Spacer()
                     if let warning = director.warning { warningBar(warning) }
                 }
@@ -52,6 +59,30 @@ struct LumioDirectOverlay: View {
     // una riga piccola: cosa sto inquadrando e, se serve, perché cambierà obiettivo
     private var caption: String {
         [director.title, director.lensNote].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    // il resto della scena un po' più scuro: si capisce subito chi è il soggetto
+    private func shade(around hole: CGRect, _ size: CGSize) -> some View {
+        Path { path in
+            path.addRect(CGRect(origin: .zero, size: size))
+            path.addRoundedRect(in: hole.insetBy(dx: -6, dy: -6), cornerSize: CGSize(width: 8, height: 8))
+        }
+        .fill(Color.black.opacity(0.3), style: FillStyle(eoFill: true))
+    }
+
+    // un altro soggetto possibile: toccandolo si cambia
+    private func other(_ o: DirectOther, _ turn: Turn, _ size: CGSize) -> some View {
+        let r = Self.rect(o.box, size)
+        return ZStack {
+            FrameCorners().stroke(Color.white.opacity(0.6), lineWidth: 1).frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
+            if let name = o.name {
+                Text(name).font(.lumio(10, weight: .medium)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.55), in: Capsule())
+                    .rotationEffect(.degrees(turn.iconDegrees))
+                    .position(x: min(max(r.midX, 34), size.width - 34), y: min(max(r.midY, 12), size.height - 12))
+            }
+        }
+        .foregroundStyle(.white)
     }
 
     private func guide(subject: Box, target: Box, ready: Bool, size: CGSize) -> some View {

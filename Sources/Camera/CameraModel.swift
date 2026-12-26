@@ -222,6 +222,9 @@ final class CameraModel: NSObject, ObservableObject {
         coach.onDirector = { [weak self] sample in
             DispatchQueue.main.async { self?.directorSample(sample) }
         }
+        coach.onScene = { [weak self] image, marks in
+            DispatchQueue.main.async { self?.askMind(image, marks) }
+        }
         coach.onSubjectName = { [weak self] text in
             DispatchQueue.main.async {
                 guard let self, let plan = self.director.session.plan, self.director.session.isActive,

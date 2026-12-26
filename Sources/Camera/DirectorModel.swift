@@ -13,6 +13,7 @@ final class DirectorModel: ObservableObject {
     @Published var lensNote = ""
     @Published var lensLabel = ""
     @Published var title = ""      // cosa sto inquadrando: "Monitor", "Soggetto", "Paesaggio"...
+    @Published var brain = ""      // chi ha scelto il soggetto, e in quanto tempo
     @Published var warning: DirectWarning?
     @Published var closing = 0.0   // 0...1: sta per scattare da solo
     @Published var needsYou = false // in posizione, ma il soggetto non è sicuro: scatta l'utente
@@ -24,6 +25,9 @@ final class DirectorModel: ObservableObject {
     var seenUserZoom = Date.distantPast
     var turn = Turn.none
     var light = 0.5              // luce della scena durante l'analisi
+    let mind = SceneMind()       // l'IA del telefono
+    var run = 0                  // una risposta per un Avvia di prima non conta
+    var env: DirectEnv?          // l'ultimo stato letto dalla fotocamera
 
     var isRunning: Bool { view.stage == .analyzing || view.stage == .guiding || view.stage == .ready }
 
@@ -35,6 +39,9 @@ final class DirectorModel: ObservableObject {
     }
 
     func reset() {
+        mind.cancel()
+        run += 1
+        if !brain.isEmpty { brain = "" }
         session.stop()
         aim.forget()
         rearm()

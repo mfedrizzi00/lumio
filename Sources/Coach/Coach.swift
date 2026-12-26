@@ -16,10 +16,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onObservation: ((CoachSight) -> Void)?
     var onDirector: ((DirectorSample) -> Void)?
     var onSubjectName: ((String) -> Void)?
+    // la scena con i riquadri da far giudicare all'IA del telefono: una volta per ogni Avvia
+    var onScene: ((CGImage, [SceneMark]) -> Void)?
+    private var shown = false
     private var directorOn = false
     private var command = LockCommand.none
     private var turn = Turn.none
-    private enum LockCommand { case none, lock(Box, refine: Bool), unlock }
+    private enum LockCommand { case none, lock(Box, refine: Bool, fresh: Bool), unlock }
     // «Scatta per me», solo sulla coda dei fotogrammi. Le posizioni sono in coordinate dritte
     private var locked = false
     private var tracking: VNDetectedObjectObservation?
@@ -57,16 +60,17 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func setDirector(_ on: Bool) {
         lock.lock()
         directorOn = on
+        shown = false
         command = .unlock
         firstScan = Date()
         lock.unlock()
     }
 
     // Dopo l'analisi si segue solo questo soggetto (coordinate dritte). `refine`: dopo un cambio di
-    // obiettivo si cerca prima il soggetto vero vicino alla posizione attesa
-    func lockTracking(_ box: Box, refine: Bool = false) {
+    // obiettivo si cerca prima il soggetto vero vicino alla posizione attesa. `fresh`: è un altro soggetto, si riparte da capo
+    func lockTracking(_ box: Box, refine: Bool = false, fresh: Bool = false) {
         lock.lock()
-        command = .lock(box, refine: refine)
+        command = .lock(box, refine: refine, fresh: fresh)
         lock.unlock()
     }
 
@@ -136,8 +140,9 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         command = .none
         lock.unlock()
         switch todo {
-        case .lock(let box, let refine):
+        case .lock(let box, let refine, let fresh):
             locked = true
+            if fresh { signature = [] }
             follow(box, pixels, turned, refine: refine)
         case .unlock:
             locked = false
@@ -205,14 +210,14 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard Date().timeIntervalSince(lastScan) > (slow ? 0.7 : 0.3) else { return }
         // appena entrati il modello si sta aprendo: si aspetta un momento, poi si va avanti con Vision
         lock.lock()
-        let since = firstScan
+        let since = firstScan, asking = !shown
         lock.unlock()
         if finder.state == .loading, Date().timeIntervalSince(since) < 4 { return }
         lastScan = Date()
         guard let image = upright(pixels, turned), let grid = FrameSampler.grid(pixels) else { return }
         let reader = SceneReader(grid.turned(turned))
-        // a telefono caldo il modello guarda solo la scena intera
-        let known = finder.look(image, full: slow || finder.state != .ready ? nil : upright(pixels, turned, side: 4032))
+        // a telefono caldo, o mentre l'IA del telefono sta già pensando, il modello guarda solo la scena intera
+        let known = finder.look(image, full: slow || !asking || finder.state != .ready ? nil : upright(pixels, turned, side: 4032))
         let found = SceneVision.elements(in: image, reader: reader, light: slow, known: known)
         // il nome della scena serve solo a scegliere lo stile della composizione
         if Date().timeIntervalSince(lastScene) > 1 {
@@ -221,6 +226,13 @@ final class Coach: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         onDirector?(DirectorSample(scene: scene, sceneConfidence: sceneConfidence, brightness: reader.reading.mean,
                                    elements: found, reading: reader.reading))
+        guard asking, !slow, let onScene else { return }
+        let marks = SceneMarks.make(found, extras: SceneVision.closer(in: image, reader: reader))
+        guard !marks.isEmpty else { return }
+        lock.lock()
+        shown = true
+        lock.unlock()
+        onScene(image, marks)
     }
 
     // Comincia a seguire un soggetto. Un gestore nuovo ogni volta: Vision ha un numero massimo di

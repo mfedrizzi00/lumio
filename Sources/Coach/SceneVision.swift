@@ -49,6 +49,27 @@ enum SceneVision {
         return Elements.merge(found)
     }
 
+    // Cose piccole o lontane che nella scena intera non spiccano, come una torre in fondo alla strada: si guarda in cinque ritagli.
+    // Non hanno un nome e possono essere poco utili: servono solo all'IA, che sa scartarle
+    static func closer(in image: CGImage, reader: SceneReader) -> [SceneElement] {
+        let half = 0.5
+        var out: [SceneElement] = []
+        for (x, y) in [(0.25, 0.25), (0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)] {
+            let w = Double(image.width), h = Double(image.height)
+            guard let part = image.cropping(to: CGRect(x: x * w, y: y * h, width: half * w, height: half * h)) else { continue }
+            let request = VNGenerateObjectnessBasedSaliencyImageRequest()
+            try? VNImageRequestHandler(cgImage: part, orientation: .up).perform([request])
+            for item in request.results?.first?.salientObjects ?? [] {
+                let b = topLeft(item.boundingBox)
+                let box = Box(x: x + b.x * half, y: y + b.y * half, width: b.width * half, height: b.height * half)
+                // troppo piccolo, o tutto il ritaglio: non dice niente
+                guard box.area > 0.0015, b.area < 0.8 else { continue }
+                out.append(SceneElement(box: box, kind: .region, confidence: 0.5, contrast: reader.contrast(of: box), light: reader.light(of: box)))
+            }
+        }
+        return out
+    }
+
     // Rettangolo di Vision (origine in basso a sinistra) → Box (in alto a sinistra)
     static func topLeft(_ r: CGRect) -> Box {
         Box(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)

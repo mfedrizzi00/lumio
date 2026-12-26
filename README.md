@@ -1058,3 +1058,21 @@ Vale per Focus Fusion e per HDR e Focus stacking della fotocamera: usano lo stes
 - Le sequenze vere usate qui sono pubbliche e fino a 3 MP; quelle da 12 MP sono simulate da una foto sola. Nessuna viene da LUMIO.
 - Attorno a un oggetto molto vicino davanti a uno sfondo lontano può restare un alone leggero.
 - Se il soggetto si muove dove il riferimento è bruciato, non c'è niente da cui copiarlo: serve il pennello.
+
+## Fase 17 – «Scatta per me»: sceglie meglio e guida meglio (ramo `fase-17-occhio`, da `fase-16-fusione`)
+
+| Difetto | Ora |
+| --- | --- |
+| Il modello conosce solo persone, animali e mezzi: un ponte o una chiesa erano «Soggetto», o non venivano scelti | L'IA di Apple già presente nell'iPhone (iOS 27, sul telefono, senza internet) vede il mirino con i riquadri numerati e dice quale fotografare e come si chiama (`SceneMind`, `SceneMarks`). Le posizioni restano quelle misurate dai rilevatori |
+| Le cose piccole e lontane non entravano in gara | La prima lettura guarda anche cinque ritagli ingranditi (`SceneVision.closer`); li giudica solo l'IA |
+| Prima di uno zoom 4× si chiedeva una precisione dell'1% del mirino | Prima dello zoom basta mirare; la precisione si chiede dopo, sulla foto vera |
+| Tra 1× e il tele lo zoom si fermava a 2×, e poi «Avvicinati» | Si ritaglia fin quasi al tele; se non basta si accetta un soggetto più piccolo, fino a metà |
+| Soggetto sbagliato: si doveva ricominciare | Un tocco sul mirino lo cambia, anche dove nessuno aveva visto niente. Gli altri soggetti trovati si vedono con il nome |
+| Non si capiva chi fosse il soggetto | Il resto della scena è un po' più scuro |
+
+Se l'IA di Apple è spenta, non risponde o non fa in tempo (6 secondi), LUMIO decide come prima. Sotto il nome del soggetto c'è scritto chi ha scelto e in quanto tempo.
+
+### Verifiche
+- **Test Core:** 365 superati su 365 con Swift 6.2.1 e 6.4.3 (Linux), 8 nuovi. L'IA nei test è finta: provano le regole, non la sua bravura.
+- **Compilazione iOS:** da fare.
+- **iPhone:** da provare. Tempo di risposta, bontà delle scelte, calore e batteria non sono misurati.

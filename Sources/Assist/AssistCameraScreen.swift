@@ -108,8 +108,8 @@ struct AssistCameraScreen: View {
     private var viewfinder: some View {
         CameraPreview(session: camera.session,
                       onTap: { point, place in
-                          // durante la guida il fuoco segue il soggetto: un tocco durerebbe un attimo
-                          if !learning && camera.director.isRunning { return }
+                          // durante l'analisi e la guida un tocco sceglie il soggetto; il fuoco lo segue da solo
+                          if !learning && camera.director.isRunning { return camera.pickSubject(at: CGPoint(x: place.x, y: place.y)) }
                           focusAnchor = place
                           camera.focus(at: point, keepFocus: openControl == .focus && camera.values[.focus] != nil)
                           showReticle()

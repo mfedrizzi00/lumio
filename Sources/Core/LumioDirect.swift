@@ -75,8 +75,9 @@ enum LumioDirect {
         // e non si chiede un ingrandimento esagerato
         case .landscape: scale = min(max(scale, 0.5), 1)
         case .generic: scale = min(max(scale, 0.5), 1)
-        case .detail: scale = min(max(scale, 0.4), 1.3)
-        default: scale = min(max(scale, 0.25), 1.6)
+        // un soggetto preciso si può ingrandire molto: quanto davvero, lo decidono gli obiettivi
+        case .detail: scale = min(max(scale, 0.12), 1.3)
+        default: scale = min(max(scale, 0.12), 1.6)
         }
         let (ax, ay) = anchor(for: subject, source: source, kind: kind)
         return Box(x: subject.midX - ax * scale, y: subject.midY - ay * scale, width: scale, height: scale)
