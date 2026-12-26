@@ -58,6 +58,43 @@ workflows:
       - compilazione.txt
       - prove-apple.txt
 
+  # Solo il file da installare, per consumare meno minuti. I test si fanno prima, altrove: qui non ce ne sono
+  veloce:
+    name: Solo IPA (veloce)
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      xcode: latest
+    scripts:
+      - name: Prepara il progetto
+        script: |
+          # scaricato già pronto: con brew ci vuole fino a un minuto
+          if curl -fsSL --max-time 30 -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q /tmp/xcodegen.zip -d /tmp && /tmp/xcodegen/bin/xcodegen generate; then
+            echo "PROGETTO PRONTO"
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen && xcodegen generate
+          fi
+      - name: Compila senza firma
+        script: |
+          if ! xcodebuild -project Lumio.xcodeproj -scheme Lumio -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            MARKETING_VERSION="1.0.${PROJECT_BUILD_NUMBER:-0}" CURRENT_PROJECT_VERSION="${PROJECT_BUILD_NUMBER:-1}" \
+            COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > compilazione.txt 2>&1; then
+            echo "===== ERRORI: copia da qui ====="
+            grep -E "(error|fatal error): " compilazione.txt | sort -u | head -80 || true
+            exit 65
+          fi
+      - name: Crea il file IPA
+        script: |
+          if [ ! -d build/Build/Products/Release-iphoneos/Lumio.app/RFDETRMedium.mlmodelc ]; then echo "MANCA IL MODELLO"; exit 66; fi
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Lumio.app Payload/
+          zip -qr "Lumio-1.0.${PROJECT_BUILD_NUMBER:-0}.ipa" Payload
+          ls -lh Lumio-*.ipa
+    artifacts:
+      - Lumio-*.ipa
+      - compilazione.txt
+
   # Da avviare a mano, una volta sola. Non tocca l'app: scarica i pesi ufficiali, li converte in Core ML,
   # controlla le conversioni su questo Mac e lascia LUMIO-modelli.zip tra i file da scaricare
   modelli:
